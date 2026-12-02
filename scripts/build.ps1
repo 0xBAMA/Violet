@@ -1,24 +1,7 @@
-<# << 'EOF' > /dev/null
-EOF
-set -e
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT_DIR"
-
-cmake -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build --parallel
-./Violet
-exit $?
-#>
-
-# --- POWERSHELL SECTION ---
 $ErrorActionPreference = "Stop"
-$RootDir = Resolve-Path (Join-Path $PSScriptRoot "..")
-Set-Location $RootDir
-
+Set-Location (Resolve-Path (Join-Path $PSScriptRoot ".."))
 cmake -B build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
 cmake --build build --config Debug --parallel
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
 .\Violet.exe
