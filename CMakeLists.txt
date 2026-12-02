@@ -63,7 +63,7 @@ target_compile_definitions( ${PROJECT_NAME} PRIVATE
 )
 
 target_link_libraries( ${PROJECT_NAME} PRIVATE
-	SDL3.:SDL3
+	SDL3.:SDL3-static
 	${VULKAN_LIBS}
 	fmt::fmt
 )
