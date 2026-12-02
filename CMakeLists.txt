@@ -28,6 +28,7 @@ FetchContent_Declare( volk GIT_REPOSITORY https://github.com/zeux/volk.git GIT_T
 FetchContent_Declare( glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG main GIT_SHALLOW TRUE )
 set( ENABLE_OPT OFF CACHE BOOL "" FORCE )
 set( ENABLE_HLSL OFF CACHE BOOL "" FORCE )
+set( ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE )
 set( BUILD_TESTING OFF CACHE BOOL "" FORCE )
 set( SKIP_GLSLANG_INSTALL ON CACHE BOOL "" FORCE )
 
