@@ -43,9 +43,12 @@ else()
 	set( VULKAN_HEADERS Vulkan::Headers )
 endif()
 
-add_executable( ${PROJECT_NAME} main.cpp )
+add_executable( ${PROJECT_NAME} main.cpp src/vk/vkCore.cpp )
 target_include_directories( ${PROJECT_NAME} PRIVATE src )
 target_compile_definitions( ${PROJECT_NAME} PRIVATE PROJECT_ROOT_DIR="${CMAKE_SOURCE_DIR}" )
+if( MSVC )
+target_compile_options( ${PROJECT_NAME} PRIVATE /utf-8 )
+endif()
 
 target_link_libraries( ${PROJECT_NAME} PRIVATE
 	SDL3::SDL3-static

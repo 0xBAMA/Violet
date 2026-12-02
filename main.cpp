@@ -1,52 +1,34 @@
-#include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <fmt/core.h>
 #include <filesystem>
-#include "window.h"
-#include "inputHandler.h"
+#include "engine.h"
 
-static void handleInput( inputHandler_t& input, window_t& window, bool& running ) {
-	SDL_Event event;
-	while ( SDL_PollEvent( &event ) ) {
-		if ( event.type == SDL_EVENT_QUIT ) running = false;
-		input.processEvent( event );
+struct violetApp_t : public engineBase_t {
+	void onInit() override {
+		computeConfig_t cfg;
+		cfg.name       = "Hello Compute";
+		cfg.shaderPath = "shaders/hello.comp";
+		cfg.descriptors = {
+			{ 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ & ]() { return ( resource_t( drawImage.imageView[ 0 ] ) ); } }
+		};
+		cfg.dispatch = [ & ]( VkCommandBuffer cmd ) {
+			vkCmdDispatch( cmd, ( drawExtent.width + 15 ) / 16, ( drawExtent.height + 15 ) / 16, 1 );
+		};
+		pipelines.add( cfg );
 	}
-	input.update();
-	if ( input.getState4( KEY_F11 ) == KEYSTATE_RISING ) window.toggleFullscreen();
-	if ( input.shiftHeld() && input.getState4( KEY_ESCAPE ) == KEYSTATE_RISING ) running = false;
-}
+
+	void onRecord( VkCommandBuffer cmd ) override {
+		if ( auto* pipe = pipelines.get( "Hello Compute" ) ) {
+			pipe->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
+		}
+	}
+};
 
 int main( int argc, char* argv[] ) {
-	namespace fs = std::filesystem;
-	fs::current_path( PROJECT_ROOT_DIR );
+	std::filesystem::current_path( PROJECT_ROOT_DIR );
 
-	if ( !SDL_Init( SDL_INIT_VIDEO ) ) {
-		fmt::print( stderr, "SDL_Init failed: {}\n", SDL_GetError() );
-		return ( 1 );
-	}
-
-	window_t window;
-	if ( !window.init( "Violet" ) ) {
-		SDL_Quit();
-		return ( 1 );
-	}
-
-	fmt::print( "=== Violet Startup Report ===\n" );
-	fmt::print( "  Working Dir  : {}\n", fs::current_path().string() );
-	fmt::print( "  Base Path    : {}\n", SDL_GetBasePath() );
-	fmt::print( "  Platform     : {}\n", SDL_GetPlatform() );
-	fmt::print( "  CPU / RAM    : {} cores | {} MB\n", SDL_GetNumLogicalCPUCores(), SDL_GetSystemRAM() );
-	fmt::print( "  Video Driver : {}\n", SDL_GetCurrentVideoDriver() );
-	fmt::print( "  Window Size  : {} x {}\n", window.size.x, window.size.y );
-	fmt::print( "=============================\n" );
-
-	inputHandler_t input;
-	input.window = window.handle;
-
-	bool running = true;
-	while ( running ) handleInput( input, window, running );
-
-	window.destroy();
-	SDL_Quit();
+	violetApp_t app;
+	if ( !app.init( "Violet" ) ) return ( 1 );
+	app.mainLoop();
+	app.shutdown();
 	return ( 0 );
 }
