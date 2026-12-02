@@ -17,6 +17,8 @@ FetchContent_Declare(
 	GIT_SHALLOW TRUE
 )
 set( SDL_SHARED OFF CACHE BOOL "" FORCE )
+set( SDL_X11_XTEST OFF CACHE BOOL "" FORCE )
+set( SDL_WAYLAND OFF CACHE BOOL "" FORCE )
 set( SDL_STATIC ON CACHE BOOL "" FORCE )
 FetchContent_MakeAvailable( SDL3 )
 
