@@ -1,6 +1,5 @@
-<# :
-@echo off
-# --- BASH SECTION ---
+<# << 'EOF' > /dev/null
+EOF
 set -e
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
