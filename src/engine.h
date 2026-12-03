@@ -30,14 +30,18 @@ struct engineBase_t {
 	inputHandler_t input;
 	vulkanContext_t vkCtx;
 	pipelineManager_t pipelines;
-
+	bindlessRegistry_t bindless;
+	textureManager_t textures;
+	textRenderer_t text;
+	terminal_t terminal;
+	bool screenshotPending	  = false;
+	uint64_t lastScreenshotMs = 0;
 	allocatedImage_t drawImage;
 	allocatedImage_t depthImage;
 	VkExtent2D drawExtent = { 0, 0 };
 	float renderScale     = 1.0f;
-
-	bool running       = true;
-	bool resizePending = false;
+	bool running	      = true;
+	bool resizePending    = false;
 
 	virtual void onInit() {}
 	virtual void onUpdate( float dt ) {}
