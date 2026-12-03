@@ -248,7 +248,22 @@ struct engineBase_t {
 
 	void processEvents() {
 		SDL_Event e;
+		static float wheelAccum = 0.0f;
 		while ( SDL_PollEvent( &e ) ) {
+			if ( e.type == SDL_EVENT_MOUSE_WHEEL && terminal.active ) {
+				ivec2 wsz = window.getSize();
+				float wy  = e.wheel.mouse_y;
+				if ( wsz.y > 0 && wy <= float( wsz.y ) * terminal.lastConsolePixelH ) {
+					wheelAccum += e.wheel.y * 3.0f;
+					int steps = int( wheelAccum );
+					if ( steps != 0 ) {
+						wheelAccum -= float( steps );
+						int maxS	      = std::max( 0, int( terminal.history.size() ) - 4 );
+						terminal.scrollOffset = std::clamp( terminal.scrollOffset + steps, 0, maxS );
+					}
+					continue;
+				}
+			}
 			if ( e.type == SDL_EVENT_QUIT ) running = false;
 			if ( e.type == SDL_EVENT_WINDOW_RESIZED ) resizePending = true;
 			input.processEvent( e );
