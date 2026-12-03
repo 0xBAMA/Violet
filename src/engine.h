@@ -8,14 +8,22 @@
 #ifndef ENGINE_H
 #define ENGINE_H
 
-#include "window.h"
-#include "inputHandler.h"
-#include "vk/vulkanContext.h"
-#include "vk/pipelineManager.h"
 #include "consoleUI.h"
-#include <thread>
+#include "inputHandler.h"
+#include "terminal.h"
+#include "textRenderer.h"
+#include "vk/bindlessRegistry.h"
+#include "vk/pipelineManager.h"
+#include "vk/textureManager.h"
+#include "vk/vulkanContext.h"
+#include "window.h"
 #include <chrono>
+#include <ctime>
+#include <filesystem>
+#include <glm/gtc/packing.hpp>
 #include <random>
+#include <stb_image_write.h>
+#include <thread>
 
 struct engineBase_t {
 	window_t window;
