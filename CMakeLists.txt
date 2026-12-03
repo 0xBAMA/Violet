@@ -27,6 +27,8 @@ FetchContent_Declare( volk GIT_REPOSITORY https://github.com/zeux/volk.git GIT_T
 
 FetchContent_Declare( glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG main GIT_SHALLOW TRUE )
 set( ENABLE_OPT OFF CACHE BOOL "" FORCE )
+set( ENABLE_EXCEPTIONS ON CACHE BOOL "" FORCE )
+set( ENABLE_RTTI ON CACHE BOOL "" FORCE )
 set( ENABLE_HLSL OFF CACHE BOOL "" FORCE )
 set( ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE )
 set( BUILD_TESTING OFF CACHE BOOL "" FORCE )
@@ -43,14 +45,15 @@ else()
 	set( VULKAN_HEADERS Vulkan::Headers )
 endif()
 
-add_executable( ${PROJECT_NAME} main.cpp src/vk/vkCore.cpp )
-target_include_directories( ${PROJECT_NAME} PRIVATE src )
-target_compile_definitions( ${PROJECT_NAME} PRIVATE PROJECT_ROOT_DIR="${CMAKE_SOURCE_DIR}" )
+# Core Violet Engine Library (compiled once)
+add_library( violetEngine STATIC src/vk/vkCore.cpp src/stbImpl.cpp )
+target_include_directories( violetEngine PUBLIC src ${CMAKE_SOURCE_DIR}/third_party/stb ${CMAKE_SOURCE_DIR}/third_party/stb/deprecated )
+target_compile_definitions( violetEngine PUBLIC PROJECT_ROOT_DIR="${CMAKE_SOURCE_DIR}" )
 if( MSVC )
-target_compile_options( ${PROJECT_NAME} PRIVATE /utf-8 )
+	target_compile_options( violetEngine PUBLIC /utf-8 )
 endif()
 
-target_link_libraries( ${PROJECT_NAME} PRIVATE
+target_link_libraries( violetEngine PUBLIC
 	SDL3::SDL3-static
 	${VULKAN_HEADERS}
 	volk::volk
