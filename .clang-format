@@ -1,38 +1,28 @@
 ﻿---
 Language: Cpp
 BasedOnStyle: LLVM
-IndentWidth: 4
-TabWidth: 4
-UseTab: ForIndentation
-ColumnLimit: 140
-
-# 1. Braces & Vertical Alignment
-BreakBeforeBraces: Attach
+UseTab: Always
+IndentWidth: 8
+TabWidth: 8
+ColumnLimit: 150
+AccessModifierOffset: -8
 AlignConsecutiveAssignments:
   Enabled: true
   AcrossEmptyLines: false
   AcrossComments: false
 AlignConsecutiveDeclarations:
   Enabled: false
-
-# 2. Parentheses, Brackets & Spacing
-SpaceBeforeParens: ControlStatements
-SpacesInParentheses: true
-SpacesInSquareBrackets: true
-SpacesInAngles: true
-SpaceInEmptyParentheses: false
-SpaceBeforeSquareBrackets: false
-
-# 3. Types & Pointers
-PointerAlignment: Left
-
-# 4. Control Flow & Switches
-IndentCaseLabels: true
+AlignOperands: Align
+AllowShortBlocksOnASingleLine: Empty
+AllowShortFunctionsOnASingleLine: Inline
 AllowShortIfStatementsOnASingleLine: WithoutElse
 AllowShortLoopsOnASingleLine: false
-AllowShortFunctionsOnASingleLine: InlineOnly
-
-# 5. Lambdas & Templates
-SpaceBeforeCpp11BracedList: true
-AlwaysBreakTemplateDeclarations: Yes
+BreakBeforeBraces: Attach
+IndentCaseLabels: true
+PointerAlignment: Left
+SpaceInEmptyParentheses: false
+SpacesInAngles: Always
+SpacesInCStyleCastParentheses: true
+SpacesInParentheses: true
+SpacesInSquareBrackets: true
 ...
