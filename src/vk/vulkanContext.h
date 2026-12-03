@@ -50,7 +50,7 @@ struct timelineSemaphore_t {
 struct gpuDeviceInfo_t {
 	uint32_t index = 0;
 	std::string name, type, driver, api;
-	double vramGB = 0.0;
+	double vramGB	  = 0.0;
 	uint32_t subgroup = 0, maxInvoc = 0, sharedKB = 0;
 	bool selected = false;
 };
@@ -176,11 +176,12 @@ struct vulkanContext_t {
 							       VK_API_VERSION_MINOR( p.driverVersion ), VK_API_VERSION_PATCH( p.driverVersion ) );
 			const bool isSel  = ( gpus[ i ] == phys.physical_device );
 			const auto col	  = isSel ? cui::VIOLET : cui::DIM_GRAY;
-			gpuReport.gpus.push_back( gpuDeviceInfo_t{
-			    i, p.deviceName, dtype, drv,
-			    fmt::format( "{}.{}.{}", VK_API_VERSION_MAJOR( p.apiVersion ), VK_API_VERSION_MINOR( p.apiVersion ), VK_API_VERSION_PATCH( p.apiVersion ) ),
-			    double( vram ) / 1073741824.0, sub.subgroupSize, p.limits.maxComputeWorkGroupInvocations,
-			    p.limits.maxComputeSharedMemorySize / 1024, isSel } );
+			gpuReport.gpus.push_back(
+			    gpuDeviceInfo_t{ i, p.deviceName, dtype, drv,
+					     fmt::format( "{}.{}.{}", VK_API_VERSION_MAJOR( p.apiVersion ), VK_API_VERSION_MINOR( p.apiVersion ),
+							  VK_API_VERSION_PATCH( p.apiVersion ) ),
+					     double( vram ) / 1073741824.0, sub.subgroupSize, p.limits.maxComputeWorkGroupInvocations,
+					     p.limits.maxComputeSharedMemorySize / 1024, isSel } );
 
 			fmt::print( "    {}[ {} ]{} {}{:<38}{} ({:<10} | Drv {:>8})\n", col, i, cui::RESET, cui::LIGHT, p.deviceName, cui::RESET,
 				    dtype, drv );
@@ -197,8 +198,12 @@ struct vulkanContext_t {
 									 phys.properties.limits.maxComputeWorkGroupSize[ 0 ],
 									 phys.properties.limits.maxComputeWorkGroupSize[ 1 ],
 									 phys.properties.limits.maxComputeWorkGroupSize[ 2 ] ) ) );
-		gpuReport.activeDevice = fmt::format( "{} (Vulkan {}.{})", phys.properties.deviceName, VK_API_VERSION_MAJOR( phys.properties.apiVersion ), VK_API_VERSION_MINOR( phys.properties.apiVersion ) );
-		gpuReport.pushWork     = fmt::format( "{}B push | {}x{}x{} max group", phys.properties.limits.maxPushConstantsSize, phys.properties.limits.maxComputeWorkGroupSize[ 0 ], phys.properties.limits.maxComputeWorkGroupSize[ 1 ], phys.properties.limits.maxComputeWorkGroupSize[ 2 ] );
+		gpuReport.activeDevice =
+		    fmt::format( "{} (Vulkan {}.{})", phys.properties.deviceName, VK_API_VERSION_MAJOR( phys.properties.apiVersion ),
+				 VK_API_VERSION_MINOR( phys.properties.apiVersion ) );
+		gpuReport.pushWork = fmt::format(
+		    "{}B push | {}x{}x{} max group", phys.properties.limits.maxPushConstantsSize, phys.properties.limits.maxComputeWorkGroupSize[ 0 ],
+		    phys.properties.limits.maxComputeWorkGroupSize[ 1 ], phys.properties.limits.maxComputeWorkGroupSize[ 2 ] );
 		physicalDevice	= phys.physical_device;
 		timestampPeriod = phys.properties.limits.timestampPeriod;
 

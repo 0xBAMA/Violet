@@ -144,12 +144,12 @@ struct pipeline_t {
 		if ( mod == VK_NULL_HANDLE ) return ( false );
 		if ( dsl != VK_NULL_HANDLE ) vkDestroyDescriptorSetLayout( device, dsl, nullptr );
 		if ( layout != VK_NULL_HANDLE ) vkDestroyPipelineLayout( device, layout, nullptr );
-		type	       = pipelineType_t::COMPUTE;
-		computeCfg           = cfg;
-		descriptors          = cfg.descriptors;
-		imageBarriers        = cfg.imageBarriers;
+		type		     = pipelineType_t::COMPUTE;
+		computeCfg	     = cfg;
+		descriptors	     = cfg.descriptors;
+		imageBarriers	     = cfg.imageBarriers;
 		dynamicImageBarriers = cfg.dynamicImageBarriers;
-		bufferBarriers       = cfg.bufferBarriers;
+		bufferBarriers	     = cfg.bufferBarriers;
 
 		descriptorLayoutBuilder_t lb;
 		for ( const auto& d : descriptors )
@@ -200,12 +200,12 @@ struct pipeline_t {
 		}
 		if ( dsl != VK_NULL_HANDLE ) vkDestroyDescriptorSetLayout( device, dsl, nullptr );
 		if ( layout != VK_NULL_HANDLE ) vkDestroyPipelineLayout( device, layout, nullptr );
-		type	       = pipelineType_t::GRAPHICS;
-		rasterCfg            = cfg;
-		descriptors          = cfg.descriptors;
-		imageBarriers        = cfg.imageBarriers;
+		type		     = pipelineType_t::GRAPHICS;
+		rasterCfg	     = cfg;
+		descriptors	     = cfg.descriptors;
+		imageBarriers	     = cfg.imageBarriers;
 		dynamicImageBarriers = cfg.dynamicImageBarriers;
-		bufferBarriers       = cfg.bufferBarriers;
+		bufferBarriers	     = cfg.bufferBarriers;
 
 		descriptorLayoutBuilder_t lb;
 		for ( const auto& d : descriptors )
@@ -252,8 +252,13 @@ struct pipeline_t {
 	}
 
 	void invoke( VkCommandBuffer cmd, VkDevice device, descriptorAllocator_t& allocator, uint32_t wangSeed, uint32_t frame ) {
-		for ( const auto& d : descriptors ) d.transitionIfNeeded( cmd );
-		if ( type == pipelineType_t::GRAPHICS ) { if ( rasterCfg.drawImage ) vk::syncImage( cmd, *rasterCfg.drawImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ); if ( rasterCfg.depthImage ) vk::syncImage( cmd, *rasterCfg.depthImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true ); }
+		for ( const auto& d : descriptors )
+			d.transitionIfNeeded( cmd );
+		if ( type == pipelineType_t::GRAPHICS ) {
+			if ( rasterCfg.drawImage ) vk::syncImage( cmd, *rasterCfg.drawImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+			if ( rasterCfg.depthImage )
+				vk::syncImage( cmd, *rasterCfg.depthImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true );
+		}
 		pushConstants.wangSeed = wangSeed;
 		pushConstants.frame    = frame;
 		if ( type == pipelineType_t::COMPUTE ) {
@@ -279,7 +284,8 @@ struct pipeline_t {
 			depthClear.depthStencil = { 0.0f, 0 };
 			VkRenderingAttachmentInfo depthAtt{};
 			if ( rasterCfg.depthImage )
-				depthAtt = vk::attachmentInfo( rasterCfg.depthImage->imageView[ 0 ], rasterCfg.clearDepth ? &depthClear : nullptr, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL );
+				depthAtt = vk::attachmentInfo( rasterCfg.depthImage->imageView[ 0 ], rasterCfg.clearDepth ? &depthClear : nullptr,
+							       VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL );
 			VkRenderingInfo ri = vk::renderingInfo( extent, &colorAtt, rasterCfg.depthImage ? &depthAtt : nullptr );
 			vkCmdBeginRendering( cmd, &ri );
 			vkCmdBindPipeline( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline );
