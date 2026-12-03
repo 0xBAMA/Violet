@@ -317,24 +317,42 @@ struct engineBase_t {
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
+		allocatedBuffer_t shotStage{};
+		uint32_t shotW = 0, shotH = 0;
+		if ( screenshotPending && drawExtent.width > 0 && drawExtent.height > 0 ) {
+			shotW		   = drawExtent.width;
+			shotH		   = drawExtent.height;
+			VkDeviceSize bytes = VkDeviceSize( shotW ) * shotH * 8;
+			shotStage	   = vkCtx.createBuffer( bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU );
+			VkBufferImageCopy reg{};
+			reg.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			reg.imageSubresource.layerCount = 1;
+			reg.imageExtent			= { shotW, shotH, 1 };
+			vkCmdCopyImageToBuffer( cmd, drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shotStage.buffer, 1, &reg );
+		}
 		vk::copyImage( cmd, drawImage.image, vkCtx.swapchainImages[ imgIdx ], drawExtent, vkCtx.swapchainExtent );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR );
-
 		VK_CHECK( vkEndCommandBuffer( cmd ) );
 
-		const uint64_t sigVal = vkCtx.frameTimeline.advance();
+		const uint64_t sigVal		  = vkCtx.frameTimeline.advance();
 		VkCommandBufferSubmitInfo cmdInfo = vk::commandBufferSubmitInfo( cmd );
-		VkSemaphoreSubmitInfo waitInfo    = vk::semaphoreSubmitInfo( VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, frame.swapchainSemaphore );
-		VkSemaphoreSubmitInfo sigInfos[ 2 ] = {
-			vk::semaphoreSubmitInfo( VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, vkCtx.presentSemaphores[ imgIdx ] ),
-			vkCtx.frameTimeline.submitInfo( VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, sigVal )
-		};
+		VkSemaphoreSubmitInfo waitInfo = vk::semaphoreSubmitInfo( VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, frame.swapchainSemaphore );
+		VkSemaphoreSubmitInfo sigInfo  = vk::semaphoreSubmitInfo( VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, sigVal, vkCtx.frameTimeline.handle );
+		VkSubmitInfo2 submit	       = vk::submitInfo( &cmdInfo, &sigInfo, &waitInfo );
+		VK_CHECK( vkQueueSubmit2( vkCtx.graphicsQueue, 1, &submit, VK_NULL_HANDLE ) );
 
-		VkSubmitInfo2 sub = { VK_STRUCTURE_TYPE_SUBMIT_INFO_2, nullptr, 0, 1, &waitInfo, 1, &cmdInfo, 2, sigInfos };
-		VK_CHECK( vkQueueSubmit2( vkCtx.graphicsQueue, 1, &sub, VK_NULL_HANDLE ) );
+		if ( screenshotPending && shotW > 0 ) {
+			vkQueueWaitIdle( vkCtx.graphicsQueue );
+			saveDrawImagePng( shotStage, shotW, shotH );
+			vkCtx.destroyBuffer( shotStage );
+			screenshotPending = false;
+		}
 
-		VkPresentInfoKHR pi = { VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1, &vkCtx.presentSemaphores[ imgIdx ], 1, &vkCtx.swapchain, &imgIdx, nullptr };
-		VkResult pres = vkQueuePresentKHR( vkCtx.graphicsQueue, &pi );
+		VkPresentInfoKHR presentInfo{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
+		presentInfo.swapchainCount = 1;
+		presentInfo.pSwapchains	   = &vkCtx.swapchain;
+		presentInfo.pImageIndices  = &imgIdx;
+		VkResult pres		   = vkQueuePresentKHR( vkCtx.graphicsQueue, &presentInfo );
 		if ( pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR ) resizePending = true;
 
 		vkCtx.frameNumber++;
