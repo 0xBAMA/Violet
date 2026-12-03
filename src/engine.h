@@ -312,8 +312,17 @@ struct engineBase_t {
 		VK_CHECK( vkBeginCommandBuffer( cmd, &bi ) );
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+		if ( !pipelines.pipelines.empty() ) {
+			VkPipelineLayout sharedLayout = pipelines.pipelines.begin()->second.layout;
+			if ( sharedLayout != VK_NULL_HANDLE ) {
+				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sharedLayout, 0, 1, &bindless.descriptorSet, 0, nullptr );
+				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sharedLayout, 0, 1, &bindless.descriptorSet, 0, nullptr );
+			}
+		}
 
 		onRecord( cmd );
+		terminal.draw( text );
+		text.render( cmd, frame.descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
