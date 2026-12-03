@@ -85,21 +85,25 @@ struct engineBase_t {
 			input.processEvent( e );
 		}
 		input.update();
-
-		if ( input.getState4( KEY_F11 ) == KEYSTATE_RISING ) window.toggleFullscreen();
-		if ( input.shiftHeld() && input.getState4( KEY_Y ) == KEYSTATE_RISING ) {
-			vkDeviceWaitIdle( vkCtx.device );
-			pipelines.reinitialize();
+		terminal.update( input );
+		for ( const auto& b : terminal.keybinds ) {
+			if ( !b.fn ) continue;
+			if ( b.shift != input.shiftHeld() ) continue;
+			if ( input.getState4( keyName_t( b.key ) ) == KEYSTATE_RISING ) b.fn();
 		}
-		if ( input.shiftHeld() && input.getState4( KEY_ESCAPE ) == KEYSTATE_RISING ) running = false;
 	}
 
 	void handleResize() {
 		ivec2 sz = window.getSize();
 		if ( sz.x <= 0 || sz.y <= 0 ) return;
+		vkDeviceWaitIdle( vkCtx.device );
 		vkCtx.resizeSwapchain( uint32_t( sz.x ), uint32_t( sz.y ) );
 		destroyRenderTargets();
 		createRenderTargets( uint32_t( sz.x ), uint32_t( sz.y ) );
+		text.resize( { uint32_t( sz.x ), uint32_t( sz.y ) } );
+		terminal.bannerDirty = true;
+		if ( terminal.cvars.isValid( "r_width" ) ) terminal.cvars[ "r_width" ].data.x = float( sz.x );
+		if ( terminal.cvars.isValid( "r_height" ) ) terminal.cvars[ "r_height" ].data.x = float( sz.y );
 		resizePending = false;
 	}
 
@@ -153,21 +157,15 @@ struct engineBase_t {
 	}
 
 	void mainLoop() {
-		auto lastTime = std::chrono::steady_clock::now();
+		auto lastTime = std::chrono::high_resolution_clock::now();
 		while ( running ) {
-			processEvents();
-			if ( window.isMinimized() ) {
-				std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
-				continue;
-			}
-			if ( resizePending ) handleResize();
-
-			auto now = std::chrono::steady_clock::now();
+			auto now = std::chrono::high_resolution_clock::now();
 			float dt = std::chrono::duration< float >( now - lastTime ).count();
 			lastTime = now;
-
+			processEvents();
+			if ( resizePending ) handleResize();
 			onUpdate( dt );
-			drawFrame();
+			if ( !resizePending ) drawFrame();
 		}
 	}
 
