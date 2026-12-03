@@ -1,0 +1,7 @@
+﻿# Violet Engine startup configuration
+# Supports flat keys (r_width: 1920) or nested sections (r: width: 1920)
+r:
+  width: 1600
+  height: 900
+
+terminalTransparent: true
