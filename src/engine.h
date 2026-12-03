@@ -355,11 +355,13 @@ struct engineBase_t {
 
 	void shutdown() {
 		vkDeviceWaitIdle( vkCtx.device );
-		onShutdown();
-		pipelines.destroyAll();
+		text.shutdown();
+		pipelines.shutdown();
+		textures.shutdown();
 		destroyRenderTargets();
+		bindless.shutdown( vkCtx.device );
 		vkCtx.shutdown();
-		window.destroy();
+		window.shutdown();
 		SDL_Quit();
 	}
 };
