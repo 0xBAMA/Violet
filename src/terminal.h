@@ -421,6 +421,24 @@ struct terminal_t {
 
 	bool transparentBackground() { return ( cvars[ "terminalTransparent" ].data.x != 0.0f ); }
 
+	struct keybindEntry_t {
+		int key = 0;
+		bool shift = false;
+		std::string chord;
+		std::string action;
+		std::string description;
+		std::function< void() > fn;
+	};
+	std::vector< keybindEntry_t > keybinds;
+
+	void registerBind( int key, bool shift, std::string chord,
+	                   std::string action, std::string desc,
+	                   std::function< void() > fn ) {
+		keybinds.push_back( { key, shift, std::move( chord ),
+		                      std::move( action ), std::move( desc ),
+		                      std::move( fn ) } );
+	}
+
 	void bindCvarInt( const std::string& name, int defVal, const std::string& desc, std::function< void( int ) > onChange = nullptr ) {
 		if ( !cvars.isValid( name ) ) addCvar( name, cvarType_e::INT, desc );
 		cvars[ name ].data.x = float( defVal );
@@ -528,6 +546,17 @@ struct terminal_t {
 		addCvar( "terminalTransparent", cvarType_e::BOOL, "Use translucent background overlay when terminal is open." );
 		cvars[ "terminalTransparent" ].data.x = 1.0f;
 
+		addCommand( { "binds", "keys" }, {}, [ this ]( args_t ) {
+			addLineBreak();
+			addHistoryLine( csb.append( "  KEY            ACTION            DESCRIPTION", 2 ).flush() );
+			addHistoryLine( csb.append( "  ----------------------------------------------------------", 4 ).flush() );
+			for ( const auto& b : keybinds ) {
+				addHistoryLine( csb.append( fmt::format( "  {:<14} ", b.chord ), 3 )
+				    .append( fmt::format( "{:<17} ", b.action ), 2 )
+				    .append( b.description, 1 ).flush() );
+			}
+			addLineBreak();
+		}, "Dump all currently bound keys and actions." );
 		addCommand(
 		    { "cvars" }, {},
 		    [ this ]( args_t ) {
