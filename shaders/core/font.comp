@@ -8,7 +8,7 @@ layout( local_size_x = 8, local_size_y = 8, local_size_z = 1 ) in;
 layout( set = 0, binding = 0 ) uniform texture2D bindlessTextures[];
 
 // Set 1: Per-pipeline descriptor from cfg.descriptors (VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-layout( set = 1, binding = 0, rgba16f) uniform image2D targetImg;
+layout( set = 1, binding = 0, rgba16f ) uniform image2D targetImg;
 
 // Push constants matching textRenderer_t::render()
 layout( push_constant ) uniform PushConstants {
@@ -19,17 +19,14 @@ layout( push_constant ) uniform PushConstants {
 } pc;
 
 void main() {
-	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 pixel   = ivec2( gl_GlobalInvocationID.xy );
 	ivec2 imgSize = imageSize( targetImg );
 	if ( pixel.x >= imgSize.x || pixel.y >= imgSize.y ) return;
 
 	// Unpack bindless indices and signed pixel offsets
-	uint fontId = pc.param0 & 0xFFFFu;
-	uint dataId = ( pc.param0 >> 16u ) & 0xFFFFu;
-	ivec2 offset = ivec2(
-		bitfieldExtract( int( pc.param1 ), 0, 16 ),
-		bitfieldExtract( int( pc.param1 ), 16, 16 )
-	);
+	uint fontId  = pc.param0 & 0xFFFFu;
+	uint dataId  = ( pc.param0 >> 16u ) & 0xFFFFu;
+	ivec2 offset = ivec2( bitfieldExtract( int( pc.param1 ), 0, 16 ), bitfieldExtract( int( pc.param1 ), 16, 16 ) );
 
 	ivec2 relPixel = pixel - offset;
 	if ( relPixel.x < 0 || relPixel.y < 0 ) return;
@@ -41,16 +38,16 @@ void main() {
 
 	// Map pixel to character cell in the layer buffer
 	ivec2 cellCoord = relPixel / glyphSize;
-	ivec2 gridSize  = textureSize( bindlessTextures[ nonuniformEXT( dataId ) ], 0 );
+	ivec2 gridSize	= textureSize( bindlessTextures[ nonuniformEXT( dataId ) ], 0 );
 	if ( cellCoord.x >= gridSize.x || cellCoord.y >= gridSize.y ) return;
 
 	// Fetch cChar_t (R=r, G=g, B=b, A=glyph index)
 	vec4 cellData = texelFetch( bindlessTextures[ nonuniformEXT( dataId ) ], cellCoord, 0 );
-	uint glyph = uint( round( cellData.a * 255.0 ) );
+	uint glyph    = uint( round( cellData.a * 255.0 ) );
 	if ( glyph == 0u ) return;
 
 	// Locate glyph cell in the 16x16 atlas and sample sub-pixel
-	ivec2 atlasCell  = ivec2( glyph % 16u, glyph / 16u );
+	ivec2 atlasCell	 = ivec2( glyph % 16u, glyph / 16u );
 	ivec2 localPixel = relPixel % glyphSize;
 	ivec2 atlasTexel = atlasCell * glyphSize + localPixel;
 
@@ -60,9 +57,9 @@ void main() {
 	float alpha = max( fontSample.r, max( fontSample.g, fontSample.b ) );
 	if ( alpha <= 0.0 ) return;
 
-	vec4 dst = imageLoad( targetImg, pixel );
+	vec4 dst       = imageLoad( targetImg, pixel );
 	vec3 textColor = cellData.rgb * fontSample.rgb;
-	vec3 blended = mix( dst.rgb, textColor, alpha );
+	vec3 blended   = mix( dst.rgb, textColor, alpha );
 
 	imageStore( targetImg, pixel, vec4( blended, max( dst.a, alpha ) ) );
 }
