@@ -1,26 +1,22 @@
 // =============================================================================
 // pipelineManager.h - Declarative Compute & Graphics Pipeline Manager
-//   - Unified computeConfig_t and rasterConfig_t pass descriptors
-//   - Lazy lambda resource evaluation (supports dynamic resize & double-buffering)
-//   - Built-in default per-frame descriptor allocation and push constants
-//   - Non-destructive hot-reload (keeps existing pipeline alive on compile error)
-//   - Post-pass Synchronization2 image and buffer memory barriers
 // =============================================================================
 #ifndef PIPELINEMANAGER_H
 #define PIPELINEMANAGER_H
 
-#include "vkPipelineBuilder.h"
-#include "vkDescriptors.h"
 #include "shaderCompiler.h"
-#include <unordered_map>
+#include "vkDescriptors.h"
+#include "vkPipelineBuilder.h"
 #include <memory>
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 struct pushConstants_t {
 	uint32_t wangSeed = 0;
-	uint32_t frame    = 0;
-	uint32_t param0   = 0;
-	uint32_t param1   = 0;
+	uint32_t frame	  = 0;
+	uint32_t param0	  = 0;
+	uint32_t param1	  = 0;
 };
 
 struct resource_t {
@@ -30,27 +26,30 @@ struct resource_t {
 		VkImageView imageView;
 		VkBuffer buffer;
 	};
-
 	resource_t() : type( type_t::NONE ), buffer( VK_NULL_HANDLE ) {}
 	resource_t( VkBuffer b ) : type( type_t::BUFFER ), buffer( b ) {}
 	resource_t( VkImageView v ) : type( type_t::IMAGE_VIEW ), imageView( v ) {}
+	allocatedImage_t* image = nullptr;
+	resource_t( allocatedImage_t* img, uint32_t mip = 0 ) : type( img ? type_t::IMAGE_VIEW : type_t::NONE ), image( img ), imageView( img ? img->imageView[ mip ] : VK_NULL_HANDLE ) {}
 };
 
 struct descriptorItem_t {
-	uint32_t index = 0;
+	uint32_t index	      = 0;
 	VkDescriptorType type = VK_DESCRIPTOR_TYPE_MAX_ENUM;
 	std::function< resource_t() > get;
-	VkSampler sampler = VK_NULL_HANDLE;
+	VkSampler sampler    = VK_NULL_HANDLE;
 	VkImageLayout layout = VK_IMAGE_LAYOUT_GENERAL;
-	size_t size = 0;
-	size_t offset = 0;
+	size_t size	     = 0;
+	size_t offset	     = 0;
 
-	descriptorItem_t( uint32_t idx, VkDescriptorType t, VkSampler samp, std::function< resource_t() > fn, VkImageLayout lay = VK_IMAGE_LAYOUT_GENERAL )
-		: index( idx ), type( t ), get( std::move( fn ) ), sampler( samp ), layout( lay ) {}
+	descriptorItem_t( uint32_t idx, VkDescriptorType t, VkSampler samp, std::function< resource_t() > fn,
+			  VkImageLayout lay = VK_IMAGE_LAYOUT_GENERAL )
+	    : index( idx ), type( t ), get( std::move( fn ) ), sampler( samp ), layout( lay ) {}
 
 	descriptorItem_t( uint32_t idx, VkDescriptorType t, size_t sz, size_t off, std::function< resource_t() > fn )
-		: index( idx ), type( t ), get( std::move( fn ) ), size( sz ), offset( off ) {}
+	    : index( idx ), type( t ), get( std::move( fn ) ), size( sz ), offset( off ) {}
 
+	void transitionIfNeeded( VkCommandBuffer cmd ) const { auto r = get(); if ( r.image ) vk::syncImage( cmd, *r.image, layout, r.image->format == VK_FORMAT_D32_SFLOAT ); }
 	void write( descriptorWriter_t& writer ) const {
 		resource_t res = get();
 		if ( res.type == resource_t::type_t::NONE ) return;
@@ -71,6 +70,7 @@ struct computeConfig_t {
 	std::function< void( VkCommandBuffer ) > dispatch;
 	std::function< void( VkCommandBuffer, struct pipeline_t& ) > updatePushConstants;
 	std::vector< VkImageMemoryBarrier2 > imageBarriers;
+	std::vector< std::pair< allocatedImage_t*, VkImageMemoryBarrier2 > > dynamicImageBarriers;
 	std::vector< VkBufferMemoryBarrier2 > bufferBarriers;
 	bool customDescriptorWrite = false;
 };
@@ -84,76 +84,113 @@ struct rasterConfig_t {
 	std::function< void( VkCommandBuffer, struct pipeline_t& ) > updatePushConstants;
 	std::function< VkExtent2D() > getRenderResolution;
 	std::vector< VkImageMemoryBarrier2 > imageBarriers;
+	std::vector< std::pair< allocatedImage_t*, VkImageMemoryBarrier2 > > dynamicImageBarriers;
 	std::vector< VkBufferMemoryBarrier2 > bufferBarriers;
-
 	allocatedImage_t* drawImage  = nullptr;
 	allocatedImage_t* depthImage = nullptr;
 	VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-	VkCompareOp depthOp          = VK_COMPARE_OP_GREATER_OR_EQUAL;
-	blendMode_t blendMode        = blendMode_t::NONE;
-	float lineWidth              = 1.0f;
-	float minDepth               = 0.0f;
-	float maxDepth               = 1.0f;
+	VkCompareOp depthOp	     = VK_COMPARE_OP_GREATER_OR_EQUAL;
+	blendMode_t blendMode	     = blendMode_t::NONE;
+	float lineWidth		     = 1.0f;
+	float minDepth		     = 0.0f;
+	float maxDepth		     = 1.0f;
 	glm::vec4 clearColorValue    = glm::vec4( 0.0f, 0.0f, 0.0f, 1.0f );
-	bool clearColor              = false;
-	bool clearDepth              = false;
-	bool depthTest               = true;
-	bool depthWrite              = true;
+	bool clearColor		     = false;
+	bool clearDepth		     = false;
+	bool depthTest		     = true;
+	bool depthWrite		     = true;
 	bool defaultEndRendering     = true;
 };
-
 struct pipeline_t {
-	pipelineType_t type          = pipelineType_t::NONE;
-	VkPipeline pipeline          = VK_NULL_HANDLE;
-	VkPipelineLayout layout      = VK_NULL_HANDLE;
-	VkDescriptorSetLayout dsl    = VK_NULL_HANDLE;
+	pipelineType_t type		= pipelineType_t::NONE;
+	VkPipeline pipeline		= VK_NULL_HANDLE;
+	VkPipelineLayout layout		= VK_NULL_HANDLE;
+	VkDescriptorSetLayout dsl	= VK_NULL_HANDLE;
+	VkDescriptorSetLayout globalDsl = VK_NULL_HANDLE;
 	pushConstants_t pushConstants{};
-
 	computeConfig_t computeCfg;
 	rasterConfig_t rasterCfg;
 	std::vector< descriptorItem_t > descriptors;
 	std::vector< VkImageMemoryBarrier2 > imageBarriers;
+	std::vector< std::pair< allocatedImage_t*, VkImageMemoryBarrier2 > > dynamicImageBarriers;
 	std::vector< VkBufferMemoryBarrier2 > bufferBarriers;
+
+	VkShaderStageFlags stageFlags() const {
+		return ( type == pipelineType_t::COMPUTE ) ? VK_SHADER_STAGE_COMPUTE_BIT
+							   : ( VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT );
+	}
 
 	void destroy( VkDevice device ) {
 		if ( pipeline != VK_NULL_HANDLE ) vkDestroyPipeline( device, pipeline, nullptr );
-		if ( layout != VK_NULL_HANDLE )   vkDestroyPipelineLayout( device, layout, nullptr );
-		if ( dsl != VK_NULL_HANDLE )      vkDestroyDescriptorSetLayout( device, dsl, nullptr );
-		pipeline = VK_NULL_HANDLE; layout = VK_NULL_HANDLE; dsl = VK_NULL_HANDLE;
+		if ( layout != VK_NULL_HANDLE ) vkDestroyPipelineLayout( device, layout, nullptr );
+		if ( dsl != VK_NULL_HANDLE ) vkDestroyDescriptorSetLayout( device, dsl, nullptr );
+		pipeline = VK_NULL_HANDLE;
+		layout	 = VK_NULL_HANDLE;
+		dsl	 = VK_NULL_HANDLE;
 	}
 
 	bool initCompute( VkDevice device, const shaderCompiler_t& compiler, const computeConfig_t& cfg ) {
-		auto spirv = compiler.compileToSpirv( cfg.shaderPath, EShLangCompute );
-		VkShaderModule mod = createShaderModule( device, spirv );
+		PROFILE_SCOPE( fmt::format( "initCompute ({})", cfg.name ) );
+		std::vector< uint32_t > spirv;
+		{
+			PROFILE_SCOPE( "compileToSpirv" );
+			spirv = compiler.compileToSpirv( cfg.shaderPath, EShLangCompute );
+		}
+		VkShaderModule mod = VK_NULL_HANDLE;
+		{
+			PROFILE_SCOPE( "createShaderModule" );
+			mod = createShaderModule( device, spirv );
+		}
 		if ( mod == VK_NULL_HANDLE ) return ( false );
-
-		destroy( device );
-		type = pipelineType_t::COMPUTE;
-		computeCfg = cfg;
-		descriptors = cfg.descriptors;
-		imageBarriers = cfg.imageBarriers;
-		bufferBarriers = cfg.bufferBarriers;
+		if ( dsl != VK_NULL_HANDLE ) vkDestroyDescriptorSetLayout( device, dsl, nullptr );
+		if ( layout != VK_NULL_HANDLE ) vkDestroyPipelineLayout( device, layout, nullptr );
+		type	       = pipelineType_t::COMPUTE;
+		computeCfg           = cfg;
+		descriptors          = cfg.descriptors;
+		imageBarriers        = cfg.imageBarriers;
+		dynamicImageBarriers = cfg.dynamicImageBarriers;
+		bufferBarriers       = cfg.bufferBarriers;
 
 		descriptorLayoutBuilder_t lb;
-		for ( const auto& d : descriptors ) lb.addBinding( d.index, d.type );
+		for ( const auto& d : descriptors )
+			lb.addBinding( d.index, d.type );
 		dsl = lb.build( device, VK_SHADER_STAGE_COMPUTE_BIT );
 
-		VkPushConstantRange pc = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof( pushConstants_t ) };
-		VkPipelineLayoutCreateInfo li = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &dsl, 1, &pc };
-		VK_CHECK( vkCreatePipelineLayout( device, &li, nullptr, &layout ) );
+		VkPushConstantRange pc		      = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0,
+							  sizeof( pushConstants_t ) };
+		VkDescriptorSetLayout layouts[ 2 ]    = { globalDsl, dsl };
+		uint32_t layoutCount		      = ( globalDsl != VK_NULL_HANDLE ) ? 2u : 1u;
+		const VkDescriptorSetLayout* pLayouts = ( globalDsl != VK_NULL_HANDLE ) ? layouts : &dsl;
+		VkPipelineLayoutCreateInfo li	      = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, layoutCount, pLayouts, 1, &pc };
+		{
+			PROFILE_SCOPE( "vkCreatePipelineLayout" );
+			VK_CHECK( vkCreatePipelineLayout( device, &li, nullptr, &layout ) );
+		}
 
-		VkPipelineShaderStageCreateInfo stage = { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, mod, "main", nullptr };
+		VkPipelineShaderStageCreateInfo stage = {
+		    VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, mod, "main", nullptr };
 		VkComputePipelineCreateInfo ci = { VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, nullptr, 0, stage, layout, VK_NULL_HANDLE, 0 };
-		VK_CHECK( vkCreateComputePipelines( device, VK_NULL_HANDLE, 1, &ci, nullptr, &pipeline ) );
+		{
+			PROFILE_SCOPE( "vkCreateComputePipelines" );
+			VkPipeline next = VK_NULL_HANDLE;
+			if ( vkCreateComputePipelines( device, VK_NULL_HANDLE, 1, &ci, nullptr, &next ) != VK_SUCCESS ) {
+				vkDestroyShaderModule( device, mod, nullptr );
+				return ( false );
+			}
+			if ( pipeline != VK_NULL_HANDLE ) vkDestroyPipeline( device, pipeline, nullptr );
+			pipeline = next;
+		}
 		vkDestroyShaderModule( device, mod, nullptr );
-
-		setDebugName( device, VK_OBJECT_TYPE_PIPELINE, uint64_t( pipeline ), cfg.name.c_str() );
+		{
+			PROFILE_SCOPE( "setDebugName" );
+			setDebugName( device, VK_OBJECT_TYPE_PIPELINE, uint64_t( pipeline ), cfg.name.c_str() );
+		}
 		return ( true );
 	}
 
 	bool initGraphics( VkDevice device, const shaderCompiler_t& compiler, const rasterConfig_t& cfg ) {
-		auto vertSpv = compiler.compileToSpirv( cfg.shaderPathVert, EShLangVertex );
-		auto fragSpv = compiler.compileToSpirv( cfg.shaderPathFrag, EShLangFragment );
+		auto vertSpv	    = compiler.compileToSpirv( cfg.shaderPathVert, EShLangVertex );
+		auto fragSpv	    = compiler.compileToSpirv( cfg.shaderPathFrag, EShLangFragment );
 		VkShaderModule vert = createShaderModule( device, vertSpv );
 		VkShaderModule frag = createShaderModule( device, fragSpv );
 		if ( vert == VK_NULL_HANDLE || frag == VK_NULL_HANDLE ) {
@@ -161,126 +198,172 @@ struct pipeline_t {
 			if ( frag != VK_NULL_HANDLE ) vkDestroyShaderModule( device, frag, nullptr );
 			return ( false );
 		}
-
-		destroy( device );
-		type = pipelineType_t::GRAPHICS;
-		rasterCfg = cfg;
-		descriptors = cfg.descriptors;
-		imageBarriers = cfg.imageBarriers;
-		bufferBarriers = cfg.bufferBarriers;
+		if ( dsl != VK_NULL_HANDLE ) vkDestroyDescriptorSetLayout( device, dsl, nullptr );
+		if ( layout != VK_NULL_HANDLE ) vkDestroyPipelineLayout( device, layout, nullptr );
+		type	       = pipelineType_t::GRAPHICS;
+		rasterCfg            = cfg;
+		descriptors          = cfg.descriptors;
+		imageBarriers        = cfg.imageBarriers;
+		dynamicImageBarriers = cfg.dynamicImageBarriers;
+		bufferBarriers       = cfg.bufferBarriers;
 
 		descriptorLayoutBuilder_t lb;
-		for ( const auto& d : descriptors ) lb.addBinding( d.index, d.type );
+		for ( const auto& d : descriptors )
+			lb.addBinding( d.index, d.type );
 		dsl = lb.build( device, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT );
 
-		VkPushConstantRange pc = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof( pushConstants_t ) };
-		VkPipelineLayoutCreateInfo li = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &dsl, 1, &pc };
+		VkPushConstantRange pc		      = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0,
+							  sizeof( pushConstants_t ) };
+		VkDescriptorSetLayout layouts[ 2 ]    = { globalDsl, dsl };
+		uint32_t layoutCount		      = ( globalDsl != VK_NULL_HANDLE ) ? 2u : 1u;
+		const VkDescriptorSetLayout* pLayouts = ( globalDsl != VK_NULL_HANDLE ) ? layouts : &dsl;
+		VkPipelineLayoutCreateInfo li	      = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, layoutCount, pLayouts, 1, &pc };
 		VK_CHECK( vkCreatePipelineLayout( device, &li, nullptr, &layout ) );
 
 		pipelineBuilder_t pb;
 		pb.pipelineLayout = layout;
 		pb.setShaders( vert, frag );
 		pb.setTopology( cfg.topology );
+		pb.setCullMode( VK_CULL_MODE_NONE );
 		pb.setBlendMode( cfg.blendMode );
-		pb.rasterizer.lineWidth = cfg.lineWidth;
-		pb.setColorFormat( cfg.drawImage->format );
+		pb.setColorFormat( cfg.drawImage ? cfg.drawImage->format : VK_FORMAT_B8G8R8A8_UNORM );
+		if ( cfg.depthImage ) pb.setDepthFormat( cfg.depthImage->format );
 		pb.setDepthTest( cfg.depthWrite, cfg.depthTest, cfg.depthOp, cfg.minDepth, cfg.maxDepth );
-		if ( ( cfg.depthWrite || cfg.depthTest ) && cfg.depthImage ) pb.setDepthFormat( cfg.depthImage->format );
-		pipeline = pb.build( device );
 
+		VkPipeline next = pb.build( device );
 		vkDestroyShaderModule( device, vert, nullptr );
 		vkDestroyShaderModule( device, frag, nullptr );
+		if ( next == VK_NULL_HANDLE ) return ( false );
+		if ( pipeline != VK_NULL_HANDLE ) vkDestroyPipeline( device, pipeline, nullptr );
+		pipeline = next;
 		setDebugName( device, VK_OBJECT_TYPE_PIPELINE, uint64_t( pipeline ), cfg.name.c_str() );
 		return ( true );
 	}
-
-	void beginRendering( VkCommandBuffer cmd ) {
-		VkExtent2D ext = rasterCfg.getRenderResolution ? rasterCfg.getRenderResolution()
-			: VkExtent2D{ rasterCfg.drawImage->extent.width, rasterCfg.drawImage->extent.height };
-		VkRenderingAttachmentInfo color = vk::attachmentInfo( rasterCfg.drawImage->imageView[ 0 ], nullptr, VK_IMAGE_LAYOUT_GENERAL );
-		const bool useDepth = ( rasterCfg.depthTest || rasterCfg.depthWrite ) && rasterCfg.depthImage;
-		VkRenderingAttachmentInfo depth = useDepth
-			? vk::attachmentInfo( rasterCfg.depthImage->imageView[ 0 ], nullptr, VK_IMAGE_LAYOUT_GENERAL ) : VkRenderingAttachmentInfo{};
-		VkRenderingInfo ri = vk::renderingInfo( ext, &color, useDepth ? &depth : nullptr );
-
-		if ( rasterCfg.clearColor ) {
-			VkClearColorValue cv = { { rasterCfg.clearColorValue.x, rasterCfg.clearColorValue.y, rasterCfg.clearColorValue.z, rasterCfg.clearColorValue.w } };
-			VkImageSubresourceRange rc = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
-			vkCmdClearColorImage( cmd, rasterCfg.drawImage->image, VK_IMAGE_LAYOUT_GENERAL, &cv, 1, &rc );
-		}
-		if ( rasterCfg.clearDepth && useDepth ) {
-			VkClearDepthStencilValue dv = { rasterCfg.minDepth, 0 };
-			VkImageSubresourceRange rd = { VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1 };
-			vkCmdClearDepthStencilImage( cmd, rasterCfg.depthImage->image, VK_IMAGE_LAYOUT_GENERAL, &dv, 1, &rd );
-		}
-
-		vkCmdBeginRendering( cmd, &ri );
-		VkViewport vp = { 0.0f, 0.0f, float( ext.width ), float( ext.height ), rasterCfg.minDepth, rasterCfg.maxDepth };
-		VkRect2D sc = { { 0, 0 }, ext };
-		vkCmdSetViewport( cmd, 0, 1, &vp );
-		vkCmdSetScissor( cmd, 0, 1, &sc );
-		vkCmdSetLineWidth( cmd, rasterCfg.lineWidth );
+	void bindDescriptors( VkCommandBuffer cmd, VkDevice device, descriptorAllocator_t& allocator ) {
+		if ( descriptors.empty() ) return;
+		VkDescriptorSet ds = allocator.allocate( device, dsl );
+		descriptorWriter_t writer;
+		for ( const auto& d : descriptors )
+			d.write( writer );
+		writer.updateSet( device, ds );
+		uint32_t setIdx	       = ( globalDsl != VK_NULL_HANDLE ) ? 1u : 0u;
+		VkPipelineBindPoint bp = ( type == pipelineType_t::COMPUTE ) ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS;
+		vkCmdBindDescriptorSets( cmd, bp, layout, setIdx, 1, &ds, 0, nullptr );
 	}
 
-	void invoke( VkCommandBuffer cmd, VkDevice device, descriptorAllocator_t& frameAlloc, uint32_t seed = 0, uint32_t frame = 0 ) {
-		const bool isCompute = ( type == pipelineType_t::COMPUTE );
-		const bool customDS  = isCompute && computeCfg.customDescriptorWrite;
-
-		if ( !customDS ) {
-			VkDescriptorSet ds = frameAlloc.allocate( device, dsl );
-			descriptorWriter_t writer;
-			for ( const auto& d : descriptors ) d.write( writer );
-			writer.updateSet( device, ds );
-
-			const auto bindPt = isCompute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS;
-			vkCmdBindPipeline( cmd, bindPt, pipeline );
-			vkCmdBindDescriptorSets( cmd, bindPt, layout, 0, 1, &ds, 0, nullptr );
-		}
-
-		if ( !isCompute ) beginRendering( cmd );
-
-		pushConstants.wangSeed = seed;
+	void invoke( VkCommandBuffer cmd, VkDevice device, descriptorAllocator_t& allocator, uint32_t wangSeed, uint32_t frame ) {
+		for ( const auto& d : descriptors ) d.transitionIfNeeded( cmd );
+		if ( type == pipelineType_t::GRAPHICS ) { if ( rasterCfg.drawImage ) vk::syncImage( cmd, *rasterCfg.drawImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ); if ( rasterCfg.depthImage ) vk::syncImage( cmd, *rasterCfg.depthImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true ); }
+		pushConstants.wangSeed = wangSeed;
 		pushConstants.frame    = frame;
-		auto& customPC = isCompute ? computeCfg.updatePushConstants : rasterCfg.updatePushConstants;
-		if ( customPC ) {
-			customPC( cmd, *this );
-		} else if ( !customDS ) {
-			const auto stages = isCompute ? VK_SHADER_STAGE_COMPUTE_BIT : ( VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT );
-			vkCmdPushConstants( cmd, layout, stages, 0, sizeof( pushConstants_t ), &pushConstants );
+		if ( type == pipelineType_t::COMPUTE ) {
+			vkCmdBindPipeline( cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline );
+			if ( !computeCfg.customDescriptorWrite ) bindDescriptors( cmd, device, allocator );
+			if ( computeCfg.updatePushConstants )
+				computeCfg.updatePushConstants( cmd, *this );
+			else
+				vkCmdPushConstants( cmd, layout,
+						    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0,
+						    sizeof( pushConstants_t ), &pushConstants );
+			if ( computeCfg.dispatch ) computeCfg.dispatch( cmd );
+		} else if ( type == pipelineType_t::GRAPHICS ) {
+			VkExtent2D extent = rasterCfg.getRenderResolution
+						? rasterCfg.getRenderResolution()
+						: VkExtent2D{ rasterCfg.drawImage->extent.width, rasterCfg.drawImage->extent.height };
+			VkClearValue colorClear{};
+			colorClear.color = {
+			    { rasterCfg.clearColorValue.r, rasterCfg.clearColorValue.g, rasterCfg.clearColorValue.b, rasterCfg.clearColorValue.a } };
+			VkRenderingAttachmentInfo colorAtt =
+			    vk::attachmentInfo( rasterCfg.drawImage->imageView[ 0 ], rasterCfg.clearColor ? &colorClear : nullptr );
+			VkClearValue depthClear{};
+			depthClear.depthStencil = { 0.0f, 0 };
+			VkRenderingAttachmentInfo depthAtt{};
+			if ( rasterCfg.depthImage )
+				depthAtt = vk::attachmentInfo( rasterCfg.depthImage->imageView[ 0 ], rasterCfg.clearDepth ? &depthClear : nullptr, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL );
+			VkRenderingInfo ri = vk::renderingInfo( extent, &colorAtt, rasterCfg.depthImage ? &depthAtt : nullptr );
+			vkCmdBeginRendering( cmd, &ri );
+			vkCmdBindPipeline( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline );
+			VkViewport vp{ 0.0f, 0.0f, float( extent.width ), float( extent.height ), 0.0f, 1.0f };
+			VkRect2D scissor{ { 0, 0 }, extent };
+			vkCmdSetViewport( cmd, 0, 1, &vp );
+			vkCmdSetScissor( cmd, 0, 1, &scissor );
+			vkCmdSetLineWidth( cmd, rasterCfg.lineWidth );
+			bindDescriptors( cmd, device, allocator );
+			if ( rasterCfg.updatePushConstants )
+				rasterCfg.updatePushConstants( cmd, *this );
+			else
+				vkCmdPushConstants( cmd, layout,
+						    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0,
+						    sizeof( pushConstants_t ), &pushConstants );
+			if ( rasterCfg.dispatch ) rasterCfg.dispatch( cmd );
+			if ( rasterCfg.defaultEndRendering ) vkCmdEndRendering( cmd );
 		}
-
-		auto& dispatchFn = isCompute ? computeCfg.dispatch : rasterCfg.dispatch;
-		if ( dispatchFn ) dispatchFn( cmd );
-		if ( !isCompute && rasterCfg.defaultEndRendering ) vkCmdEndRendering( cmd );
-
-		if ( !bufferBarriers.empty() || !imageBarriers.empty() ) {
-			VkDependencyInfo dep = { VK_STRUCTURE_TYPE_DEPENDENCY_INFO, nullptr, 0, 0, nullptr,
-				uint32_t( bufferBarriers.size() ), bufferBarriers.data(), uint32_t( imageBarriers.size() ), imageBarriers.data() };
+		if ( !imageBarriers.empty() || !dynamicImageBarriers.empty() || !bufferBarriers.empty() ) {
+			std::vector< VkImageMemoryBarrier2 > resolvedBarriers = imageBarriers;
+			resolvedBarriers.reserve( resolvedBarriers.size() + dynamicImageBarriers.size() );
+			for ( const auto& [ imgPtr, barrier ] : dynamicImageBarriers ) {
+				if ( imgPtr && imgPtr->image != VK_NULL_HANDLE ) {
+					VkImageMemoryBarrier2 b = barrier;
+					b.image			= imgPtr->image;
+					resolvedBarriers.push_back( b );
+				}
+			}
+			VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+			dep.imageMemoryBarrierCount  = uint32_t( resolvedBarriers.size() );
+			dep.pImageMemoryBarriers     = resolvedBarriers.data();
+			dep.bufferMemoryBarrierCount = uint32_t( bufferBarriers.size() );
+			dep.pBufferMemoryBarriers    = bufferBarriers.data();
 			vkCmdPipelineBarrier2( cmd, &dep );
 		}
 	}
 };
 
 struct pipelineManager_t {
-	VkDevice device = VK_NULL_HANDLE;
+	VkDevice device			= VK_NULL_HANDLE;
+	VkDescriptorSetLayout globalDsl = VK_NULL_HANDLE;
 	shaderCompiler_t compiler;
 	std::unordered_map< std::string, pipeline_t > pipelines;
 
-	void add( const computeConfig_t& cfg )  { pipelines[ cfg.name ].initCompute( device, compiler, cfg ); }
-	void add( const rasterConfig_t& cfg )   { pipelines[ cfg.name ].initGraphics( device, compiler, cfg ); }
-	pipeline_t* get( const std::string& n ) { auto it = pipelines.find( n ); return ( it != pipelines.end() ? &it->second : nullptr ); }
+	void init( VkDevice dev, VkDescriptorSetLayout globalLayout = VK_NULL_HANDLE ) {
+		device	  = dev;
+		globalDsl = globalLayout;
+	}
 
-	void reinitialize() {
-		for ( auto& [ name, pipe ] : pipelines ) {
-			bool ok = ( pipe.type == pipelineType_t::COMPUTE )
-				? pipe.initCompute( device, compiler, pipe.computeCfg )
-				: pipe.initGraphics( device, compiler, pipe.rasterCfg );
-			fmt::print( "[Pipeline] Reload {}: {}\n", name, ok ? "OK" : "FAILED (kept previous)" );
+	bool add( const computeConfig_t& cfg ) {
+		pipeline_t p;
+		p.globalDsl = globalDsl;
+		if ( !p.initCompute( device, compiler, cfg ) ) return ( false );
+		pipelines[ cfg.name ] = std::move( p );
+		return ( true );
+	}
+
+	bool add( const rasterConfig_t& cfg ) {
+		pipeline_t p;
+		p.globalDsl = globalDsl;
+		if ( !p.initGraphics( device, compiler, cfg ) ) return ( false );
+		pipelines[ cfg.name ] = std::move( p );
+		return ( true );
+	}
+
+	pipeline_t* get( const std::string& name ) {
+		auto it = pipelines.find( name );
+		return ( it != pipelines.end() ) ? &it->second : nullptr;
+	}
+
+	void reinitialize() { reloadAll(); }
+
+	void reloadAll() {
+		for ( auto& [ name, p ] : pipelines ) {
+			if ( p.type == pipelineType_t::COMPUTE )
+				p.initCompute( device, compiler, p.computeCfg );
+			else if ( p.type == pipelineType_t::GRAPHICS )
+				p.initGraphics( device, compiler, p.rasterCfg );
 		}
 	}
 
-	void destroyAll() {
-		for ( auto& [ name, pipe ] : pipelines ) pipe.destroy( device );
+	void shutdown() {
+		for ( auto& [ name, p ] : pipelines )
+			p.destroy( device );
 		pipelines.clear();
 	}
 };
