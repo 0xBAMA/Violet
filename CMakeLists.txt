@@ -19,7 +19,7 @@ set( SDL_X11_XTEST OFF CACHE BOOL "" FORCE )
 set( SDL_WAYLAND OFF CACHE BOOL "" FORCE )
 set( SDL_STATIC ON CACHE BOOL "" FORCE )
 
-FetchContent_Declare( fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 11.1.4 GIT_SHALLOW TRUE )
+FetchContent_Declare( fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 12.2.1 GIT_SHALLOW TRUE )
 FetchContent_Declare( glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TAG 1.0.1 GIT_SHALLOW TRUE )
 FetchContent_Declare( vk-bootstrap GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git GIT_TAG main GIT_SHALLOW TRUE )
 FetchContent_Declare( vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git GIT_TAG master GIT_SHALLOW TRUE )

@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <functional>
 #include <glm/glm.hpp>
 #include <memory>

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,10 +31,10 @@ constexpr std::string_view YELLOW   = "\x1b[38;5;221m";
 constexpr std::string_view H_LINE   = "\xE2\x94\x80"; // ─
 constexpr std::string_view D_H_LINE = "\xE2\x95\x90"; // ═
 constexpr std::string_view D_V_LINE = "\xE2\x95\x91"; // ║
-constexpr std::string_view D_TL     = "\xE2\x95\x94"; // ╔
-constexpr std::string_view D_TR     = "\xE2\x95\x97"; // ╗
-constexpr std::string_view D_BL     = "\xE2\x95\x9A"; // ╚
-constexpr std::string_view D_BR     = "\xE2\x95\x9D"; // ╝
+constexpr std::string_view D_TL	    = "\xE2\x95\x94"; // ╔
+constexpr std::string_view D_TR	    = "\xE2\x95\x97"; // ╗
+constexpr std::string_view D_BL	    = "\xE2\x95\x9A"; // ╚
+constexpr std::string_view D_BR	    = "\xE2\x95\x9D"; // ╝
 constexpr std::string_view FULL_BLK = "\xE2\x96\x88"; // █
 constexpr std::string_view SHADE_LT = "\xE2\x96\x91"; // ░
 

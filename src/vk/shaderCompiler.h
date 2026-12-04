@@ -4,7 +4,7 @@
 #include "../consoleUI.h"
 #include <SPIRV/GlslangToSpv.h>
 #include <filesystem>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <fstream>
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
