@@ -619,7 +619,7 @@ struct terminal_t {
 		size_t i = ( s[ 0 ] == '-' ) ? 1 : 0;
 		if ( i == s.size() ) return ( false );
 		for ( ; i < s.size(); ++i )
-			if ( !std::isdigit( unsigned char( s[ i ] ) ) ) return ( false );
+			if ( !std::isdigit( static_cast< unsigned char >( s[ i ] ) ) ) return ( false );
 		return ( true );
 	}
 
@@ -628,7 +628,7 @@ struct terminal_t {
 		size_t i = ( s[ 0 ] == '-' ) ? 1 : 0;
 		bool dot = false, dig = false;
 		for ( ; i < s.size(); ++i ) {
-			if ( std::isdigit( unsigned char( s[ i ] ) ) )
+			if ( std::isdigit( static_cast< unsigned char >( s[ i ] ) ) )
 				dig = true;
 			else if ( s[ i ] == '.' && !dot )
 				dot = true;
@@ -785,7 +785,7 @@ struct terminal_t {
 	}
 	void tab() {
 		std::string tok = currentLine;
-		while ( !tok.empty() && std::isspace( unsigned char( tok.back() ) ) )
+		while ( !tok.empty() && std::isspace( static_cast< unsigned char >( tok.back() ) ) )
 			tok.pop_back();
 		size_t sp	 = tok.find_last_of( " \t" );
 		bool hasSp	 = ( sp != std::string::npos );
