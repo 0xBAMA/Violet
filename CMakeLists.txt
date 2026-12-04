@@ -24,6 +24,7 @@ FetchContent_Declare( glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_T
 FetchContent_Declare( vk-bootstrap GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git GIT_TAG main GIT_SHALLOW TRUE )
 FetchContent_Declare( vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git GIT_TAG master GIT_SHALLOW TRUE )
 FetchContent_Declare( volk GIT_REPOSITORY https://github.com/zeux/volk.git GIT_TAG master GIT_SHALLOW TRUE )
+FetchContent_Declare( stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG master GIT_SHALLOW TRUE )
 
 FetchContent_Declare( glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG main GIT_SHALLOW TRUE )
 set( ENABLE_OPT OFF CACHE BOOL "" FORCE )
@@ -34,7 +35,12 @@ set( ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE )
 set( BUILD_TESTING OFF CACHE BOOL "" FORCE )
 set( SKIP_GLSLANG_INSTALL ON CACHE BOOL "" FORCE )
 
-FetchContent_MakeAvailable( SDL3 fmt glm vk-bootstrap vma volk glslang )
+FetchContent_MakeAvailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb)
+
+# STB doesn't have a CMakeLists.txt, create a library for it
+FetchContent_GetProperties(stb)
+add_library(stb_libs STATIC src/stbImpl.cpp)
+target_include_directories(stb_libs PUBLIC ${stb_SOURCE_DIR} ${stb_SOURCE_DIR}/deprecated)
 
 find_package( Vulkan QUIET )
 if( NOT Vulkan_FOUND )
@@ -46,8 +52,8 @@ else()
 endif()
 
 # Core Violet Engine Library (compiled once)
-add_library( violetEngine STATIC src/vk/vkCore.cpp src/stbImpl.cpp )
-target_include_directories( violetEngine PUBLIC src ${CMAKE_SOURCE_DIR}/third_party/stb ${CMAKE_SOURCE_DIR}/third_party/stb/deprecated )
+add_library( violetEngine STATIC src/vk/vkCore.cpp)
+target_include_directories( violetEngine PUBLIC src)
 target_compile_definitions( violetEngine PUBLIC PROJECT_ROOT_DIR="${CMAKE_SOURCE_DIR}" )
 if( MSVC )
 	target_compile_options( violetEngine PUBLIC /utf-8 )
@@ -64,6 +70,7 @@ target_link_libraries( violetEngine PUBLIC
 	SPIRV
 	fmt::fmt
 	glm::glm
+    stb_libs
 )
 
 # Auto-discover all projects in projects/*/main.cpp
