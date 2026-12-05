@@ -5,7 +5,7 @@
 #define WINDOW_H
 
 #include <SDL3/SDL.h>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <glm/glm.hpp>
 
 using glm::ivec2;

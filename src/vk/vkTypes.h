@@ -12,7 +12,7 @@
 #define VK_NO_PROTOTYPES
 #include <cstdlib>
 #include <deque>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <functional>
 #include <glm/glm.hpp>
 #include <vk_mem_alloc.h>

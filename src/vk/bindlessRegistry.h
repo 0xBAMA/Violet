@@ -10,7 +10,7 @@
 #include "bindlessTypes.h"
 #include <array>
 #include <cstdint>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <vector>
 #include <volk.h>
 

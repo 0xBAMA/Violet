@@ -91,7 +91,11 @@ struct engineBase_t {
 		std::filesystem::create_directories( dir, ec );
 		std::time_t now = std::time( nullptr );
 		std::tm tm{};
-		localtime_s( &tm, &now );
+#if defined(WIN32)
+        localtime_s( &tm, &now );
+#else
+		localtime_r( &now, &tm );
+#endif
 		char buf[ 64 ];
 		std::strftime( buf, sizeof( buf ), "violet_%Y%m%d_%H%M%S.png", &tm );
 		std::filesystem::path out = dir / buf;

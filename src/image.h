@@ -9,7 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <glm/glm.hpp>
 using color4u_t = std::array< uint8_t, 4 >;
 #include <stb_image.h>

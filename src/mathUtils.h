@@ -8,7 +8,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
-#include <fmt/core.h>
+#include <fmt/format.h>
 #include <glm/glm.hpp>
 #include <random>
 #include <string>
