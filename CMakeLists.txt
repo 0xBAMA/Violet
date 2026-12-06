@@ -35,7 +35,7 @@ set( ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE )
 set( BUILD_TESTING OFF CACHE BOOL "" FORCE )
 set( SKIP_GLSLANG_INSTALL ON CACHE BOOL "" FORCE )
 
-FetchContent_MakeAvailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb)
+FetchContent_MakeAvailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb )
 
 # STB doesn't have a CMakeLists.txt, create a library for it
 FetchContent_GetProperties(stb)

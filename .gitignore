@@ -1,8 +1,8 @@
 /build/
-/Violet
-/Violet.exe
+/Demo
 /*.pdb
 /third_party/
+/captures/
 /.cache
 
 *.exe

@@ -16,6 +16,7 @@
 #include "vk/pipelineManager.h"
 #include "vk/textureManager.h"
 #include "vk/vulkanContext.h"
+#include "util/systemCompat.h"
 #include "window.h"
 #include <chrono>
 #include <ctime>
@@ -90,12 +91,7 @@ struct engineBase_t {
 		std::error_code ec;
 		std::filesystem::create_directories( dir, ec );
 		std::time_t now = std::time( nullptr );
-		std::tm tm{};
-#if defined(WIN32)
-        localtime_s( &tm, &now );
-#else
-		localtime_r( &now, &tm );
-#endif
+		std::tm tm = agnosticLocaltime( now );
 		char buf[ 64 ];
 		std::strftime( buf, sizeof( buf ), "violet_%Y%m%d_%H%M%S.png", &tm );
 		std::filesystem::path out = dir / buf;
