@@ -25,8 +25,8 @@
 #include <vector>
 
 inline std::string fixedWidthTimeString() {
-	auto now       = std::chrono::system_clock::now();
-	std::time_t tt = std::chrono::system_clock::to_time_t( now );
+	auto now	= std::chrono::system_clock::now();
+	std::time_t tt	= std::chrono::system_clock::to_time_t( now );
 	std::tm localTm = agnosticLocaltime( tt );
 	return ( fmt::format( "[{:02d}:{:02d}:{:02d}]", localTm.tm_hour, localTm.tm_min, localTm.tm_sec ) );
 }
@@ -419,7 +419,7 @@ struct terminal_t {
 	bool transparentBackground() { return ( cvars[ "terminalTransparent" ].data.x != 0.0f ); }
 
 	struct keybindEntry_t {
-		int key = 0;
+		int key	   = 0;
 		bool shift = false;
 		std::string chord;
 		std::string action;
@@ -428,12 +428,8 @@ struct terminal_t {
 	};
 	std::vector< keybindEntry_t > keybinds;
 
-	void registerBind( int key, bool shift, std::string chord,
-	                   std::string action, std::string desc,
-	                   std::function< void() > fn ) {
-		keybinds.push_back( { key, shift, std::move( chord ),
-		                      std::move( action ), std::move( desc ),
-		                      std::move( fn ) } );
+	void registerBind( int key, bool shift, std::string chord, std::string action, std::string desc, std::function< void() > fn ) {
+		keybinds.push_back( { key, shift, std::move( chord ), std::move( action ), std::move( desc ), std::move( fn ) } );
 	}
 
 	void bindCvarInt( const std::string& name, int defVal, const std::string& desc, std::function< void( int ) > onChange = nullptr ) {
@@ -504,87 +500,83 @@ struct terminal_t {
 		return true;
 	}
 
-static void runSourceDump() {
-namespace fs = std::filesystem;
-const fs::path root = PROJECT_ROOT_DIR;
-const fs::path capDir = root / "captures";
-fs::create_directories( capDir );
+	static void runSourceDump() {
+		namespace fs	      = std::filesystem;
+		const fs::path root   = PROJECT_ROOT_DIR;
+		const fs::path capDir = root / "captures";
+		fs::create_directories( capDir );
 
-auto now = std::chrono::system_clock::now();
-std::time_t tt = std::chrono::system_clock::to_time_t( now );
-		std::tm ltm = agnosticLocaltime( tt );
-std::string outName = fmt::format( "sourcedump_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.txt",
-    ltm.tm_year + 1900, ltm.tm_mon + 1, ltm.tm_mday, ltm.tm_hour, ltm.tm_min, ltm.tm_sec );
-std::ofstream out( capDir / outName, std::ios::binary );
-if ( !out.is_open() ) {
-VIOLET_ERR( "sourcedump: failed to open {}", outName );
-return;
-}
-auto isIgnored = []( const std::string& n ) -> bool {
-return ( n == ".git" || n == "build" || n == "captures" || n == "third_party" );
-};
-auto isSourceExt = []( const fs::path& p ) -> bool {
-std::string e = p.extension().string();
-for ( auto& c : e ) c = char( std::tolower( (unsigned char)( c ) ) );
-std::string fn = p.filename().string();
-return ( fn == "CMakeLists.txt" || fn == "LICENSE" || fn == ".gitignore" || fn == ".gitattributes" ||
-         e == ".cpp" || e == ".c" || e == ".cc" || e == ".cxx" || e == ".h" || e == ".hpp" || e == ".inl" ||
-         e == ".glsl" || e == ".vert" || e == ".frag" || e == ".comp" || e == ".geom" || e == ".tesc" || e == ".tese" || e == ".hlsl" ||
-         e == ".cmake" || e == ".yaml" || e == ".yml" || e == ".json" || e == ".toml" || e == ".ini" || e == ".cfg" ||
-         e == ".md" || e == ".markdown" || e == ".txt" || e == ".rst" || e == ".xml" ||
-         e == ".py" || e == ".sh" || e == ".bat" || e == ".ps1" );
-};
-out << "Violet/\n";
-std::function<void( const fs::path&, const std::string& )> writeTree;
-writeTree = [&]( const fs::path& dir, const std::string& pfx ) {
-std::vector<fs::directory_entry> entries;
-for ( const auto& e : fs::directory_iterator( dir ) )
-if ( !isIgnored( e.path().filename().string() ) ) entries.push_back( e );
-std::sort( entries.begin(), entries.end(), []( const auto& a, const auto& b ) {
-return ( a.path().filename() < b.path().filename() );
-} );
-for ( size_t i = 0; i < entries.size(); ++i ) {
-bool last = (i + 1 == entries.size());
-const auto& ent = entries[ i ];
-out << pfx << (last ? "`-- " : "|-- ") << ent.path().filename().string()
-    << (ent.is_directory() ? "/\n" : "\n");
-if ( ent.is_directory() ) {
-writeTree( ent.path(), pfx + (last ? "    " : "|   ") );
-}
-}
-};
-writeTree( root, "" );
-std::vector<fs::path> files;
-for ( auto it = fs::recursive_directory_iterator( root ); it != fs::recursive_directory_iterator(); ++it ) {
-if ( fs::is_directory( it->path() ) ) {
-if ( isIgnored( it->path().filename().string() ) ) it.disable_recursion_pending();
-continue;
-}
-if ( fs::is_regular_file( it->path() ) && isSourceExt( it->path() ) ) files.push_back( it->path() );
-}
-std::sort( files.begin(), files.end() );
-std::string sep(80, '=');
-size_t totalLines = 0;
-for ( const auto& f : files ) {
-std::ifstream in( f, std::ios::binary );
-if ( !in.is_open() ) continue;
-std::string content( (std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>() );
-size_t lines = content.empty() ? 0 : std::count( content.begin(), content.end(), '\n' ) + 1;
-totalLines += lines;
-std::string rel = fs::relative( f, root ).generic_string();
-out << "\n" << sep << "\n";
-out << "FILE: Violet/" << rel << " | LINES: " << lines << "\n";
-out << sep << "\n";
-out << content;
-if ( !content.empty() && content.back() != '\n' ) out << '\n';
-}
-VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size(), totalLines, outName );
-}
+		auto now	    = std::chrono::system_clock::now();
+		std::time_t tt	    = std::chrono::system_clock::to_time_t( now );
+		std::tm ltm	    = agnosticLocaltime( tt );
+		std::string outName = fmt::format( "sourcedump_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.txt", ltm.tm_year + 1900, ltm.tm_mon + 1,
+						   ltm.tm_mday, ltm.tm_hour, ltm.tm_min, ltm.tm_sec );
+		std::ofstream out( capDir / outName, std::ios::binary );
+		if ( !out.is_open() ) {
+			VIOLET_ERR( "sourcedump: failed to open {}", outName );
+			return;
+		}
+		auto isIgnored = []( const std::string& n ) -> bool {
+			return ( n == ".git" || n == "build" || n == "captures" || n == "third_party" );
+		};
+		auto isSourceExt = []( const fs::path& p ) -> bool {
+			std::string e = p.extension().string();
+			for ( auto& c : e )
+				c = char( std::tolower( ( unsigned char )( c ) ) );
+			std::string fn = p.filename().string();
+			return ( fn == "CMakeLists.txt" || fn == "LICENSE" || fn == ".gitignore" || fn == ".gitattributes" || e == ".cpp" ||
+				 e == ".c" || e == ".cc" || e == ".cxx" || e == ".h" || e == ".hpp" || e == ".inl" || e == ".glsl" || e == ".vert" ||
+				 e == ".frag" || e == ".comp" || e == ".geom" || e == ".tesc" || e == ".tese" || e == ".hlsl" || e == ".cmake" ||
+				 e == ".yaml" || e == ".yml" || e == ".json" || e == ".toml" || e == ".ini" || e == ".cfg" || e == ".md" ||
+				 e == ".markdown" || e == ".txt" || e == ".rst" || e == ".xml" || e == ".py" || e == ".sh" || e == ".bat" ||
+				 e == ".ps1" );
+		};
+		out << "Violet/\n";
+		std::function< void( const fs::path&, const std::string& ) > writeTree;
+		writeTree = [ & ]( const fs::path& dir, const std::string& pfx ) {
+			std::vector< fs::directory_entry > entries;
+			for ( const auto& e : fs::directory_iterator( dir ) )
+				if ( !isIgnored( e.path().filename().string() ) ) entries.push_back( e );
+			std::sort( entries.begin(), entries.end(),
+				   []( const auto& a, const auto& b ) { return ( a.path().filename() < b.path().filename() ); } );
+			for ( size_t i = 0; i < entries.size(); ++i ) {
+				bool last	= ( i + 1 == entries.size() );
+				const auto& ent = entries[ i ];
+				out << pfx << ( last ? "`-- " : "|-- " ) << ent.path().filename().string() << ( ent.is_directory() ? "/\n" : "\n" );
+				if ( ent.is_directory() ) {
+					writeTree( ent.path(), pfx + ( last ? "    " : "|   " ) );
+				}
+			}
+		};
+		writeTree( root, "" );
+		std::vector< fs::path > files;
+		for ( auto it = fs::recursive_directory_iterator( root ); it != fs::recursive_directory_iterator(); ++it ) {
+			if ( fs::is_directory( it->path() ) ) {
+				if ( isIgnored( it->path().filename().string() ) ) it.disable_recursion_pending();
+				continue;
+			}
+			if ( fs::is_regular_file( it->path() ) && isSourceExt( it->path() ) ) files.push_back( it->path() );
+		}
+		std::sort( files.begin(), files.end() );
+		std::string sep( 80, '=' );
+		size_t totalLines = 0;
+		for ( const auto& f : files ) {
+			std::ifstream in( f, std::ios::binary );
+			if ( !in.is_open() ) continue;
+			std::string content( ( std::istreambuf_iterator< char >( in ) ), std::istreambuf_iterator< char >() );
+			size_t lines = content.empty() ? 0 : std::count( content.begin(), content.end(), '\n' ) + 1;
+			totalLines += lines;
+			std::string rel = fs::relative( f, root ).generic_string();
+			out << "\n" << sep << "\n";
+			out << "FILE: Violet/" << rel << " | LINES: " << lines << "\n";
+			out << sep << "\n";
+			out << content;
+			if ( !content.empty() && content.back() != '\n' ) out << '\n';
+		}
+		VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size(), totalLines, outName );
+	}
 	void addTerminalLocalCommands() {
-		addCommand(
-		    { "sourcedump" }, {},
-		    [ this ]( args_t ) { runSourceDump(); },
-		    "Serialize all engine source files into captures/." );
+		addCommand( { "sourcedump" }, {}, [ this ]( args_t ) { runSourceDump(); }, "Serialize all engine source files into captures/." );
 
 		addCommand(
 		    { "colorPreset" }, { { "select", cvarType_e::INT, "Palette index (0-3)." } },
@@ -624,17 +616,21 @@ VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size()
 		addCvar( "terminalTransparent", cvarType_e::BOOL, "Use translucent background overlay when terminal is open." );
 		cvars[ "terminalTransparent" ].data.x = 1.0f;
 
-		addCommand( { "binds", "keys" }, {}, [ this ]( args_t ) {
-			addLineBreak();
-			addHistoryLine( csb.append( "  KEY            ACTION            DESCRIPTION", 2 ).flush() );
-			addHistoryLine( csb.append( "  ----------------------------------------------------------", 4 ).flush() );
-			for ( const auto& b : keybinds ) {
-				addHistoryLine( csb.append( fmt::format( "  {:<14} ", b.chord ), 3 )
-				    .append( fmt::format( "{:<17} ", b.action ), 2 )
-				    .append( b.description, 1 ).flush() );
-			}
-			addLineBreak();
-		}, "Dump all currently bound keys and actions." );
+		addCommand(
+		    { "binds", "keys" }, {},
+		    [ this ]( args_t ) {
+			    addLineBreak();
+			    addHistoryLine( csb.append( "  KEY            ACTION            DESCRIPTION", 2 ).flush() );
+			    addHistoryLine( csb.append( "  ----------------------------------------------------------", 4 ).flush() );
+			    for ( const auto& b : keybinds ) {
+				    addHistoryLine( csb.append( fmt::format( "  {:<14} ", b.chord ), 3 )
+							.append( fmt::format( "{:<17} ", b.action ), 2 )
+							.append( b.description, 1 )
+							.flush() );
+			    }
+			    addLineBreak();
+		    },
+		    "Dump all currently bound keys and actions." );
 		addCommand(
 		    { "cvars" }, {},
 		    [ this ]( args_t ) {
@@ -1110,9 +1106,9 @@ VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size()
 		hi->clear();
 		const uint64_t now = SDL_GetTicks();
 		drainLogBus( now );
-		float dt	   = lastFrameTicksMs ? std::min( .1f, float( now - lastFrameTicksMs ) * .001f ) : .016f;
-		lastFrameTicksMs   = now;
-		float tgt	   = active ? 1.f : 0.f;
+		float dt	 = lastFrameTicksMs ? std::min( .1f, float( now - lastFrameTicksMs ) * .001f ) : .016f;
+		lastFrameTicksMs = now;
+		float tgt	 = active ? 1.f : 0.f;
 		guakeSlide += ( tgt - guakeSlide ) * std::min( 1.f, dt * 16.f );
 		if ( std::abs( tgt - guakeSlide ) < .005f ) guakeSlide = tgt;
 		if ( !active && guakeSlide <= .005f ) {
