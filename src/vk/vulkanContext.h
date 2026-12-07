@@ -118,6 +118,7 @@ struct vulkanContext_t {
 		VkPhysicalDeviceVulkan13Features f13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
 		f13.dynamicRendering = VK_TRUE;
 		f13.synchronization2 = VK_TRUE;
+		f13.shaderDemoteToHelperInvocation = VK_TRUE;
 
 		VkPhysicalDeviceVulkan12Features f12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
 		f12.bufferDeviceAddress				 = VK_TRUE;
