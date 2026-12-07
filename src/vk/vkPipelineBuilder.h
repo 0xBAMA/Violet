@@ -1,10 +1,3 @@
-// =============================================================================
-// vkPipelineBuilder.h - Graphics & Compute Pipeline Builder + SPIR-V Loader
-//   - Fluent builder for Vulkan 1.3 dynamic rendering graphics pipelines
-//   - Built-in dynamic viewport, scissor, and line-width state
-//   - Blend presets (opaque, additive, alpha) and configurable depth testing
-//   - Creates VkShaderModule directly from in-memory SPIR-V bytecode spans
-// =============================================================================
 #ifndef VKPIPELINEBUILDER_H
 #define VKPIPELINEBUILDER_H
 
@@ -32,11 +25,13 @@ struct pipelineBuilder_t {
 	VkPipelineInputAssemblyStateCreateInfo inputAssembly = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
 	VkPipelineRasterizationStateCreateInfo rasterizer    = { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
 	VkPipelineColorBlendAttachmentState colorBlend	     = {};
+	VkPipelineColorBlendAttachmentState colorBlend2	     = {};
 	VkPipelineMultisampleStateCreateInfo multisampling   = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
 	VkPipelineDepthStencilStateCreateInfo depthStencil   = { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
 	VkPipelineRenderingCreateInfo renderInfo	     = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
 	VkPipelineLayout pipelineLayout			     = VK_NULL_HANDLE;
-	VkFormat colorFormat				     = VK_FORMAT_UNDEFINED;
+	VkFormat colorFormats[ 2 ]			     = { VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED };
+	uint32_t colorAttachmentCount			     = 1;
 
 	pipelineBuilder_t() { clear(); }
 
@@ -45,15 +40,19 @@ struct pipelineBuilder_t {
 		inputAssembly			   = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
 		rasterizer			   = { VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO };
 		colorBlend			   = {};
+		colorBlend2			   = {};
 		multisampling			   = { VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO };
 		depthStencil			   = { VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO };
 		renderInfo			   = { VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO };
 		pipelineLayout			   = VK_NULL_HANDLE;
-		colorFormat			   = VK_FORMAT_UNDEFINED;
+		colorFormats[ 0 ]		   = VK_FORMAT_UNDEFINED;
+		colorFormats[ 1 ]		   = VK_FORMAT_UNDEFINED;
+		colorAttachmentCount		   = 1;
 		rasterizer.polygonMode		   = VK_POLYGON_MODE_FILL;
 		rasterizer.lineWidth		   = 1.0f;
 		multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 		colorBlend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+		colorBlend2.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
 	}
 
 	void setShaders( VkShaderModule vert, VkShaderModule frag ) {
@@ -88,10 +87,12 @@ struct pipelineBuilder_t {
 		}
 	}
 
-	void setColorFormat( VkFormat fmt ) {
-		colorFormat			   = fmt;
-		renderInfo.colorAttachmentCount	   = 1;
-		renderInfo.pColorAttachmentFormats = &colorFormat;
+	void setColorFormat( VkFormat fmt, VkFormat fmt2 = VK_FORMAT_UNDEFINED ) {
+		colorFormats[ 0 ]		   = fmt;
+		colorFormats[ 1 ]		   = fmt2;
+		colorAttachmentCount		   = ( fmt2 != VK_FORMAT_UNDEFINED ) ? 2u : 1u;
+		renderInfo.colorAttachmentCount	   = colorAttachmentCount;
+		renderInfo.pColorAttachmentFormats = colorFormats;
 	}
 
 	void setDepthFormat( VkFormat fmt ) { renderInfo.depthAttachmentFormat = fmt; }
@@ -107,13 +108,14 @@ struct pipelineBuilder_t {
 
 	VkPipeline build( VkDevice device ) const {
 		VkPipelineViewportStateCreateInfo vp = { VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, nullptr, 0, 1, nullptr, 1, nullptr };
-		VkPipelineColorBlendStateCreateInfo cb	= { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
-		cb.logicOp				= VK_LOGIC_OP_COPY;
-		cb.attachmentCount			= 1;
-		cb.pAttachments				= &colorBlend;
-		VkPipelineVertexInputStateCreateInfo vi = { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
-		VkDynamicState dynStates[]		= { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
-		VkPipelineDynamicStateCreateInfo dyn	= { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, dynStates };
+		VkPipelineColorBlendAttachmentState blends[ 2 ] = { colorBlend, colorBlend2 };
+		VkPipelineColorBlendStateCreateInfo cb		= { VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO };
+		cb.logicOp					= VK_LOGIC_OP_COPY;
+		cb.attachmentCount				= colorAttachmentCount;
+		cb.pAttachments					= blends;
+		VkPipelineVertexInputStateCreateInfo vi		= { VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+		VkDynamicState dynStates[]			= { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+		VkPipelineDynamicStateCreateInfo dyn		= { VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, nullptr, 0, 2, dynStates };
 
 		VkGraphicsPipelineCreateInfo info = { VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &renderInfo };
 		info.stageCount			  = uint32_t( shaderStages.size() );

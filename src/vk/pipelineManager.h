@@ -91,6 +91,7 @@ struct rasterConfig_t {
 	std::vector< std::pair< allocatedImage_t*, VkImageMemoryBarrier2 > > dynamicImageBarriers;
 	std::vector< VkBufferMemoryBarrier2 > bufferBarriers;
 	allocatedImage_t* drawImage  = nullptr;
+	allocatedImage_t* pickImage  = nullptr;
 	allocatedImage_t* depthImage = nullptr;
 	VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 	VkCompareOp depthOp	     = VK_COMPARE_OP_GREATER_OR_EQUAL;
@@ -99,6 +100,7 @@ struct rasterConfig_t {
 	float maxDepth		     = 1.0f;
 	glm::vec4 clearColorValue    = glm::vec4( 0.0f, 0.0f, 0.0f, 1.0f );
 	bool clearColor		     = false;
+	bool clearPick		     = false;
 	bool clearDepth		     = false;
 	bool depthTest		     = true;
 	bool depthWrite		     = true;
@@ -158,6 +160,7 @@ struct pipeline_t {
 		for ( const auto& d : descriptors )
 			lb.addBinding( d.index, d.type );
 		dsl = lb.build( device, VK_SHADER_STAGE_COMPUTE_BIT );
+		setDebugName( device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, uint64_t( dsl ), ( cfg.name + "_DSL" ).c_str() );
 
 		VkPushConstantRange pc		      = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0,
 							  sizeof( pushConstants_t ) };
@@ -186,6 +189,7 @@ struct pipeline_t {
 		vkDestroyShaderModule( device, mod, nullptr );
 		{
 			PROFILE_SCOPE( "setDebugName" );
+			setDebugName( device, VK_OBJECT_TYPE_PIPELINE_LAYOUT, uint64_t( layout ), ( cfg.name + "_Layout" ).c_str() );
 			setDebugName( device, VK_OBJECT_TYPE_PIPELINE, uint64_t( pipeline ), cfg.name.c_str() );
 		}
 		return ( true );
@@ -214,6 +218,7 @@ struct pipeline_t {
 		for ( const auto& d : descriptors )
 			lb.addBinding( d.index, d.type );
 		dsl = lb.build( device, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT );
+		setDebugName( device, VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT, uint64_t( dsl ), ( cfg.name + "_DSL" ).c_str() );
 
 		VkPushConstantRange pc		      = { VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0,
 							  sizeof( pushConstants_t ) };
@@ -229,7 +234,8 @@ struct pipeline_t {
 		pb.setTopology( cfg.topology );
 		pb.setCullMode( VK_CULL_MODE_NONE );
 		pb.setBlendMode( cfg.blendMode );
-		pb.setColorFormat( cfg.drawImage ? cfg.drawImage->format : VK_FORMAT_B8G8R8A8_UNORM );
+		pb.setColorFormat( cfg.drawImage ? cfg.drawImage->format : VK_FORMAT_B8G8R8A8_UNORM,
+				   cfg.pickImage ? cfg.pickImage->format : VK_FORMAT_UNDEFINED );
 		if ( cfg.depthImage ) pb.setDepthFormat( cfg.depthImage->format );
 		pb.setDepthTest( cfg.depthWrite, cfg.depthTest, cfg.depthOp, cfg.minDepth, cfg.maxDepth );
 
@@ -239,6 +245,7 @@ struct pipeline_t {
 		if ( next == VK_NULL_HANDLE ) return ( false );
 		if ( pipeline != VK_NULL_HANDLE ) vkDestroyPipeline( device, pipeline, nullptr );
 		pipeline = next;
+		setDebugName( device, VK_OBJECT_TYPE_PIPELINE_LAYOUT, uint64_t( layout ), ( cfg.name + "_Layout" ).c_str() );
 		setDebugName( device, VK_OBJECT_TYPE_PIPELINE, uint64_t( pipeline ), cfg.name.c_str() );
 		return ( true );
 	}
@@ -259,6 +266,7 @@ struct pipeline_t {
 			d.transitionIfNeeded( cmd );
 		if ( type == pipelineType_t::GRAPHICS ) {
 			if ( rasterCfg.drawImage ) vk::syncImage( cmd, *rasterCfg.drawImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+			if ( rasterCfg.pickImage ) vk::syncImage( cmd, *rasterCfg.pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 			if ( rasterCfg.depthImage )
 				vk::syncImage( cmd, *rasterCfg.depthImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true );
 		}
@@ -281,15 +289,24 @@ struct pipeline_t {
 			VkClearValue colorClear{};
 			colorClear.color = {
 			    { rasterCfg.clearColorValue.r, rasterCfg.clearColorValue.g, rasterCfg.clearColorValue.b, rasterCfg.clearColorValue.a } };
-			VkRenderingAttachmentInfo colorAtt =
-			    vk::attachmentInfo( rasterCfg.drawImage->imageView[ 0 ], rasterCfg.clearColor ? &colorClear : nullptr );
+			VkRenderingAttachmentInfo colorAtts[ 2 ]{};
+			colorAtts[ 0 ]	  = vk::attachmentInfo( rasterCfg.drawImage->imageView[ 0 ], rasterCfg.clearColor ? &colorClear : nullptr );
+			uint32_t attCount = 1;
+			if ( rasterCfg.pickImage ) {
+				VkClearValue pickClear{};
+				pickClear.color.uint32[ 0 ] = 0u;
+				colorAtts[ 1 ] = vk::attachmentInfo( rasterCfg.pickImage->imageView[ 0 ], rasterCfg.clearPick ? &pickClear : nullptr,
+								     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+				attCount       = 2;
+			}
 			VkClearValue depthClear{};
 			depthClear.depthStencil = { 0.0f, 0 };
 			VkRenderingAttachmentInfo depthAtt{};
 			if ( rasterCfg.depthImage )
 				depthAtt = vk::attachmentInfo( rasterCfg.depthImage->imageView[ 0 ], rasterCfg.clearDepth ? &depthClear : nullptr,
 							       VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL );
-			VkRenderingInfo ri = vk::renderingInfo( extent, &colorAtt, rasterCfg.depthImage ? &depthAtt : nullptr );
+			VkRenderingInfo ri	= vk::renderingInfo( extent, colorAtts, rasterCfg.depthImage ? &depthAtt : nullptr );
+			ri.colorAttachmentCount = attCount;
 			vkCmdBeginRendering( cmd, &ri );
 			vkCmdBindPipeline( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline );
 			VkViewport vp{ 0.0f, 0.0f, float( extent.width ), float( extent.height ), 0.0f, 1.0f };

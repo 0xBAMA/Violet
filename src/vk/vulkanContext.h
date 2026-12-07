@@ -116,8 +116,8 @@ struct vulkanContext_t {
 		SDL_Vulkan_CreateSurface( window, instance, nullptr, &surface );
 
 		VkPhysicalDeviceVulkan13Features f13{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
-		f13.dynamicRendering = VK_TRUE;
-		f13.synchronization2 = VK_TRUE;
+		f13.dynamicRendering		   = VK_TRUE;
+		f13.synchronization2		   = VK_TRUE;
 		f13.shaderDemoteToHelperInvocation = VK_TRUE;
 
 		VkPhysicalDeviceVulkan12Features f12{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
@@ -133,12 +133,15 @@ struct vulkanContext_t {
 		f12.timelineSemaphore				 = VK_TRUE;
 		f12.uniformAndStorageBuffer8BitAccess		 = VK_TRUE;
 
+		VkPhysicalDeviceFeatures f10{};
+		f10.independentBlend = VK_TRUE;
 		vkb::PhysicalDeviceSelector sel{ vkbInst };
 		auto physRet = sel.set_minimum_version( 1, 3 )
-			.set_required_features_13( f13 )
-			.set_required_features_12( f12 )
-			.set_surface( surface )
-			.select();
+				   .set_required_features( f10 )
+				   .set_required_features_13( f13 )
+				   .set_required_features_12( f12 )
+				   .set_surface( surface )
+				   .select();
 
 		if ( !physRet ) {
 			fmt::print( stderr, "[Vulkan] PhysicalDeviceSelector failed: {}\n", physRet.error().message() );
@@ -325,6 +328,10 @@ struct vulkanContext_t {
 	void destroyBuffer( const allocatedBuffer_t& buf ) {
 		if ( buf.buffer != VK_NULL_HANDLE ) vmaDestroyBuffer( allocator, buf.buffer, buf.allocation );
 	}
+	void deferDestroyBuffer( allocatedBuffer_t buf ) {
+		if ( buf.buffer != VK_NULL_HANDLE )
+			frames[ ( frameNumber + 1 ) % FRAME_OVERLAP ].deletionQueue.push( [ this, buf ]() { destroyBuffer( buf ); } );
+	}
 
 	allocatedImage_t createImage( VkExtent3D size, VkFormat format, VkImageUsageFlags usage, const std::string& name, bool mipmapped = false ) {
 		return createImage( size, format, usage, name.c_str(), mipmapped );
@@ -349,6 +356,7 @@ struct vulkanContext_t {
 		vInfo.subresourceRange.levelCount = img.numMips;
 		VK_CHECK( vkCreateImageView( device, &vInfo, nullptr, &img.imageView[ 0 ] ) );
 		setDebugName( device, VK_OBJECT_TYPE_IMAGE, uint64_t( img.image ), name );
+		setDebugName( device, VK_OBJECT_TYPE_IMAGE_VIEW, uint64_t( img.imageView[ 0 ] ), ( std::string( name ) + "_View" ).c_str() );
 		return ( img );
 	}
 
