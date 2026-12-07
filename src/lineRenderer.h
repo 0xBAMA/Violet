@@ -6,44 +6,80 @@
 #include <cstring>
 #include <span>
 
-struct lineVert_t { glm::vec4 pos; glm::vec4 color; };
+struct lineVert_t {
+	glm::vec4 pos;
+	glm::vec4 color;
+	static float encodePick( uint32_t id ) {
+		float f = 0.0f;
+		std::memcpy( &f, &id, sizeof( uint32_t ) );
+		return f;
+	}
+};
 
 struct lineRenderer_t {
-vulkanContext_t* vkCtx = nullptr; pipelineManager_t* pipelines = nullptr;
-allocatedImage_t* drawImage = nullptr; allocatedImage_t* depthImage = nullptr;
-allocatedBuffer_t buffer{}; uint32_t capacity = 0; uint32_t vertexCount = 0;
+	vulkanContext_t* vkCtx	     = nullptr;
+	pipelineManager_t* pipelines = nullptr;
+	allocatedImage_t* drawImage  = nullptr;
+	allocatedImage_t* depthImage = nullptr;
+	allocatedImage_t* pickImage  = nullptr;
+	allocatedBuffer_t buffer{};
+	uint32_t capacity    = 0;
+	uint32_t vertexCount = 0;
 
-void init( vulkanContext_t* ctx, pipelineManager_t* pm, allocatedImage_t* c, allocatedImage_t* d, uint32_t cap = 4096 ) {
-vkCtx = ctx; pipelines = pm; drawImage = c; depthImage = d; ensureCapacity( std::max( 2u, cap ) );
-rasterConfig_t cfg{}; cfg.name = "Core_LineRenderer";
-cfg.shaderPathVert = PROJECT_ROOT_DIR "/shaders/core/lineList.vert";
-cfg.shaderPathFrag = PROJECT_ROOT_DIR "/shaders/core/lineList.frag";
-cfg.drawImage = drawImage; cfg.depthImage = depthImage;
-cfg.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; cfg.blendMode = blendMode_t::ALPHA;
-cfg.depthTest = cfg.depthWrite = true;
-cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( buffer.buffer ); } } };
-pipelines->add( cfg );
-}
-void ensureCapacity( uint32_t n ) {
-if ( n <= capacity && buffer.buffer != VK_NULL_HANDLE ) return;
-uint32_t nc = std::max( 256u, capacity ); while ( nc < n ) nc *= 2u;
-if ( buffer.buffer != VK_NULL_HANDLE ) vkCtx->currentFrame().deletionQueue.push( [ c = vkCtx, b = buffer ]() { c->destroyBuffer( b ); } );
-buffer = vkCtx->createBuffer( size_t( nc ) * sizeof( lineVert_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Core_LineBuffer" );
-capacity = nc;
-}
-void upload( std::span< const lineVert_t > verts ) {
-vertexCount = uint32_t( verts.size() ); if ( !vertexCount ) return; ensureCapacity( vertexCount );
-std::memcpy( buffer.info.pMappedData, verts.data(), size_t( vertexCount ) * sizeof( lineVert_t ) );
-if ( auto* p = pipelines->get( "Core_LineRenderer" ); p && !p->descriptors.empty() ) p->descriptors[ 0 ].size = size_t( vertexCount ) * sizeof( lineVert_t );
-}
-void render( VkCommandBuffer cmd, descriptorAllocator_t& alloc, VkExtent2D ext, uint32_t seed, uint32_t frame ) {
-if ( vertexCount < 2 ) return;
-if ( auto* p = pipelines->get( "Core_LineRenderer" ) ) {
-p->pushConstants.param0 = ext.width; p->pushConstants.param1 = ext.height;
-p->rasterCfg.dispatch = [ n = vertexCount ]( VkCommandBuffer c ) { vkCmdDraw( c, n, 1, 0, 0 ); };
-p->invoke( cmd, vkCtx->device, alloc, seed, frame );
-}
-}
-void shutdown() { if ( vkCtx && buffer.buffer ) { vkCtx->destroyBuffer( buffer ); buffer = {}; } capacity = vertexCount = 0; }
+	void init( vulkanContext_t* ctx, pipelineManager_t* pm, allocatedImage_t* c, allocatedImage_t* d, allocatedImage_t* pImg = nullptr,
+		   uint32_t cap = 4096 ) {
+		vkCtx	   = ctx;
+		pipelines  = pm;
+		drawImage  = c;
+		depthImage = d;
+		pickImage  = pImg;
+		ensureCapacity( std::max( 2u, cap ) );
+		rasterConfig_t cfg{};
+		cfg.name	   = "Core_LineRenderer";
+		cfg.shaderPathVert = PROJECT_ROOT_DIR "/shaders/core/lineList.vert";
+		cfg.shaderPathFrag = PROJECT_ROOT_DIR "/shaders/core/lineList.frag";
+		cfg.drawImage	   = drawImage;
+		cfg.pickImage	   = pickImage;
+		cfg.depthImage	   = depthImage;
+		cfg.topology	   = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+		cfg.blendMode	   = blendMode_t::ALPHA;
+		cfg.depthTest = cfg.depthWrite = true;
+		cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( buffer.buffer ); } } };
+		pipelines->add( cfg );
+	}
+	void ensureCapacity( uint32_t n ) {
+		if ( n <= capacity && buffer.buffer != VK_NULL_HANDLE ) return;
+		uint32_t nc = std::max( 256u, capacity );
+		while ( nc < n )
+			nc *= 2u;
+		if ( buffer.buffer != VK_NULL_HANDLE ) vkCtx->deferDestroyBuffer( buffer );
+		buffer	 = vkCtx->createBuffer( size_t( nc ) * sizeof( lineVert_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU,
+						"Core_LineBuffer" );
+		capacity = nc;
+	}
+	void upload( std::span< const lineVert_t > verts ) {
+		vertexCount = uint32_t( verts.size() );
+		if ( !vertexCount ) return;
+		ensureCapacity( vertexCount );
+		std::memcpy( buffer.info.pMappedData, verts.data(), size_t( vertexCount ) * sizeof( lineVert_t ) );
+		if ( auto* p = pipelines->get( "Core_LineRenderer" ); p && !p->descriptors.empty() )
+			p->descriptors[ 0 ].size = size_t( vertexCount ) * sizeof( lineVert_t );
+	}
+	void render( VkCommandBuffer cmd, descriptorAllocator_t& alloc, VkExtent2D ext, uint32_t seed, uint32_t frame ) {
+		if ( vertexCount < 2 ) return;
+		if ( auto* p = pipelines->get( "Core_LineRenderer" ) ) {
+			p->pushConstants.param0 = ext.width;
+			p->pushConstants.param1 = ext.height;
+			p->rasterCfg.dispatch	= [ n = vertexCount ]( VkCommandBuffer c ) { vkCmdDraw( c, n, 1, 0, 0 ); };
+			p->invoke( cmd, vkCtx->device, alloc, seed, frame );
+		}
+	}
+	void shutdown() {
+		if ( vkCtx && buffer.buffer ) {
+			vkCtx->destroyBuffer( buffer );
+			buffer = {};
+		}
+		capacity = vertexCount = 0;
+	}
 };
 #endif
