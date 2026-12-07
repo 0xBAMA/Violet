@@ -1058,7 +1058,7 @@ VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size()
 					c.glyph = cp437::FILL_25;
 			}
 	}
-	void drawToasts( textLayer_t& bg, textLayer_t& fg, textLayer_t& body, uint64_t now ) {
+	void drainLogBus( uint64_t now ) {
 		std::vector< cui::toast_t > fresh;
 		{
 			std::lock_guard lk( cui::logBus_t::get().mtx );
@@ -1066,6 +1066,7 @@ VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size()
 		}
 		for ( auto& m : fresh ) {
 			m.ms = now;
+			fmt::print( "[{}] {}\n", m.tag, m.msg );
 			history.push_back( csb.timestamp()
 					       .append( " [", 1 )
 					       .append( m.tag, m.col )
@@ -1075,6 +1076,9 @@ VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size()
 			toasts.push_back( std::move( m ) );
 			if ( toasts.size() > 6 ) toasts.erase( toasts.begin() );
 		}
+	}
+	void drawToasts( textLayer_t& bg, textLayer_t& fg, textLayer_t& body, uint64_t now ) {
+		drainLogBus( now );
 		toasts.erase( std::remove_if( toasts.begin(), toasts.end(), [ now ]( auto& m ) { return float( now - m.ms ) * .001f >= 4.3f; } ),
 			      toasts.end() );
 		uint32_t row = fg.rows > 0 ? fg.rows - 1 : 0;
@@ -1105,6 +1109,7 @@ VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size()
 		bd->clear();
 		hi->clear();
 		const uint64_t now = SDL_GetTicks();
+		drainLogBus( now );
 		float dt	   = lastFrameTicksMs ? std::min( .1f, float( now - lastFrameTicksMs ) * .001f ) : .016f;
 		lastFrameTicksMs   = now;
 		float tgt	   = active ? 1.f : 0.f;
