@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <glm/glm.hpp>
@@ -507,7 +508,93 @@ struct terminal_t {
 		return true;
 	}
 
+static void runSourceDump() {
+namespace fs = std::filesystem;
+const fs::path root = PROJECT_ROOT_DIR;
+const fs::path capDir = root / "captures";
+fs::create_directories( capDir );
+
+auto now = std::chrono::system_clock::now();
+std::time_t tt = std::chrono::system_clock::to_time_t( now );
+std::tm ltm{};
+#ifdef _WIN32
+localtime_s( &ltm, &tt );
+#else
+localtime_r( &tt, &ltm );
+#endif
+std::string outName = fmt::format( "sourcedump_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.txt",
+    ltm.tm_year + 1900, ltm.tm_mon + 1, ltm.tm_mday, ltm.tm_hour, ltm.tm_min, ltm.tm_sec );
+std::ofstream out( capDir / outName, std::ios::binary );
+if ( !out.is_open() ) {
+VIOLET_ERR( "sourcedump: failed to open {}", outName );
+return;
+}
+auto isIgnored = []( const std::string& n ) -> bool {
+return ( n == ".git" || n == "build" || n == "captures" || n == "third_party" );
+};
+auto isSourceExt = []( const fs::path& p ) -> bool {
+std::string e = p.extension().string();
+for ( auto& c : e ) c = char( std::tolower( (unsigned char)( c ) ) );
+std::string fn = p.filename().string();
+return ( fn == "CMakeLists.txt" || fn == "LICENSE" || fn == ".gitignore" || fn == ".gitattributes" ||
+         e == ".cpp" || e == ".c" || e == ".cc" || e == ".cxx" || e == ".h" || e == ".hpp" || e == ".inl" ||
+         e == ".glsl" || e == ".vert" || e == ".frag" || e == ".comp" || e == ".geom" || e == ".tesc" || e == ".tese" || e == ".hlsl" ||
+         e == ".cmake" || e == ".yaml" || e == ".yml" || e == ".json" || e == ".toml" || e == ".ini" || e == ".cfg" ||
+         e == ".md" || e == ".markdown" || e == ".txt" || e == ".rst" || e == ".xml" ||
+         e == ".py" || e == ".sh" || e == ".bat" || e == ".ps1" );
+};
+out << "Violet/\n";
+std::function<void( const fs::path&, const std::string& )> writeTree;
+writeTree = [&]( const fs::path& dir, const std::string& pfx ) {
+std::vector<fs::directory_entry> entries;
+for ( const auto& e : fs::directory_iterator( dir ) )
+if ( !isIgnored( e.path().filename().string() ) ) entries.push_back( e );
+std::sort( entries.begin(), entries.end(), []( const auto& a, const auto& b ) {
+return ( a.path().filename() < b.path().filename() );
+} );
+for ( size_t i = 0; i < entries.size(); ++i ) {
+bool last = (i + 1 == entries.size());
+const auto& ent = entries[ i ];
+out << pfx << (last ? "`-- " : "|-- ") << ent.path().filename().string()
+    << (ent.is_directory() ? "/\n" : "\n");
+if ( ent.is_directory() ) {
+writeTree( ent.path(), pfx + (last ? "    " : "|   ") );
+}
+}
+};
+writeTree( root, "" );
+std::vector<fs::path> files;
+for ( auto it = fs::recursive_directory_iterator( root ); it != fs::recursive_directory_iterator(); ++it ) {
+if ( fs::is_directory( it->path() ) ) {
+if ( isIgnored( it->path().filename().string() ) ) it.disable_recursion_pending();
+continue;
+}
+if ( fs::is_regular_file( it->path() ) && isSourceExt( it->path() ) ) files.push_back( it->path() );
+}
+std::sort( files.begin(), files.end() );
+std::string sep(80, '=');
+size_t totalLines = 0;
+for ( const auto& f : files ) {
+std::ifstream in( f, std::ios::binary );
+if ( !in.is_open() ) continue;
+std::string content( (std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>() );
+size_t lines = content.empty() ? 0 : std::count( content.begin(), content.end(), '\n' ) + 1;
+totalLines += lines;
+std::string rel = fs::relative( f, root ).generic_string();
+out << "\n" << sep << "\n";
+out << "FILE: Violet/" << rel << " | LINES: " << lines << "\n";
+out << sep << "\n";
+out << content;
+if ( !content.empty() && content.back() != '\n' ) out << '\n';
+}
+VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size(), totalLines, outName );
+}
 	void addTerminalLocalCommands() {
+		addCommand(
+		    { "sourcedump" }, {},
+		    [ this ]( args_t ) { runSourceDump(); },
+		    "Serialize all engine source files into captures/." );
+
 		addCommand(
 		    { "colorPreset" }, { { "select", cvarType_e::INT, "Palette index (0-3)." } },
 		    [ this ]( args_t args ) { csb.selectedPalette = std::clamp( int( args[ "select" ].data.x ), 0, 3 ); },
