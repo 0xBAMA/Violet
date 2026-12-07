@@ -5,6 +5,7 @@
 #include "consoleUI.h"
 #include "inputHandler.h"
 #include "textRenderer.h"
+#include "util/systemCompat.h"
 #include "vk/vulkanContext.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -26,12 +27,7 @@
 inline std::string fixedWidthTimeString() {
 	auto now       = std::chrono::system_clock::now();
 	std::time_t tt = std::chrono::system_clock::to_time_t( now );
-	std::tm localTm{};
-#ifdef _WIN32
-	localtime_s( &localTm, &tt );
-#else
-	localtime_r( &tt, &localTm );
-#endif
+	std::tm localTm = agnosticLocaltime( tt );
 	return ( fmt::format( "[{:02d}:{:02d}:{:02d}]", localTm.tm_hour, localTm.tm_min, localTm.tm_sec ) );
 }
 
@@ -516,12 +512,7 @@ fs::create_directories( capDir );
 
 auto now = std::chrono::system_clock::now();
 std::time_t tt = std::chrono::system_clock::to_time_t( now );
-std::tm ltm{};
-#ifdef _WIN32
-localtime_s( &ltm, &tt );
-#else
-localtime_r( &tt, &ltm );
-#endif
+		std::tm ltm = agnosticLocaltime( tt );
 std::string outName = fmt::format( "sourcedump_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}.txt",
     ltm.tm_year + 1900, ltm.tm_mon + 1, ltm.tm_mday, ltm.tm_hour, ltm.tm_min, ltm.tm_sec );
 std::ofstream out( capDir / outName, std::ios::binary );
