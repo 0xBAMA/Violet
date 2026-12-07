@@ -301,7 +301,10 @@ struct engineBase_t {
 
 		uint32_t imgIdx = 0;
 		VkResult acq = vkAcquireNextImageKHR( vkCtx.device, vkCtx.swapchain, UINT64_MAX, frame.swapchainSemaphore, VK_NULL_HANDLE, &imgIdx );
-		if ( acq == VK_ERROR_OUT_OF_DATE_KHR ) { resizePending = true; return; }
+		if ( acq == VK_ERROR_OUT_OF_DATE_KHR ) {
+			resizePending = true;
+			return;
+		}
 
 		drawExtent.width  = uint32_t( std::min( vkCtx.swapchainExtent.width, drawImage.extent.width ) * renderScale );
 		drawExtent.height = uint32_t( std::min( vkCtx.swapchainExtent.height, drawImage.extent.height ) * renderScale );
@@ -315,8 +318,10 @@ struct engineBase_t {
 		if ( !pipelines.pipelines.empty() ) {
 			VkPipelineLayout sharedLayout = pipelines.pipelines.begin()->second.layout;
 			if ( sharedLayout != VK_NULL_HANDLE ) {
-				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sharedLayout, 0, 1, &bindless.descriptorSet, 0, nullptr );
-				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sharedLayout, 0, 1, &bindless.descriptorSet, 0, nullptr );
+				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sharedLayout, 0, 1, &bindless.descriptorSet, 0,
+							 nullptr );
+				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sharedLayout, 0, 1, &bindless.descriptorSet, 0,
+							 nullptr );
 			}
 		}
 

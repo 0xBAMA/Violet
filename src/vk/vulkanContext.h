@@ -132,16 +132,13 @@ struct vulkanContext_t {
 		f12.timelineSemaphore				 = VK_TRUE;
 		f12.uniformAndStorageBuffer8BitAccess		 = VK_TRUE;
 
-		VkPhysicalDeviceFeatures f10{};
-		f10.wideLines = VK_TRUE;
-
 		vkb::PhysicalDeviceSelector sel{ vkbInst };
 		auto physRet = sel.set_minimum_version( 1, 3 )
-				   .set_required_features_13( f13 )
-				   .set_required_features_12( f12 )
-				   .set_required_features( f10 )
-				   .set_surface( surface )
-				   .select();
+			.set_required_features_13( f13 )
+			.set_required_features_12( f12 )
+			.set_surface( surface )
+			.select();
+
 		if ( !physRet ) {
 			fmt::print( stderr, "[Vulkan] PhysicalDeviceSelector failed: {}\n", physRet.error().message() );
 			std::abort();

@@ -30,7 +30,8 @@ struct resource_t {
 	resource_t( VkBuffer b ) : type( type_t::BUFFER ), buffer( b ) {}
 	resource_t( VkImageView v ) : type( type_t::IMAGE_VIEW ), imageView( v ) {}
 	allocatedImage_t* image = nullptr;
-	resource_t( allocatedImage_t* img, uint32_t mip = 0 ) : type( img ? type_t::IMAGE_VIEW : type_t::NONE ), image( img ), imageView( img ? img->imageView[ mip ] : VK_NULL_HANDLE ) {}
+	resource_t( allocatedImage_t* img, uint32_t mip = 0 )
+	    : type( img ? type_t::IMAGE_VIEW : type_t::NONE ), image( img ), imageView( img ? img->imageView[ mip ] : VK_NULL_HANDLE ) {}
 };
 
 struct descriptorItem_t {
@@ -49,7 +50,10 @@ struct descriptorItem_t {
 	descriptorItem_t( uint32_t idx, VkDescriptorType t, size_t sz, size_t off, std::function< resource_t() > fn )
 	    : index( idx ), type( t ), get( std::move( fn ) ), size( sz ), offset( off ) {}
 
-	void transitionIfNeeded( VkCommandBuffer cmd ) const { auto r = get(); if ( r.image ) vk::syncImage( cmd, *r.image, layout, r.image->format == VK_FORMAT_D32_SFLOAT ); }
+	void transitionIfNeeded( VkCommandBuffer cmd ) const {
+		auto r = get();
+		if ( r.image ) vk::syncImage( cmd, *r.image, layout, r.image->format == VK_FORMAT_D32_SFLOAT );
+	}
 	void write( descriptorWriter_t& writer ) const {
 		resource_t res = get();
 		if ( res.type == resource_t::type_t::NONE ) return;
@@ -91,7 +95,6 @@ struct rasterConfig_t {
 	VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 	VkCompareOp depthOp	     = VK_COMPARE_OP_GREATER_OR_EQUAL;
 	blendMode_t blendMode	     = blendMode_t::NONE;
-	float lineWidth		     = 1.0f;
 	float minDepth		     = 0.0f;
 	float maxDepth		     = 1.0f;
 	glm::vec4 clearColorValue    = glm::vec4( 0.0f, 0.0f, 0.0f, 1.0f );
@@ -293,7 +296,6 @@ struct pipeline_t {
 			VkRect2D scissor{ { 0, 0 }, extent };
 			vkCmdSetViewport( cmd, 0, 1, &vp );
 			vkCmdSetScissor( cmd, 0, 1, &scissor );
-			vkCmdSetLineWidth( cmd, rasterCfg.lineWidth );
 			bindDescriptors( cmd, device, allocator );
 			if ( rasterCfg.updatePushConstants )
 				rasterCfg.updatePushConstants( cmd, *this );
