@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "hyperbolicGraph.h"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
 #include <filesystem>
@@ -10,6 +11,7 @@ struct violetApp_t : public engineBase_t {
 	glm::vec2 logoPos   = glm::vec2( 0.35f, 0.35f );
 	glm::vec2 logoVel   = glm::vec2( 0.38f, 0.29f );
 	uint32_t bounceTint = 0x12345678u;
+	hyperbolicGraph_t graph;
 
 	void loadDvdLogo() {
 		int w = 0, h = 0, channels = 0;
@@ -125,20 +127,9 @@ struct violetApp_t : public engineBase_t {
 		icoCfg.dispatch	      = []( VkCommandBuffer cmd ) { vkCmdDraw( cmd, 60, 4, 0, 0 ); };
 		pipelines.add( icoCfg );
 
-		updateDemoSpheres( 0.0f );
-	}
-
-	void updateDemoSpheres( float t ) {
-		std::vector< spherePoint_t > pts;
-		for ( int i = 0; i < 64; ++i ) {
-			float u = float( i ) / 64.0f, th = u * 18.849556f + t * 0.72f, ro = 0.22f + 0.42f * u;
-			glm::vec3 pos( std::cos( th ) * ro, ( u - 0.5f ) * 0.95f, std::sin( th ) * ro );
-			float r	      = 0.025f + 0.055f * ( 0.5f + 0.5f * std::sin( float( i ) * 1.7f ) );
-			float a	      = 0.25f + 0.75f * ( float( i % 8 ) / 7.0f );
-			glm::vec3 col = 0.55f + 0.45f * glm::cos( 6.2831853f * ( u + glm::vec3( 0.0f, 0.33f, 0.67f ) ) );
-			pts.push_back( { glm::vec4( pos, r ), glm::vec4( col, a ) } );
-		}
-		spheres.upload( pts );
+		graph.generateTree( 4, 5, 10 );
+		bindKey( KEY_SPACE, "Space", "jiggleGraph", "Impulse softbody hyperbolic graph", [ this ]() { graph.impulse( 0.65f ); } );
+		terminal.addCommand( { "jiggle" }, {}, [ this ]( args_t ) { graph.impulse( 0.75f ); }, "Jiggle the hyperbolic graph." );
 	}
 
 	void onUpdate( float dt ) override {
@@ -166,7 +157,8 @@ struct violetApp_t : public engineBase_t {
 			hit	  = true;
 		}
 		if ( hit ) bounceTint = genSeed();
-		updateDemoSpheres( float( vkCtx.frameNumber ) * 0.016f );
+		graph.update( dt, float( vkCtx.frameNumber ) * 0.016f );
+		graph.buildPrimitives( spheres, lines );
 	}
 
 	void onRecord( VkCommandBuffer cmd ) override {
@@ -188,6 +180,7 @@ struct violetApp_t : public engineBase_t {
 			ico->pushConstants.param1 = drawExtent.height;
 			ico->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		}
+		lines.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		spheres.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		if ( auto* hud = text.getLayer( "hud" ) ) {
 			hud->clear();

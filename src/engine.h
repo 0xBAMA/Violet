@@ -10,6 +10,7 @@
 
 #include "consoleUI.h"
 #include "inputHandler.h"
+#include "lineRenderer.h"
 #include "sphereRenderer.h"
 #include "terminal.h"
 #include "textRenderer.h"
@@ -35,6 +36,7 @@ struct engineBase_t {
 	bindlessRegistry_t bindless;
 	textureManager_t textures;
 	textRenderer_t text;
+	lineRenderer_t lines;
 	sphereRenderer_t spheres;
 	terminal_t terminal;
 	bool screenshotPending	  = false;
@@ -192,6 +194,7 @@ struct engineBase_t {
 				PROFILE_SCOPE( "text.init" );
 				text.init( &vkCtx, &bindless, &textures, &pipelines, &drawImage,
 					   { uint32_t( window.size.x ), uint32_t( window.size.y ) } );
+				lines.init( &vkCtx, &pipelines, &drawImage, &depthImage );
 				spheres.init( &vkCtx, &pipelines, &drawImage, &depthImage );
 			}
 			{
@@ -387,6 +390,7 @@ struct engineBase_t {
 	void shutdown() {
 		vkDeviceWaitIdle( vkCtx.device );
 		spheres.shutdown();
+		lines.shutdown();
 		text.shutdown();
 		pipelines.shutdown();
 		textures.shutdown();
