@@ -1,7 +1,26 @@
-﻿# Violet Engine startup configuration
+# Violet Engine startup configuration
 # Supports flat keys (r_width: 1920) or nested sections (r: width: 1920)
 r:
   width: 1600
   height: 900
 
 terminalTransparent: true
+
+colBg_walrus: (16 12 26)
+colBorder_walrus: (135 95 220)
+colHeader_walrus: (220 195 255)
+colMeta_walrus: (175 225 255)
+colText_walrus: (228 222 242)
+colLineNum_walrus: (105 92 140)
+colKeyword_walrus: (213 60 106)
+colType_walrus: (165 135 255)
+colString_walrus: (255 130 116)
+colComment_walrus: (115 105 145)
+colNumber_walrus: (130 225 245)
+colPreproc_walrus: (245 200 110)
+
+dof:
+  enable: true
+  aperture: 0.014
+  focusZ: 0.0
+  maxSamples: 64
