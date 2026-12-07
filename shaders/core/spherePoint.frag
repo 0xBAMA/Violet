@@ -2,17 +2,50 @@
 layout( location = 0 ) in vec2 inQuadUV;
 layout( location = 1 ) in vec4 inColorAlpha;
 layout( location = 2 ) in float inDepthRadius;
+layout( location = 3 ) flat in uint inPickId;
+layout( location = 4 ) in float inDepthFactor;
+layout( location = 5 ) flat in uint inTexId;
 layout( location = 0 ) out vec4 outFragColor;
-float bayer4x4( ivec2 p ) {
-	const int m[ 16 ] = int[ 16 ]( 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 );
-	return ( float( m[ ( p.y & 3 ) * 4 + ( p.x & 3 ) ] ) + 0.5 ) / 16.0;
+layout( location = 1 ) out uint outPickId;
+
+vec4 sampleFolderSprite( vec2 uv ) {
+	ivec2 p = ivec2( floor( clamp( uv, 0.0, 0.9999 ) * 16.0 ) );
+	int x = p.x, y = p.y;
+	// Drop shadow
+	if ( ( y == 13 && x >= 3 && x <= 13 ) || ( x == 14 && y >= 4 && y <= 12 ) ) return vec4( 0.05, 0.04, 0.08, 0.95 );
+	// Top folder tab (rows 1..3)
+	if ( y == 1 && x >= 2 && x <= 6 ) return vec4( 0.60, 0.61, 0.14, 1.0 );
+	if ( y == 2 && ( x == 1 || x == 7 ) ) return vec4( 0.60, 0.61, 0.14, 1.0 );
+	if ( y == 2 && x >= 2 && x <= 6 ) return vec4( 0.85, 0.87, 0.29, 1.0 );
+	if ( y == 3 && ( x == 1 || ( x >= 8 && x <= 13 ) ) ) return vec4( 0.60, 0.61, 0.14, 1.0 );
+	if ( y == 3 && x >= 2 && x <= 7 ) return vec4( 0.85, 0.87, 0.29, 1.0 );
+	// Main folder body (rows 4..12)
+	if ( y >= 4 && y <= 11 && ( x == 1 || x == 13 ) ) return vec4( 0.60, 0.61, 0.14, 1.0 );
+	if ( y == 12 && x >= 2 && x <= 12 ) return vec4( 0.60, 0.61, 0.14, 1.0 );
+	if ( ( y == 4 || y == 11 ) && x >= 2 && x <= 12 ) return vec4( 1.00, 0.97, 0.80, 1.0 );
+	if ( y >= 5 && y <= 10 && x >= 2 && x <= 12 ) {
+		bool check = ( ( x + y ) & 1 ) == 0;
+		return check ? vec4( 1.00, 0.97, 0.80, 1.0 ) : vec4( 0.99, 0.85, 0.64, 1.0 );
+	}
+	return vec4( 0.0 );
 }
+
 void main() {
+	if ( inTexId != 0xFFFFFFFFu ) {
+		vec4 tex = sampleFolderSprite( inQuadUV * 0.5 + 0.5 );
+		if ( tex.a <= 0.1 ) discard;
+		gl_FragDepth = clamp( gl_FragCoord.z + max( 0.008, inDepthRadius * 1.35 ), 0.001, 0.999 );
+		outFragColor = vec4( tex.rgb * inColorAlpha.rgb * inDepthFactor, tex.a * inColorAlpha.a );
+		outPickId    = inPickId;
+		return;
+	}
 	float r2 = dot( inQuadUV, inQuadUV );
-	if ( r2 > 1.0 || inColorAlpha.a < bayer4x4( ivec2( gl_FragCoord.xy ) ) ) discard;
+	if ( r2 > 1.0 || inColorAlpha.a <= 0.0 ) discard;
 	float z	     = sqrt( 1.0 - r2 );
 	gl_FragDepth = clamp( gl_FragCoord.z + z * inDepthRadius, 0.001, 0.999 );
 	vec3 n	     = normalize( vec3( inQuadUV.x, -inQuadUV.y, z ) );
 	float diff   = max( dot( n, normalize( vec3( -0.45, -0.65, 0.60 ) ) ), 0.0 );
-	outFragColor = vec4( inColorAlpha.rgb * ( 0.28 + 0.72 * diff ) + vec3( pow( 1.0 - z, 2.5 ) * 0.35 ), 1.0 );
+	vec3 base    = inColorAlpha.rgb * inDepthFactor;
+	outFragColor = vec4( base * ( 0.28 + 0.72 * diff ) + vec3( pow( 1.0 - z, 2.5 ) * 0.30 * inDepthFactor ), inColorAlpha.a );
+	outPickId    = inPickId;
 }
