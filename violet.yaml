@@ -23,4 +23,4 @@ dof:
   enable: true
   aperture: 0.014
   focusZ: 0.0
-  maxSamples: 64
+  maxSamples: 128
