@@ -198,6 +198,7 @@ struct inputHandler_t {
 	vec2 getMouseDelta() const { return ( stateBuffer[ currentOffset ].mouseDelta ); }
 	vec2 getMouseWheel() const { return ( stateBuffer[ currentOffset ].mouseWheel ); }
 	ivec2 getMousePos() const { return ( stateBuffer[ currentOffset ].mousePosition ); }
+	vec2 getNormalizedMousePos() const { return ( stateBuffer[ currentOffset ].mousePositionNormalized ); }
 
 	float millisecondsSinceLastUpdate() const {
 		auto t0 = stateBuffer[ getBufferOffsetFromCurrent( -1 ) ].timestamp;
