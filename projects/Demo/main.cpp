@@ -124,6 +124,21 @@ struct violetApp_t : public engineBase_t {
 		icoCfg.blendMode      = blendMode_t::ALPHA;
 		icoCfg.dispatch	      = []( VkCommandBuffer cmd ) { vkCmdDraw( cmd, 60, 4, 0, 0 ); };
 		pipelines.add( icoCfg );
+
+		updateDemoSpheres( 0.0f );
+	}
+
+	void updateDemoSpheres( float t ) {
+		std::vector< spherePoint_t > pts;
+		for ( int i = 0; i < 64; ++i ) {
+			float u = float( i ) / 64.0f, th = u * 18.849556f + t * 0.72f, ro = 0.22f + 0.42f * u;
+			glm::vec3 pos( std::cos( th ) * ro, ( u - 0.5f ) * 0.95f, std::sin( th ) * ro );
+			float r	      = 0.025f + 0.055f * ( 0.5f + 0.5f * std::sin( float( i ) * 1.7f ) );
+			float a	      = 0.25f + 0.75f * ( float( i % 8 ) / 7.0f );
+			glm::vec3 col = 0.55f + 0.45f * glm::cos( 6.2831853f * ( u + glm::vec3( 0.0f, 0.33f, 0.67f ) ) );
+			pts.push_back( { glm::vec4( pos, r ), glm::vec4( col, a ) } );
+		}
+		spheres.upload( pts );
 	}
 
 	void onUpdate( float dt ) override {
@@ -151,6 +166,7 @@ struct violetApp_t : public engineBase_t {
 			hit	  = true;
 		}
 		if ( hit ) bounceTint = genSeed();
+		updateDemoSpheres( float( vkCtx.frameNumber ) * 0.016f );
 	}
 
 	void onRecord( VkCommandBuffer cmd ) override {
@@ -172,6 +188,7 @@ struct violetApp_t : public engineBase_t {
 			ico->pushConstants.param1 = drawExtent.height;
 			ico->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		}
+		spheres.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		if ( auto* hud = text.getLayer( "hud" ) ) {
 			hud->clear();
 			hud->drawBox( { 1, 1 }, { 34, 6 }, { 175, 115, 255 } );

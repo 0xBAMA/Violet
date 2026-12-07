@@ -10,13 +10,14 @@
 
 #include "consoleUI.h"
 #include "inputHandler.h"
+#include "sphereRenderer.h"
 #include "terminal.h"
 #include "textRenderer.h"
+#include "util/systemCompat.h"
 #include "vk/bindlessRegistry.h"
 #include "vk/pipelineManager.h"
 #include "vk/textureManager.h"
 #include "vk/vulkanContext.h"
-#include "util/systemCompat.h"
 #include "window.h"
 #include <chrono>
 #include <ctime>
@@ -34,6 +35,7 @@ struct engineBase_t {
 	bindlessRegistry_t bindless;
 	textureManager_t textures;
 	textRenderer_t text;
+	sphereRenderer_t spheres;
 	terminal_t terminal;
 	bool screenshotPending	  = false;
 	uint64_t lastScreenshotMs = 0;
@@ -74,8 +76,8 @@ struct engineBase_t {
 		vkCtx.destroyImage( depthImage );
 	}
 
-	void bindKey( int key, const std::string& chord, const std::string& action,
-	              const std::string& desc, std::function< void() > fn, bool shift = false ) {
+	void bindKey( int key, const std::string& chord, const std::string& action, const std::string& desc, std::function< void() > fn,
+		      bool shift = false ) {
 		terminal.registerBind( key, shift, chord, action, desc, std::move( fn ) );
 	}
 
@@ -91,7 +93,7 @@ struct engineBase_t {
 		std::error_code ec;
 		std::filesystem::create_directories( dir, ec );
 		std::time_t now = std::time( nullptr );
-		std::tm tm = agnosticLocaltime( now );
+		std::tm tm	= agnosticLocaltime( now );
 		char buf[ 64 ];
 		std::strftime( buf, sizeof( buf ), "violet_%Y%m%d_%H%M%S.png", &tm );
 		std::filesystem::path out = dir / buf;
@@ -190,6 +192,7 @@ struct engineBase_t {
 				PROFILE_SCOPE( "text.init" );
 				text.init( &vkCtx, &bindless, &textures, &pipelines, &drawImage,
 					   { uint32_t( window.size.x ), uint32_t( window.size.y ) } );
+				spheres.init( &vkCtx, &pipelines, &drawImage, &depthImage );
 			}
 			{
 				PROFILE_SCOPE( "app::onInit" );
@@ -221,26 +224,22 @@ struct engineBase_t {
 			    terminal.logEvent( "SHADER", "Pipelines recompiled" );
 		    },
 		    "Hot-reload all Vulkan shaders." );
-			bindKey( KEY_F9, "F9", "screenshot", "Capture swapchain display texture to captures/", [ this ]() {
-				requestScreenshot();
-			} );
-			bindKey( KEY_F10, "F10 / F12", "toggleConsole", "Open or close the Violet console", nullptr );
-			bindKey( KEY_F11, "F11", "toggleFullscreen", "Toggle fullscreen window mode", [ this ]() {
-				window.toggleFullscreen();
-			} );
-			bindKey( KEY_Y, "Shift+Y", "reloadShaders", "Hot-reload all Vulkan pipelines", [ this ]() {
-				vkDeviceWaitIdle( vkCtx.device );
-				pipelines.reinitialize();
-				terminal.logEvent( "SHADER", "Hot-reloaded all pipelines" );
-			}, true );
-			bindKey( KEY_ESCAPE, "Shift+Esc", "quit", "Exit the application", [ this ]() {
-				running = false;
-			}, true );
+		bindKey( KEY_F9, "F9", "screenshot", "Capture swapchain display texture to captures/", [ this ]() { requestScreenshot(); } );
+		bindKey( KEY_F10, "F10 / F12", "toggleConsole", "Open or close the Violet console", nullptr );
+		bindKey( KEY_F11, "F11", "toggleFullscreen", "Toggle fullscreen window mode", [ this ]() { window.toggleFullscreen(); } );
+		bindKey(
+		    KEY_Y, "Shift+Y", "reloadShaders", "Hot-reload all Vulkan pipelines",
+		    [ this ]() {
+			    vkDeviceWaitIdle( vkCtx.device );
+			    pipelines.reinitialize();
+			    terminal.logEvent( "SHADER", "Hot-reloaded all pipelines" );
+		    },
+		    true );
+		bindKey( KEY_ESCAPE, "Shift+Esc", "quit", "Exit the application", [ this ]() { running = false; }, true );
 
-			terminal.addCommand( { "screenshot" }, {}, [ this ]( args_t ) {
-				requestScreenshot();
-			}, "Capture swapchain display texture to captures/." );
-			terminal.logEvent( "INIT", fmt::format( "Violet Vulkan 1.3 ({}x{})", window.size.x, window.size.y ) );
+		terminal.addCommand(
+		    { "screenshot" }, {}, [ this ]( args_t ) { requestScreenshot(); }, "Capture swapchain display texture to captures/." );
+		terminal.logEvent( "INIT", fmt::format( "Violet Vulkan 1.3 ({}x{})", window.size.x, window.size.y ) );
 		terminal.logStartupReport( vkCtx.gpuReport, cui::profiler_t::instance() );
 		VIOLET_LOG( "Engine ready ? F10/F12 to open console" );
 		return ( true );
@@ -387,6 +386,7 @@ struct engineBase_t {
 
 	void shutdown() {
 		vkDeviceWaitIdle( vkCtx.device );
+		spheres.shutdown();
 		text.shutdown();
 		pipelines.shutdown();
 		textures.shutdown();
