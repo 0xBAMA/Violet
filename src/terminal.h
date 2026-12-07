@@ -1,4 +1,4 @@
-﻿#ifndef TERMINAL_H
+#ifndef TERMINAL_H
 #define TERMINAL_H
 
 #include "autocomplete.h"
@@ -452,7 +452,16 @@ struct terminal_t {
 				v.data.x = std::stof( raw );
 			else if ( v.type == cvarType_e::BOOL )
 				v.data.x = ( raw == "1" || raw == "true" || raw == "yes" || raw == "on" ) ? 1.f : 0.f;
-			else
+			else if ( v.type == cvarType_e::IVEC3 || v.type == cvarType_e::VEC3 ) {
+				for ( char& ch : raw )
+					if ( ch == '(' || ch == ')' || ch == ',' ) ch = ' ';
+				std::stringstream ss( raw );
+				float x = 0.0f, y = 0.0f, z = 0.0f;
+				if ( !( ss >> x >> y >> z ) ) return false;
+				v.data.x = x;
+				v.data.y = y;
+				v.data.z = z;
+			} else
 				v.stringData = raw;
 		} catch ( ... ) {
 			return false;
@@ -673,6 +682,8 @@ struct terminal_t {
 				if ( args[ "value" ].type == cvars[ name ].type ) {
 					cvars[ name ].data	 = args[ "value" ].data;
 					cvars[ name ].stringData = args[ "value" ].stringData;
+					notifyCvar( name );
+
 					logEvent( "CVAR", fmt::format( "${} = {}", name, cvars[ name ].getStringRepresentation() ), 3 );
 				} else {
 					addHistoryLine( csb.append( "  Error: assignment type mismatch", 2 ).flush() );
@@ -794,6 +805,7 @@ struct terminal_t {
 		if ( in.getState4( KEY_F10 ) == KEYSTATE_RISING || in.getState4( KEY_F12 ) == KEYSTATE_RISING ) {
 			active	    = !active;
 			bannerDirty = true;
+			bootTicksMs = 1;
 		}
 		if ( !active ) return;
 
@@ -844,10 +856,12 @@ struct terminal_t {
 			keyName_t k;
 			char n, s;
 		};
+		// clang-format off
 		static constexpr punct_t puncts[] = { { KEY_PERIOD, '.', '>' },	       { KEY_COMMA, ',', '<' },	      { KEY_SLASH, '/', '?' },
 						      { KEY_SEMICOLON, ';', ':' },     { KEY_BACKSLASH, '\\', '|' },  { KEY_LEFT_BRACKET, '[', '{' },
 						      { KEY_RIGHT_BRACKET, ']', '}' }, { KEY_APOSTROPHE, '\'', '"' }, { KEY_GRAVE, '`', '~' },
 						      { KEY_MINUS, '-', '_' },	       { KEY_EQUALS, '=', '+' } };
+		// clang-format on
 		for ( const auto& p : puncts )
 			if ( in.getState4( p.k ) == KEYSTATE_RISING ) addChar( shift ? p.s : p.n );
 	}
