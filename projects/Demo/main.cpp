@@ -1,7 +1,7 @@
 #include "engine.h"
-#include "hyperbolicGraph.h"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <stb_image.h>
 #include <vector>
@@ -11,46 +11,37 @@ struct violetApp_t : public engineBase_t {
 	glm::vec2 logoPos   = glm::vec2( 0.35f, 0.35f );
 	glm::vec2 logoVel   = glm::vec2( 0.38f, 0.29f );
 	uint32_t bounceTint = 0x12345678u;
-	hyperbolicGraph_t graph;
+
+	struct demoBall_t {
+		glm::vec3 pos, vel;
+		float radius;
+		glm::vec3 color;
+	};
+	std::vector< demoBall_t > demoBalls;
+	std::vector< spherePoint_t > demoSphereScratch;
+	std::vector< capsuleParam_t > demoConeScratch;
 
 	void loadDvdLogo() {
 		int w = 0, h = 0, channels = 0;
 		stbi_uc* pixels = stbi_load( PROJECT_ROOT_DIR "/projects/Demo/dvd-logo-png-transparent.png", &w, &h, &channels, STBI_rgb_alpha );
-		if ( !pixels ) {
-			fmt::print( "[Texture] Failed to load dvd-logo-png-transparent.png\n" );
-			return;
-		}
-
+		if ( !pixels ) return;
 		image4u_t img{ uint32_t( w ), uint32_t( h ) };
-		for ( int y = 0; y < h; ++y ) {
+		for ( int y = 0; y < h; ++y )
 			for ( int x = 0; x < w; ++x ) {
 				const stbi_uc* p = pixels + ( y * w + x ) * 4;
 				img.setAt( uint32_t( x ), uint32_t( y ), color4u_t{ { p[ 0 ], p[ 1 ], p[ 2 ], p[ 3 ] } } );
 			}
-		}
 		stbi_image_free( pixels );
-
 		badgeTexId = textures.uploadRGBA8( "dvdBadge", img );
 	}
 
 	void onInit() override {
 		loadDvdLogo();
-		std::vector< std::filesystem::path > fontPaths;
-		const std::filesystem::path fontsDir = PROJECT_ROOT_DIR "/assets";
-		if ( std::filesystem::exists( fontsDir ) ) {
-			for ( const auto& entry : std::filesystem::directory_iterator( fontsDir ) ) {
-				if ( entry.is_regular_file() && entry.path().extension() == ".png" ) {
-					fontPaths.push_back( entry.path() );
-				}
-			}
-		}
-		std::sort( fontPaths.begin(), fontPaths.end() );
-		for ( const auto& fp : fontPaths ) {
-			text.registerFont( fp.stem().string(), fp.generic_string() );
-		}
-		if ( !fontPaths.empty() ) {
-			text.addLayer( "hud", fontPaths.front().stem().string() );
-		}
+		demoBalls = { { { -0.75f, 0.35f, 0.15f }, { 0.42f, -0.34f, 0.22f }, 0.055f, { 0.95f, 0.38f, 0.68f } },
+			      { { 0.68f, -0.28f, -0.10f }, { -0.36f, 0.41f, 0.28f }, 0.048f, { 0.32f, 0.85f, 0.98f } },
+			      { { -0.25f, -0.52f, 0.25f }, { 0.31f, 0.37f, -0.26f }, 0.062f, { 0.68f, 0.48f, 1.00f } },
+			      { { 0.45f, 0.48f, -0.20f }, { -0.44f, -0.29f, 0.24f }, 0.044f, { 0.38f, 0.94f, 0.62f } },
+			      { { 0.05f, 0.12f, 0.30f }, { -0.28f, 0.46f, -0.31f }, 0.052f, { 1.00f, 0.78f, 0.32f } } };
 
 		computeConfig_t cfg{};
 		cfg.name	= "Hello Compute";
@@ -95,7 +86,6 @@ struct violetApp_t : public engineBase_t {
 		depthBarrier.subresourceRange = vk::subresourceRange( VK_IMAGE_ASPECT_DEPTH_BIT );
 
 		rasterCfg.dynamicImageBarriers = { { &drawImage, colorBarrier }, { &depthImage, depthBarrier } };
-
 		pipelines.add( rasterCfg );
 
 		rasterConfig_t dvdCfg{};
@@ -126,10 +116,6 @@ struct violetApp_t : public engineBase_t {
 		icoCfg.blendMode      = blendMode_t::ALPHA;
 		icoCfg.dispatch	      = []( VkCommandBuffer cmd ) { vkCmdDraw( cmd, 60, 4, 0, 0 ); };
 		pipelines.add( icoCfg );
-
-		graph.generateTree( 4, 5, 10 );
-		bindKey( KEY_SPACE, "Space", "jiggleGraph", "Impulse softbody hyperbolic graph", [ this ]() { graph.impulse( 0.65f ); } );
-		terminal.addCommand( { "jiggle" }, {}, [ this ]( args_t ) { graph.impulse( 0.75f ); }, "Jiggle the hyperbolic graph." );
 	}
 
 	void onUpdate( float dt ) override {
@@ -157,17 +143,51 @@ struct violetApp_t : public engineBase_t {
 			hit	  = true;
 		}
 		if ( hit ) bounceTint = genSeed();
-		graph.update( dt, float( vkCtx.frameNumber ) * 0.016f );
-		graph.buildPrimitives( spheres, lines );
+
+		if ( !walrus.active ) {
+			float clampedDt = std::min( dt, 0.05f );
+			demoSphereScratch.clear();
+			for ( auto& b : demoBalls ) {
+				b.pos += b.vel * clampedDt;
+				if ( b.pos.x < -1.15f || b.pos.x > 1.15f ) {
+					b.pos.x = std::clamp( b.pos.x, -1.15f, 1.15f );
+					b.vel.x = -b.vel.x;
+				}
+				if ( b.pos.y < -0.78f || b.pos.y > 0.78f ) {
+					b.pos.y = std::clamp( b.pos.y, -0.78f, 0.78f );
+					b.vel.y = -b.vel.y;
+				}
+				if ( b.pos.z < -0.45f || b.pos.z > 0.55f ) {
+					b.pos.z = std::clamp( b.pos.z, -0.45f, 0.55f );
+					b.vel.z = -b.vel.z;
+				}
+				demoSphereScratch.push_back( { glm::vec4( b.pos, b.radius ), glm::vec4( b.color, 1.0f ) } );
+			}
+			spheres.upload( demoSphereScratch );
+
+			demoConeScratch.clear();
+			float t	       = float( vkCtx.frameNumber ) * 0.022f;
+			float zeroPick = capsuleParam_t::encodePick( 0u );
+			for ( int i = 0; i < 4; ++i ) {
+				float ph = float( i ) * 1.5707963f;
+				glm::vec3 ctr( std::sin( t * 0.85f + ph ) * 0.85f, std::cos( t * 0.68f + ph * 1.3f ) * 0.55f,
+					       std::sin( t * 0.55f + ph ) * 0.30f );
+				glm::vec3 axis =
+				    glm::normalize( glm::vec3( std::cos( t + ph ), std::sin( t * 1.2f + ph ), std::cos( t * 0.7f - ph ) ) );
+				float halfLen = 0.14f + 0.03f * std::sin( t * 1.5f + ph );
+				glm::vec3 col = 0.55f + 0.45f * glm::cos( 6.2831853f * ( float( i ) * 0.25f + glm::vec3( 0.0f, 0.33f, 0.67f ) ) );
+				demoConeScratch.push_back( { glm::vec4( ctr - axis * halfLen, 0.042f ), glm::vec4( ctr + axis * halfLen, zeroPick ),
+							     glm::vec4( col, 0.008f ), glm::vec4( col, 1.0f ) } );
+			}
+			capsules.upload( demoConeScratch );
+		}
 	}
 
 	void onRecord( VkCommandBuffer cmd ) override {
-		if ( auto* pipe = pipelines.get( "Hello Compute" ) ) {
+		if ( auto* pipe = pipelines.get( "Hello Compute" ) )
 			pipe->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
-		}
-		if ( auto* raster = pipelines.get( "rasterDemo" ) ) {
+		if ( auto* raster = pipelines.get( "rasterDemo" ) )
 			raster->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
-		}
 		if ( auto* dvd = pipelines.get( "dvdLogo" ) ) {
 			const uint32_t px	  = uint32_t( std::clamp( logoPos.x, 0.0f, 1.0f ) * 65535.0f );
 			const uint32_t py	  = uint32_t( std::clamp( logoPos.y, 0.0f, 1.0f ) * 65535.0f );
@@ -180,15 +200,10 @@ struct violetApp_t : public engineBase_t {
 			ico->pushConstants.param1 = drawExtent.height;
 			ico->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		}
-		lines.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
-		spheres.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
-		if ( auto* hud = text.getLayer( "hud" ) ) {
-			hud->clear();
-			hud->drawBox( { 1, 1 }, { 34, 6 }, { 175, 115, 255 } );
-			hud->writeFmt( { 3, 2 }, { 255, 255, 255 }, "VIOLET // FRAME {:06d}", vkCtx.frameNumber );
-			int pulse = int( 127.5f + 127.5f * std::sin( float( vkCtx.frameNumber ) * 0.05f ) );
-			hud->writeFmt( { 3, 3 }, { pulse, 255 - pulse, 220 }, "DVD POS: ({:.2f}, {:.2f})", logoPos.x, logoPos.y );
-			hud->writeFmt( { 3, 4 }, { 130, 240, 170 }, "ANGLES : \xE0=60\xF8 \xE1=90\xF8 \xE2=30\xF8" );
+		if ( !walrus.active ) {
+			uint32_t s = genSeed(), f = uint32_t( vkCtx.frameNumber );
+			capsules.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, s, f );
+			spheres.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, 0xFFFFFFFFu, f );
 		}
 	}
 };
