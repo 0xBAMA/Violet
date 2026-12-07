@@ -109,6 +109,21 @@ struct violetApp_t : public engineBase_t {
 		dvdCfg.blendMode      = blendMode_t::ALPHA;
 		dvdCfg.dispatch	      = []( VkCommandBuffer cmd ) { vkCmdDraw( cmd, 6, 1, 0, 0 ); };
 		pipelines.add( dvdCfg );
+
+		rasterConfig_t icoCfg{};
+		icoCfg.name	      = "icosahedronLines";
+		icoCfg.shaderPathVert = PROJECT_ROOT_DIR "/projects/Demo/shaders/icosahedron.vert";
+		icoCfg.shaderPathFrag = PROJECT_ROOT_DIR "/projects/Demo/shaders/icosahedron.frag";
+		icoCfg.drawImage      = &drawImage;
+		icoCfg.depthImage     = &depthImage;
+		icoCfg.topology	      = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+		icoCfg.clearColor     = false;
+		icoCfg.clearDepth     = false;
+		icoCfg.depthTest      = true;
+		icoCfg.depthWrite     = true;
+		icoCfg.blendMode      = blendMode_t::ALPHA;
+		icoCfg.dispatch	      = []( VkCommandBuffer cmd ) { vkCmdDraw( cmd, 60, 4, 0, 0 ); };
+		pipelines.add( icoCfg );
 	}
 
 	void onUpdate( float dt ) override {
@@ -151,6 +166,11 @@ struct violetApp_t : public engineBase_t {
 			dvd->pushConstants.param0 = badgeTexId;
 			dvd->pushConstants.param1 = ( py << 16u ) | px;
 			dvd->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, bounceTint, uint32_t( vkCtx.frameNumber ) );
+		}
+		if ( auto* ico = pipelines.get( "icosahedronLines" ) ) {
+			ico->pushConstants.param0 = drawExtent.width;
+			ico->pushConstants.param1 = drawExtent.height;
+			ico->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		}
 		if ( auto* hud = text.getLayer( "hud" ) ) {
 			hud->clear();
