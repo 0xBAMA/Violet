@@ -1,0 +1,29 @@
+#version 450
+layout( local_size_x = 16, local_size_y = 16, local_size_z = 1 ) in;
+
+layout( set = 1, binding = 0, rgba16f ) uniform image2D drawImg;
+layout( set = 1, binding = 1, rgba32f ) uniform image2D accumImg;
+
+layout( push_constant ) uniform PushConstants {
+	uint wangSeed;
+	uint frame;
+	uint param0; // floatBits(blendAlpha)
+	uint param1; // bit 0: resetAccum
+}
+pc;
+
+void main() {
+	ivec2 px   = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 size = imageSize( drawImg );
+	if ( px.x >= size.x || px.y >= size.y ) return;
+
+	vec4 curr  = imageLoad( drawImg, px );
+	bool reset = ( pc.param1 & 1u ) != 0u;
+	vec4 prev  = reset ? curr : imageLoad( accumImg, px );
+
+	float alpha   = clamp( uintBitsToFloat( pc.param0 ), 0.001, 1.0 );
+	vec4 resolved = reset ? curr : mix( prev, curr, alpha );
+
+	imageStore( accumImg, px, resolved );
+	imageStore( drawImg, px, resolved );
+}

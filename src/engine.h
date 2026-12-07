@@ -8,7 +8,9 @@
 #ifndef ENGINE_H
 #define ENGINE_H
 
+#include "capsuleRenderer.h"
 #include "consoleUI.h"
+#include "hyperbolicGraph.h"
 #include "inputHandler.h"
 #include "lineRenderer.h"
 #include "sphereRenderer.h"
@@ -37,12 +39,26 @@ struct engineBase_t {
 	textureManager_t textures;
 	textRenderer_t text;
 	lineRenderer_t lines;
+
+	capsuleRenderer_t capsules;
 	sphereRenderer_t spheres;
 	terminal_t terminal;
 	bool screenshotPending	  = false;
 	uint64_t lastScreenshotMs = 0;
 	allocatedImage_t drawImage;
+	allocatedImage_t accumImage;
+	bool dofResetNeeded	= true;
+	uint32_t dofSampleCount = 0;
+	int prevSelectedNode	= -1;
+	glm::quat prevWalrusRot = glm::quat( 1.0f, 0.0f, 0.0f, 0.0f );
+	glm::vec3 prevWalrusFoc = glm::vec3( 0.0f );
+	float prevWalrusScale	= 0.0f;
+	allocatedImage_t pickImage;
 	allocatedImage_t depthImage;
+	allocatedBuffer_t pickStage;
+	bool pickPending = false;
+	ivec2 pickPixel{ 0, 0 };
+	walrusView_t walrus;
 	VkExtent2D drawExtent = { 0, 0 };
 	float renderScale     = 1.0f;
 	bool running	      = true;
@@ -60,6 +76,11 @@ struct engineBase_t {
 	}
 
 	void createRenderTargets( uint32_t w, uint32_t h ) {
+		pickImage = vkCtx.createImage(
+		    { w, h, 1 }, VK_FORMAT_R32_UINT,
+		    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "Pick Image" );
+		if ( pickStage.buffer == VK_NULL_HANDLE )
+			pickStage = vkCtx.createBuffer( 128, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "PickStage" );
 		drawImage  = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R16G16B16A16_SFLOAT,
 						VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
 						    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
@@ -68,13 +89,20 @@ struct engineBase_t {
 		    { w, h, 1 }, VK_FORMAT_D32_SFLOAT,
 		    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "Depth Image" );
 		vkCtx.immediateSubmit( [ & ]( VkCommandBuffer cmd ) {
+			accumImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
+							VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Accum Image" );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
+			dofResetNeeded = true;
+			vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 			vk::transitionImage( cmd, depthImage, VK_IMAGE_LAYOUT_GENERAL, true );
 		} );
 	}
 
 	void destroyRenderTargets() {
 		vkCtx.destroyImage( drawImage );
+		vkCtx.destroyImage( accumImage );
+		vkCtx.destroyImage( pickImage );
 		vkCtx.destroyImage( depthImage );
 	}
 
@@ -155,6 +183,38 @@ struct engineBase_t {
 				terminal.cvars[ "con_height" ].data.x = 0.48f;
 				terminal.addCvar( "con_alpha", cvarType_e::FLOAT, "Console background opacity (0.15 - 1.0)" );
 				terminal.cvars[ "con_alpha" ].data.x = 1.0f;
+				terminal.addCvar( "con_font", cvarType_e::STRING, "Active terminal body font (codepage437, fatFont, tinyFont)" );
+				terminal.cvars[ "con_font" ].stringData = "codepage437";
+				terminal.addCvar( "spring_walrus", cvarType_e::FLOAT, "Walrus spring stiffness" );
+				terminal.cvars[ "spring_walrus" ].data.x = 26.0f;
+				terminal.addCvar( "damping_walrus", cvarType_e::FLOAT, "Walrus spring damping" );
+				terminal.cvars[ "damping_walrus" ].data.x = 7.2f;
+				terminal.addCvar( "nodeScale_walrus", cvarType_e::FLOAT, "Walrus base node scale" );
+				terminal.cvars[ "nodeScale_walrus" ].data.x = 1.0f;
+				terminal.addCvar( "dof_enable", cvarType_e::BOOL, "Enable multi-frame jittered Depth of Field" );
+				terminal.cvars[ "dof_enable" ].data.x = 1.0f;
+				terminal.addCvar( "dof_aperture", cvarType_e::FLOAT, "DoF lens aperture intensity (0.0 - 0.25)" );
+				terminal.cvars[ "dof_aperture" ].data.x = 0.014f;
+				terminal.addCvar( "dof_focusZ", cvarType_e::FLOAT, "DoF focal plane Z depth (-1.0 to 1.0)" );
+				terminal.cvars[ "dof_focusZ" ].data.x = 0.0f;
+				terminal.addCvar( "dof_maxSamples", cvarType_e::INT, "Max progressive DoF accumulation frames (1 - 512)" );
+				terminal.cvars[ "dof_maxSamples" ].data.x = 64.0f;
+				auto addColCvar				  = [ & ]( const char* name, glm::ivec3 def, const char* desc ) {
+					  terminal.addCvar( name, cvarType_e::IVEC3, desc );
+					  terminal.cvars[ name ].data = glm::vec4( float( def.x ), float( def.y ), float( def.z ), 1.0f );
+				};
+				addColCvar( "colBg_walrus", { 16, 12, 26 }, "Inspector panel background RGB" );
+				addColCvar( "colBorder_walrus", { 135, 95, 220 }, "Inspector panel border RGB" );
+				addColCvar( "colHeader_walrus", { 220, 195, 255 }, "Inspector header title RGB" );
+				addColCvar( "colMeta_walrus", { 175, 225, 255 }, "Inspector metadata RGB" );
+				addColCvar( "colText_walrus", { 228, 222, 242 }, "Inspector source text RGB" );
+				addColCvar( "colLineNum_walrus", { 105, 92, 140 }, "Inspector line number RGB" );
+				addColCvar( "colKeyword_walrus", { 213, 60, 106 }, "Syntax highlight keyword RGB" );
+				addColCvar( "colType_walrus", { 165, 135, 255 }, "Syntax highlight type RGB" );
+				addColCvar( "colString_walrus", { 255, 130, 116 }, "Syntax highlight string/char RGB" );
+				addColCvar( "colComment_walrus", { 115, 105, 145 }, "Syntax highlight comment RGB" );
+				addColCvar( "colNumber_walrus", { 130, 225, 245 }, "Syntax highlight numeric literal RGB" );
+				addColCvar( "colPreproc_walrus", { 245, 200, 110 }, "Syntax highlight preprocessor RGB" );
 				terminal.loadYaml( PROJECT_ROOT_DIR "/violet.yaml" );
 				width  = uint32_t( terminal.cvars[ "r_width" ].data.x );
 				height = uint32_t( terminal.cvars[ "r_height" ].data.x );
@@ -187,6 +247,7 @@ struct engineBase_t {
 			{
 				PROFILE_SCOPE( "textures.init" );
 				textures.init( &vkCtx, &bindless );
+				walrus.folderTexId = textures.loadPNG( "walrusFolder", PROJECT_ROOT_DIR "/assets/folderIcon.png" );
 			}
 			pipelines.device    = vkCtx.device;
 			pipelines.globalDsl = bindless.layout;
@@ -194,8 +255,20 @@ struct engineBase_t {
 				PROFILE_SCOPE( "text.init" );
 				text.init( &vkCtx, &bindless, &textures, &pipelines, &drawImage,
 					   { uint32_t( window.size.x ), uint32_t( window.size.y ) } );
-				lines.init( &vkCtx, &pipelines, &drawImage, &depthImage );
-				spheres.init( &vkCtx, &pipelines, &drawImage, &depthImage );
+				lines.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
+
+				capsules.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
+				spheres.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
+				{
+					computeConfig_t dofCfg{};
+					dofCfg.name	   = "Core_DofAccum";
+					dofCfg.shaderPath  = PROJECT_ROOT_DIR "/shaders/core/dofAccum.comp";
+					dofCfg.descriptors = {
+					    { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &drawImage ); } },
+					    { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE,
+					      [ this ]() { return resource_t( &accumImage ); } } };
+					pipelines.add( dofCfg );
+				}
 			}
 			{
 				PROFILE_SCOPE( "app::onInit" );
@@ -216,6 +289,13 @@ struct engineBase_t {
 			}
 			text.addLayer( "termBody", bodyFont );
 			text.addLayer( "termHi", "term" );
+
+			if ( text.registerFont( "tiny", PROJECT_ROOT_DIR "/assets/tinyFont.png" ) ) {
+				text.addLayer( "walrusLabelBg", "term" );
+				text.addLayer( "walrusLabel", "term" );
+			}
+
+			walrus.folderTexId = textures.loadPNG( "walrusFolder", PROJECT_ROOT_DIR "/assets/folderIcon.png" );
 		}
 		terminal.addCommand( { "quit", "exit" }, {}, [ this ]( args_t ) { running = false; }, "Exit Violet." );
 		terminal.addCommand(
@@ -241,10 +321,39 @@ struct engineBase_t {
 		bindKey( KEY_ESCAPE, "Shift+Esc", "quit", "Exit the application", [ this ]() { running = false; }, true );
 
 		terminal.addCommand(
+		    { "walrus" }, {},
+		    [ this ]( args_t ) {
+			    if ( walrus.open( PROJECT_ROOT_DIR, walrusMode_e::SOURCE_LINES, true ) ) {
+				    VIOLET_LOG( "Walrus opened ({} nodes) - Press F10/F12 to hide console", walrus.nodes.size() );
+			    }
+		    },
+		    "Visualize engine source tree in 3D hyperbolic space." );
+		terminal.addCommand(
+		    { "treePath" }, { { "path", cvarType_e::STRING, "Root directory path." } },
+		    [ this ]( args_t args ) {
+			    std::string p = args[ "path" ].stringData;
+			    if ( walrus.open( p, walrusMode_e::SOURCE_LINES, false ) )
+				    VIOLET_LOG( "Walrus source tree: {}", p );
+			    else
+				    VIOLET_ERR( "Path not found: {}", p );
+		    },
+		    "Visualize source/text files at <path> scaled by line count." );
+		terminal.addCommand(
+		    { "treeFiles" }, { { "path", cvarType_e::STRING, "Root directory path." } },
+		    [ this ]( args_t args ) {
+			    std::string p = args[ "path" ].stringData;
+			    if ( walrus.open( p, walrusMode_e::ALL_FILES_BYTES, false ) )
+				    VIOLET_LOG( "Walrus file tree: {}", p );
+			    else
+				    VIOLET_ERR( "Path not found: {}", p );
+		    },
+		    "Visualize directory tree at <path> scaled by file size." );
+		terminal.addCommand( { "treeClose" }, {}, [ this ]( args_t ) { walrus.active = false; }, "Close Walrus visualizer." );
+		terminal.addCommand(
 		    { "screenshot" }, {}, [ this ]( args_t ) { requestScreenshot(); }, "Capture swapchain display texture to captures/." );
 		terminal.logEvent( "INIT", fmt::format( "Violet Vulkan 1.3 ({}x{})", window.size.x, window.size.y ) );
 		terminal.logStartupReport( vkCtx.gpuReport, cui::profiler_t::instance() );
-		VIOLET_LOG( "Engine ready ? F10/F12 to open console" );
+		VIOLET_LOG( "Engine ready - F10/F12 to open console" );
 		return ( true );
 	}
 
@@ -285,6 +394,8 @@ struct engineBase_t {
 		vkDeviceWaitIdle( vkCtx.device );
 		vkCtx.resizeSwapchain( uint32_t( sz.x ), uint32_t( sz.y ) );
 		destroyRenderTargets();
+		vkCtx.destroyBuffer( pickStage );
+		pickStage = {};
 		createRenderTargets( uint32_t( sz.x ), uint32_t( sz.y ) );
 		text.resize( { uint32_t( sz.x ), uint32_t( sz.y ) } );
 		terminal.bannerDirty = true;
@@ -317,6 +428,7 @@ struct engineBase_t {
 		VK_CHECK( vkBeginCommandBuffer( cmd, &bi ) );
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 		if ( !pipelines.pipelines.empty() ) {
 			VkPipelineLayout sharedLayout = pipelines.pipelines.begin()->second.layout;
 			if ( sharedLayout != VK_NULL_HANDLE ) {
@@ -328,7 +440,107 @@ struct engineBase_t {
 		}
 
 		onRecord( cmd );
+		if ( walrus.active ) {
+			vk::syncImage( cmd, drawImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+			vk::syncImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+			vk::syncImage( cmd, depthImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, true );
+			VkClearValue cClr{};
+			cClr.color = { { 0.0f, 0.0f, 0.0f, 1.0f } };
+			VkClearValue pClr{};
+			pClr.color.uint32[ 0 ] = 0u;
+			VkClearValue dClr{};
+			dClr.depthStencil		     = { 0.0f, 0 };
+			VkRenderingAttachmentInfo cAtts[ 2 ] = {
+			    vk::attachmentInfo( drawImage.imageView[ 0 ], &cClr ),
+			    vk::attachmentInfo( pickImage.imageView[ 0 ], &pClr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ) };
+			VkRenderingAttachmentInfo dAtt =
+			    vk::attachmentInfo( depthImage.imageView[ 0 ], &dClr, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL );
+			VkRenderingInfo ri	= vk::renderingInfo( drawExtent, cAtts, &dAtt );
+			ri.colorAttachmentCount = 2;
+			vkCmdBeginRendering( cmd, &ri );
+			vkCmdEndRendering( cmd );
+
+			uint32_t s = genSeed(), f = uint32_t( vkCtx.frameNumber );
+			bool dofOn    = terminal.cvars.isValid( "dof_enable" ) && ( terminal.cvars[ "dof_enable" ].data.x != 0.0f );
+			float dofAp   = dofOn && terminal.cvars.isValid( "dof_aperture" ) ? terminal.cvars[ "dof_aperture" ].data.x : 0.0f;
+			float dofFocZ = terminal.cvars.isValid( "dof_focusZ" ) ? terminal.cvars[ "dof_focusZ" ].data.x : 0.0f;
+			int maxSamples =
+			    terminal.cvars.isValid( "dof_maxSamples" ) ? std::clamp( int( terminal.cvars[ "dof_maxSamples" ].data.x ), 1, 512 ) : 64;
+
+			lines.render( cmd, frame.descriptors, drawExtent, s, f );
+			capsules.render( cmd, frame.descriptors, drawExtent, s, f, dofAp, dofFocZ );
+			spheres.render( cmd, frame.descriptors, drawExtent, walrus.folderTexId, f, dofAp, dofFocZ );
+
+			if ( !terminal.active ) {
+				walrus.drawGraphLabels( text, f, dofAp, dofFocZ );
+				auto* lblBg = text.getLayer( "walrusLabelBg" );
+				auto* lbl   = text.getLayer( "walrusLabel" );
+				if ( lblBg ) lblBg->visible = true;
+				if ( lbl ) lbl->visible = true;
+				if ( lbl || lblBg ) {
+					vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+					bool otherVis[ 5 ]     = {};
+					const char* names[ 5 ] = { "termBg", "termShadow", "termFg", "termBody", "termHi" };
+					for ( int i = 0; i < 5; ++i ) {
+						if ( auto* l = text.getLayer( names[ i ] ) ) {
+							otherVis[ i ] = l->visible;
+							l->visible    = false;
+						}
+					}
+					text.render( cmd, frame.descriptors, drawExtent, s, f );
+					for ( int i = 0; i < 5; ++i )
+						if ( auto* l = text.getLayer( names[ i ] ) ) l->visible = otherVis[ i ];
+					if ( lblBg ) lblBg->visible = false;
+					if ( lbl ) lbl->visible = false;
+				}
+			}
+
+			if ( dofOn && dofAp > 1e-5f ) {
+				if ( auto* dofPipe = pipelines.get( "Core_DofAccum" ) ) {
+					bool camMoved = walrus.dragging || ( walrus.activeGizmo != 0 ) ||
+							( walrus.selectedNode != prevSelectedNode ) ||
+							( glm::length( walrus.focus - prevWalrusFoc ) > 1e-4f ) ||
+							( std::abs( walrus.sphereScale - prevWalrusScale ) > 1e-4f ) ||
+							( std::abs( glm::dot( walrus.orientation, prevWalrusRot ) ) < 0.99999f );
+					if ( dofResetNeeded || camMoved ) {
+						dofSampleCount = 0;
+						dofResetNeeded = false;
+					}
+					prevSelectedNode = walrus.selectedNode;
+					prevWalrusFoc	 = walrus.focus;
+					prevWalrusScale	 = walrus.sphereScale;
+					prevWalrusRot	 = walrus.orientation;
+
+					float alpha	   = 1.0f / float( dofSampleCount + 1u );
+					uint32_t alphaBits = 0u;
+					std::memcpy( &alphaBits, &alpha, sizeof( uint32_t ) );
+					dofPipe->pushConstants.param0 = alphaBits;
+					dofPipe->pushConstants.param1 = ( dofSampleCount == 0u ) ? 1u : 0u;
+					dofPipe->computeCfg.dispatch  = [ ext = drawExtent ]( VkCommandBuffer c ) {
+						 vkCmdDispatch( c, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u );
+					};
+					dofPipe->invoke( cmd, vkCtx.device, frame.descriptors, s, f );
+					if ( dofSampleCount + 1u < uint32_t( maxSamples ) ) dofSampleCount++;
+				}
+			} else {
+				dofResetNeeded = true;
+				dofSampleCount = 0;
+			}
+
+			if ( !terminal.active && pickStage.buffer != VK_NULL_HANDLE && drawExtent.width > 0 && drawExtent.height > 0 ) {
+				vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
+				VkBufferImageCopy reg{};
+				reg.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+				reg.imageOffset	     = { std::clamp( pickPixel.x, 0, int( drawExtent.width ) - 1 ),
+							 std::clamp( pickPixel.y, 0, int( drawExtent.height ) - 1 ), 0 };
+				reg.imageExtent	     = { 1, 1, 1 };
+				vkCmdCopyImageToBuffer( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pickStage.buffer, 1, &reg );
+				vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+			}
+			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+		}
 		terminal.draw( text );
+		if ( walrus.active && !terminal.active ) walrus.drawOverlayHUD( text );
 		text.render( cmd, frame.descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
@@ -357,6 +569,18 @@ struct engineBase_t {
 		VkSubmitInfo2 submit	       = vk::submitInfo( &cmdInfo, &sigInfo, &waitInfo );
 		VK_CHECK( vkQueueSubmit2( vkCtx.graphicsQueue, 1, &submit, VK_NULL_HANDLE ) );
 
+		if ( walrus.active && !terminal.active && pickStage.info.pMappedData ) {
+			vkQueueWaitIdle( vkCtx.graphicsQueue );
+			uint32_t pickedId = 0;
+			if ( pickStage.info.pMappedData ) std::memcpy( &pickedId, pickStage.info.pMappedData, sizeof( uint32_t ) );
+			if ( pickPending ) {
+				walrus.handlePick( pickedId, pickPixel );
+				pickPending = false;
+			} else {
+				walrus.updateHover( pickedId );
+			}
+		}
+
 		if ( screenshotPending && shotW > 0 ) {
 			vkQueueWaitIdle( vkCtx.graphicsQueue );
 			saveDrawImagePng( shotStage, shotW, shotH );
@@ -382,6 +606,33 @@ struct engineBase_t {
 			lastTime = now;
 			processEvents();
 			if ( resizePending ) handleResize();
+			if ( walrus.active ) {
+				walrus.springK	 = terminal.cvars[ "spring_walrus" ].data.x;
+				walrus.damping	 = terminal.cvars[ "damping_walrus" ].data.x;
+				walrus.nodeScale = terminal.cvars[ "nodeScale_walrus" ].data.x;
+				auto getCol	 = [ & ]( const char* name ) -> glm::ivec3 {
+					     const auto& d = terminal.cvars[ name ].data;
+					     return { int( d.x ), int( d.y ), int( d.z ) };
+				};
+				walrus.theme.bg	     = getCol( "colBg_walrus" );
+				walrus.theme.border  = getCol( "colBorder_walrus" );
+				walrus.theme.header  = getCol( "colHeader_walrus" );
+				walrus.theme.meta    = getCol( "colMeta_walrus" );
+				walrus.theme.text    = getCol( "colText_walrus" );
+				walrus.theme.lineNum = getCol( "colLineNum_walrus" );
+				walrus.theme.keyword = getCol( "colKeyword_walrus" );
+				walrus.theme.type    = getCol( "colType_walrus" );
+				walrus.theme.str     = getCol( "colString_walrus" );
+				walrus.theme.comment = getCol( "colComment_walrus" );
+				walrus.theme.number  = getCol( "colNumber_walrus" );
+				walrus.theme.preproc = getCol( "colPreproc_walrus" );
+				if ( !terminal.active && input.getState4( MOUSE_BUTTON_LEFT ) == KEYSTATE_RISING ) {
+					pickPending = true;
+					pickPixel   = input.getMousePos();
+				}
+				walrus.update( dt, input, terminal.active );
+				walrus.buildPrimitives( spheres, lines, capsules );
+			}
 			onUpdate( dt );
 			if ( !resizePending ) drawFrame();
 		}
@@ -390,11 +641,17 @@ struct engineBase_t {
 	void shutdown() {
 		vkDeviceWaitIdle( vkCtx.device );
 		spheres.shutdown();
+		capsules.shutdown();
+
 		lines.shutdown();
 		text.shutdown();
 		pipelines.shutdown();
+
+		lines.shutdown();
 		textures.shutdown();
 		destroyRenderTargets();
+		vkCtx.destroyBuffer( pickStage );
+		pickStage = {};
 		bindless.shutdown( vkCtx.device );
 		vkCtx.shutdown();
 		window.shutdown();
