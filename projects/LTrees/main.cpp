@@ -167,7 +167,7 @@ struct ltreesApp_t : public engineBase_t {
 		for ( size_t i = 0; i < dynamicVerts.size(); ++i ) {
 			const auto& v	= dynamicVerts[ i ];
 			dst[ dOff + i ] = { glm::vec4( v.pos, 1.0f ),
-					    glm::vec4( v.normal, ( v.normal.y < -0.999f && v.color.r > 0.35f && v.color.g < 0.28f ) ? -1.0f : 1.0f ),
+					    glm::vec4( v.normal, ( v.normal.y < -0.999f && v.color.r > 0.35f && v.color.g < 0.28f ) ? -1.0f : 0.0f ),
 					    glm::vec4( v.color, 1.0f ) };
 		}
 		if ( auto* pipe = pipelines.get( "LTrees_Mesh" ); pipe && pipe->descriptors.size() >= 2 )

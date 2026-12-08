@@ -124,11 +124,11 @@ struct forestSystem_t {
 				    : ( tr.species == 2u ) ? glm::vec3( 0.24f, 0.23f, 0.14f ) * barkShift
 							   : glm::vec3( 0.30f + 0.05f * u01( rng ), 0.18f + 0.04f * u01( rng ), 0.09f ) * barkShift;
 		glm::vec3 rootCol = glm::vec3( 0.38f, 0.24f, 0.11f ) * barkShift;
-		glm::vec3 leafCol = tr.isBush ? glm::vec3( 0.18f + 0.12f * u01( rng ), 0.50f + 0.22f * u01( rng ), 0.10f + 0.06f * u01( rng ) )
-				    : ( tr.species == 1u ) ? glm::vec3( 0.12f, 0.42f + 0.18f * u01( rng ), 0.15f )
+		glm::vec3 leafCol = tr.isBush ? glm::vec3( 0.24f + 0.10f * u01( rng ), 0.36f + 0.14f * u01( rng ), 0.11f + 0.05f * u01( rng ) )
+				    : ( tr.species == 1u ) ? glm::vec3( 0.16f, 0.31f + 0.11f * u01( rng ), 0.13f )
 				    : ( tr.species == 2u )
-					? glm::vec3( 0.16f, 0.46f + 0.18f * u01( rng ), 0.12f )
-					: glm::vec3( 0.16f + 0.14f * u01( rng ), 0.48f + 0.24f * u01( rng ), 0.09f + 0.08f * u01( rng ) );
+					? glm::vec3( 0.21f, 0.35f + 0.12f * u01( rng ), 0.12f )
+					: glm::vec3( 0.22f + 0.11f * u01( rng ), 0.35f + 0.14f * u01( rng ), 0.10f + 0.05f * u01( rng ) );
 
 		glm::vec3 rootWorld = tr.basePos;
 		tr.nodes.push_back( { rootWorld, rootWorld, 0.0f } );
@@ -207,7 +207,7 @@ struct forestSystem_t {
 				glm::vec3 pA = tr.nodes[ cur.nodeIdx ].restPos;
 				glm::vec3 r = glm::column( cur.basis, 0 ), u = glm::column( cur.basis, 1 ), f = glm::column( cur.basis, 2 );
 				int leafCount = ( localMoist * 0.5f + localFert * 0.5f > 0.65f ) ? 5 : ( tr.geneticVigor < 0.70f ? 3 : 4 );
-				float leafMul = ( 1.25f + 0.42f * localMoist + 0.30f * localFert ) * ( 0.85f + 0.22f * tr.geneticVigor );
+				float leafMul = ( 0.72f + 0.24f * localMoist + 0.18f * localFert ) * ( 0.85f + 0.20f * tr.geneticVigor );
 				for ( int k = 0; k < leafCount; ++k ) {
 					glm::vec3 dir = glm::normalize( u * 0.55f + r * ( u01( rng ) - 0.5f ) * 1.8f +
 									f * ( u01( rng ) - 0.5f ) * 1.8f + envBias * 0.35f );
@@ -500,13 +500,13 @@ struct forestSystem_t {
 			auto& lt = litter[ i ];
 			lt.life -= dt;
 			if ( lt.life <= 0.0f ) continue;
-			float gustX = std::sin( windT * 1.4f + lt.pos.z * 9.0f ) * 0.014f + 0.007f;
-			float gustZ = std::cos( windT * 1.2f + lt.pos.x * 8.5f ) * 0.011f + 0.004f;
+			float gustX = std::sin( windT * 0.8f + lt.pos.z * 9.0f ) * 0.0045f + 0.002f;
+			float gustZ = std::cos( windT * 0.7f + lt.pos.x * 8.5f ) * 0.0035f + 0.0015f;
 			if ( !lt.settled ) {
 				lt.vel.x = glm::mix( lt.vel.x, gustX * ( lt.isLeaf ? 1.5f : 0.6f ), 0.10f );
 				lt.vel.z = glm::mix( lt.vel.z, gustZ * ( lt.isLeaf ? 1.5f : 0.6f ), 0.10f );
-				lt.vel.y -= 0.11f * dt;
-				lt.spin += dt * ( lt.isLeaf ? 5.5f : 2.2f );
+				lt.vel.y -= 0.045f * dt;
+				lt.spin += dt * ( lt.isLeaf ? 1.8f : 0.8f );
 			} else {
 				// Blow across the ground in gusts until damp soil traps it & it decays into humus
 				lt.pos.x += gustX * dt * ( lt.isLeaf ? 0.85f : 0.22f );
@@ -639,31 +639,31 @@ struct forestSystem_t {
 				glm::vec3 cRel = rel - glm::vec3( 0.0f, tr.isBush ? 0.014f : 0.042f, 0.0f );
 				float radialOut =
 				    std::clamp( glm::length( cRel / glm::vec3( crownMaxR, crownMaxR * 1.15f, crownMaxR ) ), 0.0f, 1.0f );
-				float sunSide = 0.5f + 0.5f * glm::dot( glm::normalize( cRel + glm::vec3( 0.0f, 0.01f, 0.0f ) ),
-									glm::normalize( glm::vec3( 0.45f, 0.85f, 0.35f ) ) );
-				float crownAO = r.isRoot ? 0.82f : ( 0.16f + 0.56f * radialOut + 0.32f * radialOut * sunSide );
+				float crownAO = r.isRoot ? 0.85f : ( 0.56f + 0.44f * radialOut );
 
 				if ( r.isLeaf ) {
 					glm::vec3 fwd  = seg / sLen;
 					glm::vec3 side = glm::normalize( glm::cross( fwd, glm::vec3( 0.17f, 0.96f, 0.21f ) ) );
-					glm::vec3 up   = glm::normalize(
-					      glm::mix( glm::cross( side, fwd ), glm::normalize( cRel + glm::vec3( 0.0f, 0.02f, 0.0f ) ), 0.55f ) );
-					float w	      = sLen * 1.28f;
-					glm::vec3 tip = pA + fwd * ( sLen * 1.48f ) + up * ( sLen * 0.14f );
-					glm::vec3 bL  = pA - side * ( w * 0.65f );
-					glm::vec3 bR  = pA + side * ( w * 0.65f );
-					glm::vec3 col = glm::mix( r.color, autumnTint, stress * 0.65f ) * crownAO;
+					glm::vec3 up   = glm::cross( side, fwd );
+					float w	       = sLen * 0.92f;
+					float fold     = sLen * 0.24f;
+					glm::vec3 mid  = pA + fwd * ( sLen * 0.52f ) - up * ( fold * 0.35f );
+					glm::vec3 tip  = pA + fwd * ( sLen * 1.18f ) + up * ( sLen * 0.08f );
+					glm::vec3 bL   = mid - side * ( w * 0.55f ) + up * fold;
+					glm::vec3 bR   = mid + side * ( w * 0.55f ) + up * fold;
+					glm::vec3 col  = glm::mix( r.color, autumnTint, stress * 0.65f ) * crownAO;
 
-					// 2-sided diamond leaf card
-					glm::vec3 lSun = glm::normalize( glm::vec3( 0.45f, 0.85f, 0.35f ) );
-					float shadeTop = 0.48f + 0.68f * std::max( 0.0f, glm::dot( up, lSun ) );
-					float shadeBot = 0.38f + 0.26f * std::max( 0.0f, glm::dot( -up, lSun ) );
-					outVerts.push_back( { bL, up, col * ( shadeTop * 0.76f ), wB * 0.6f } );
-					outVerts.push_back( { bR, up, col * ( shadeTop * 0.84f ), wB * 0.6f } );
-					outVerts.push_back( { tip, up, col * ( shadeTop * 1.16f ), wB } );
-					outVerts.push_back( { bR, -up, col * ( shadeBot * 0.88f ), wB * 0.6f } );
-					outVerts.push_back( { bL, -up, col * ( shadeBot * 0.96f ), wB * 0.6f } );
-					outVerts.push_back( { tip, -up, col * ( shadeBot * 1.08f ), wB } );
+					// Crisp V-folded 3D leaf (4 triangles: stem->wing->tip on each side with true geometric normals)
+					glm::vec3 nL = glm::normalize( glm::cross( bL - pA, tip - pA ) );
+					glm::vec3 nR = glm::normalize( glm::cross( tip - pA, bR - pA ) );
+					if ( nL.y < 0.0f ) nL = -nL;
+					if ( nR.y < 0.0f ) nR = -nR;
+					outVerts.push_back( { pA, nL, col * 0.90f, wB * 0.4f } );
+					outVerts.push_back( { bL, nL, col * 1.04f, wB * 0.8f } );
+					outVerts.push_back( { tip, nL, col * 1.12f, wB } );
+					outVerts.push_back( { pA, nR, col * 0.90f, wB * 0.4f } );
+					outVerts.push_back( { tip, nR, col * 1.12f, wB } );
+					outVerts.push_back( { bR, nR, col * 1.04f, wB * 0.8f } );
 				} else {
 					glm::vec3 ax  = seg / sLen;
 					glm::vec3 ref = ( std::abs( ax.y ) < 0.9f ) ? glm::vec3( 0, 1, 0 ) : glm::vec3( 1, 0, 0 );
@@ -681,10 +681,6 @@ struct forestSystem_t {
 					glm::vec3 b0 = pB + d0 * rB, b1 = pB + d1 * rB, b2 = pB + d2 * rB;
 					glm::vec3 col = r.color * crownAO;
 
-					glm::vec3 sunDir = glm::normalize( glm::vec3( 0.45f, 0.85f, 0.35f ) );
-					float s01	 = 0.72f + 0.34f * std::max( 0.0f, glm::dot( glm::normalize( d0 + d1 ), sunDir ) );
-					float s12	 = 0.72f + 0.34f * std::max( 0.0f, glm::dot( glm::normalize( d1 + d2 ), sunDir ) );
-					float s20	 = 0.72f + 0.34f * std::max( 0.0f, glm::dot( glm::normalize( d2 + d0 ), sunDir ) );
 					if ( r.isRoot && hideGround ) {
 						glm::vec3 rn( 0.0f, -1.0f, 0.0f );
 						outVerts.push_back( { a0, rn, col } );
@@ -694,144 +690,141 @@ struct forestSystem_t {
 						outVerts.push_back( { b0, rn, col } );
 						outVerts.push_back( { b1, rn, col } );
 					} else {
-						pushTri( a0, b1, a1, col * s01 );
-						pushTri( a0, b0, b1, col * s01 );
-						pushTri( a1, b2, a2, col * s12 );
-						pushTri( a1, b1, b2, col * s12 );
-						pushTri( a2, b0, a0, col * s20 );
-						pushTri( a2, b2, b0, col * s20 );
+						pushTri( a0, b1, a1, col );
+						pushTri( a0, b0, b1, col );
+						pushTri( a1, b2, a2, col );
+						pushTri( a1, b1, b2, col );
+						pushTri( a2, b0, a0, col );
+						pushTri( a2, b2, b0, col );
 					}
 				}
 			}
 		}
 	}
-}
-}
-void buildLitterAndFruitMesh( bool hideGround, std::vector< meshVertex_t >& outVerts ) const {
-	if ( hideGround ) return;
-	for ( const auto& lt : litter ) {
-		float r	   = std::max( 0.0013f, lt.len * 0.55f );
-		float fade = std::clamp( lt.life / 1.8f, 0.20f, 1.0f );
-		glm::vec3 d( std::cos( lt.spin ) * r, 0.0004f, std::sin( lt.spin ) * r );
-		glm::vec3 s( -d.z * 0.45f, 0.0003f, d.x * 0.45f );
-		glm::vec3 c = glm::mix( glm::vec3( 0.24f, 0.16f, 0.08f ), lt.color, fade );
-		outVerts.push_back( { lt.pos - d, { 0, 1, 0 }, c } );
-		outVerts.push_back( { lt.pos + d, { 0, 1, 0 }, c * 1.1f } );
-		outVerts.push_back( { lt.pos + s, { 0, 1, 0 }, c * 0.9f } );
-	}
-	for ( const auto& fr : fruits ) {
-		if ( fr.eaten ) continue;
-		float r	      = 0.0018f;
-		glm::vec3 col = ( fr.species == 1u )   ? glm::vec3( 0.55f, 0.34f, 0.16f )
-				: ( fr.species == 2u ) ? glm::vec3( 0.95f, 0.78f, 0.18f )
-						       : glm::vec3( 0.92f, 0.20f, 0.24f );
-		glm::vec3 n( 0, 1, 0 );
-		outVerts.push_back( { fr.pos + glm::vec3( -r, 0, -r ), n, col } );
-		outVerts.push_back( { fr.pos + glm::vec3( r, 0, -r ), n, col * 0.92f } );
-		outVerts.push_back( { fr.pos + glm::vec3( 0, r * 1.5f, r ), n, col * 1.15f } );
-	}
-}
-
-void emitAyleidSpringRuin( glm::vec3 center, float elapsedSec, std::vector< meshVertex_t >& outVerts ) const {
-	auto pushQuad = [ & ]( glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 col ) {
-		glm::vec3 n = glm::normalize( glm::cross( b - a, c - a ) );
-		outVerts.push_back( { a, n, col } );
-		outVerts.push_back( { c, n, col * 1.05f } );
-		outVerts.push_back( { b, n, col * 0.96f } );
-		outVerts.push_back( { a, n, col } );
-		outVerts.push_back( { d, n, col * 0.92f } );
-		outVerts.push_back( { c, n, col * 1.05f } );
-	};
-	glm::vec3 marble( 0.84f, 0.85f, 0.82f ), goldTrim( 0.76f, 0.66f, 0.36f );
-	float R = 0.022f, rIn = 0.014f, hBase = 0.006f;
-	for ( int i = 0; i < 8; ++i ) {
-		float a0 = float( i ) * 0.785398f, a1 = float( i + 1 ) * 0.785398f;
-		glm::vec3 d0( std::cos( a0 ), 0.0f, std::sin( a0 ) ), d1( std::cos( a1 ), 0.0f, std::sin( a1 ) );
-		pushQuad( center + d0 * R, center + d1 * R, center + d1 * R + glm::vec3( 0, hBase, 0 ), center + d0 * R + glm::vec3( 0, hBase, 0 ),
-			  marble );
-		pushQuad( center + d0 * rIn + glm::vec3( 0, hBase, 0 ), center + d1 * rIn + glm::vec3( 0, hBase, 0 ),
-			  center + d1 * R + glm::vec3( 0, hBase, 0 ), center + d0 * R + glm::vec3( 0, hBase, 0 ), goldTrim );
-	}
-	for ( int p = 0; p < 4; ++p ) {
-		float ang    = float( p ) * 1.570796f + 0.785398f;
-		glm::vec3 pc = center + glm::vec3( std::cos( ang ), 0.0f, std::sin( ang ) ) * ( R * 0.88f );
-		float pw = 0.0028f, ph = ( p == 2 ) ? 0.022f : 0.036f, pt = pw * 0.62f;
-		glm::vec3 b00 = pc + glm::vec3( -pw, 0, -pw ), b10 = pc + glm::vec3( pw, 0, -pw );
-		glm::vec3 b11 = pc + glm::vec3( pw, 0, pw ), b01 = pc + glm::vec3( -pw, 0, pw );
-		glm::vec3 t00 = pc + glm::vec3( -pt, ph, -pt ), t10 = pc + glm::vec3( pt, ph, -pt );
-		glm::vec3 t11 = pc + glm::vec3( pt, ph, pt ), t01 = pc + glm::vec3( -pt, ph, pt );
-		pushQuad( b00, b10, t10, t00, marble * 0.94f );
-		pushQuad( b10, b11, t11, t10, marble * 0.88f );
-		pushQuad( b11, b01, t01, t11, marble * 0.80f );
-		pushQuad( b01, b00, t00, t01, marble * 0.86f );
-		pushQuad( t00, t10, t11, t01, goldTrim );
-	}
-	float bob = 0.028f + 0.0025f * std::sin( elapsedSec * 3.2f );
-	glm::vec3 crys( 0.24f, 0.82f, 1.0f ), top = center + glm::vec3( 0, bob + 0.006f, 0 ), bot = center + glm::vec3( 0, bob - 0.006f, 0 );
-	for ( int i = 0; i < 4; ++i ) {
-		float a0 = float( i ) * 1.5708f + elapsedSec, a1 = a0 + 1.5708f;
-		glm::vec3 p0 = center + glm::vec3( std::cos( a0 ) * 0.003f, bob, std::sin( a0 ) * 0.003f );
-		glm::vec3 p1 = center + glm::vec3( std::cos( a1 ) * 0.003f, bob, std::sin( a1 ) * 0.003f );
-		outVerts.push_back( { top, { 0, 1, 0 }, crys * 1.25f } );
-		outVerts.push_back( { p1, { 0, 1, 0 }, crys } );
-		outVerts.push_back( { p0, { 0, 1, 0 }, crys * 0.9f } );
-		outVerts.push_back( { bot, { 0, -1, 0 }, crys * 0.75f } );
-		outVerts.push_back( { p0, { 0, -1, 0 }, crys * 0.9f } );
-		outVerts.push_back( { p1, { 0, -1, 0 }, crys } );
-	}
-}
-
-void buildGroundcoverMesh( bool hideGround, float elapsedSec, glm::vec3 sunDir, std::vector< meshVertex_t >& outVerts ) const {
-	if ( hideGround ) return;
-	outVerts.reserve( outVerts.size() + clumps.size() * 18u );
-	for ( size_t ci = 0; ci < clumps.size(); ++ci ) {
-		const auto& cl	 = clumps[ ci ];
-		float sunExp	 = std::clamp( glm::dot( cl.normal, sunDir ) * ( 1.0f - 0.55f * cl.shelter ), 0.0f, 1.0f );
-		float fert01	 = std::clamp( ( cl.fertility - 0.20f ) / 1.15f, 0.0f, 1.0f );
-		glm::vec3 sunTip = glm::mix( glm::vec3( 0.18f, 0.27f, 0.07f ), glm::vec3( 0.09f, 0.29f, 0.07f ), fert01 );
-		glm::vec3 shdTip = glm::mix( glm::vec3( 0.08f, 0.16f, 0.05f ), glm::vec3( 0.05f, 0.18f, 0.06f ), fert01 );
-		glm::vec3 cTip	 = glm::mix( shdTip, sunTip, sunExp ) * ( 0.74f + 0.30f * cl.lushness );
-		glm::vec3 cRoot	 = cTip * 0.45f;
-		float hBase	 = cl.baseHeight * ( 0.55f + 0.65f * cl.density );
-		glm::vec3 n	 = glm::normalize( cl.normal + glm::vec3( 0.0f, 0.75f, 0.0f ) );
-		int blades	 = std::clamp( int( std::round( 1.0f + cl.density * 6.0f ) ), 1, 7 );
-		uint32_t hSeed	 = uint32_t( ci ) * 2654435761u;
-
-		float gust =
-		    std::sin( elapsedSec * 1.45f + cl.pos.x * 7.5f + cl.pos.z * 6.2f ) + 0.45f * std::cos( elapsedSec * 3.1f + cl.pos.x * 16.0f );
-		float cross = std::cos( elapsedSec * 1.15f + cl.pos.z * 7.5f - cl.pos.x * 5.8f );
-
-		for ( int b = 0; b < blades; ++b ) {
-			hSeed	     = hSeed * 1664525u + 1013904223u;
-			float u1     = float( hSeed & 0xFFFFu ) / 65535.0f;
-			float u2     = float( ( hSeed >> 16 ) & 0xFFFFu ) / 65535.0f;
-			float ang    = float( b ) * ( 6.283185f / float( blades ) ) + ( u1 - 0.5f ) * 0.85f;
-			float rad    = std::sqrt( u2 ) * 0.0080f;
-			glm::vec3 bp = cl.pos + glm::vec3( std::cos( ang ) * rad, -0.0004f, std::sin( ang ) * rad );
-
-			float bh    = hBase * ( 0.65f + 0.60f * u1 );
-			float wBase = 0.0015f * ( 0.85f + 0.45f * u2 );
-			float droop = ( 0.32f + 0.36f * u2 ) * bh;
-			float sway  = bh * 0.24f * ( 0.75f + 0.5f * u1 );
-			glm::vec3 outDir( std::cos( ang ), 0.0f, std::sin( ang ) );
-			glm::vec3 side( -outDir.z * wBase, 0.0f, outDir.x * wBase );
-			glm::vec3 tip = bp + outDir * droop + glm::vec3( 0.0f, bh, 0.0f );
-
-			outVerts.push_back( { bp - side, n, cRoot } );
-			outVerts.push_back( { bp + side, n, cRoot * 1.08f } );
-			outVerts.push_back( { tip, n, cTip, sway / 0.0028f } );
+	void buildLitterAndFruitMesh( bool hideGround, std::vector< meshVertex_t >& outVerts ) const {
+		if ( hideGround ) return;
+		for ( const auto& lt : litter ) {
+			float r	   = std::max( 0.0013f, lt.len * 0.55f );
+			float fade = std::clamp( lt.life / 1.8f, 0.20f, 1.0f );
+			glm::vec3 d( std::cos( lt.spin ) * r, 0.0004f, std::sin( lt.spin ) * r );
+			glm::vec3 s( -d.z * 0.45f, 0.0003f, d.x * 0.45f );
+			glm::vec3 c = glm::mix( glm::vec3( 0.24f, 0.16f, 0.08f ), lt.color, fade );
+			outVerts.push_back( { lt.pos - d, { 0, 1, 0 }, c } );
+			outVerts.push_back( { lt.pos + d, { 0, 1, 0 }, c * 1.1f } );
+			outVerts.push_back( { lt.pos + s, { 0, 1, 0 }, c * 0.9f } );
 		}
-		if ( cl.hasFlower ) {
-			float fr      = 0.0013f;
-			float sway    = hBase * 0.24f;
-			glm::vec3 top = cl.pos + glm::vec3( gust * sway, hBase * 1.08f, cross * sway );
-			outVerts.push_back( { top + glm::vec3( -fr, 0, -fr ), glm::vec3( 0, 1, 0 ), cl.flowerColor * 0.78f } );
-			outVerts.push_back( { top + glm::vec3( fr, 0, -fr ), glm::vec3( 0, 1, 0 ), cl.flowerColor * 0.78f } );
-			outVerts.push_back( { top + glm::vec3( 0, fr * 0.6f, fr ), glm::vec3( 0, 1, 0 ), cl.flowerColor * 0.90f } );
+		for ( const auto& fr : fruits ) {
+			if ( fr.eaten ) continue;
+			float r	      = 0.0018f;
+			glm::vec3 col = ( fr.species == 1u )   ? glm::vec3( 0.55f, 0.34f, 0.16f )
+					: ( fr.species == 2u ) ? glm::vec3( 0.95f, 0.78f, 0.18f )
+							       : glm::vec3( 0.92f, 0.20f, 0.24f );
+			glm::vec3 n( 0, 1, 0 );
+			outVerts.push_back( { fr.pos + glm::vec3( -r, 0, -r ), n, col } );
+			outVerts.push_back( { fr.pos + glm::vec3( r, 0, -r ), n, col * 0.92f } );
+			outVerts.push_back( { fr.pos + glm::vec3( 0, r * 1.5f, r ), n, col * 1.15f } );
 		}
 	}
-}
-}
-;
+
+	void emitAyleidSpringRuin( glm::vec3 center, float elapsedSec, std::vector< meshVertex_t >& outVerts ) const {
+		auto pushQuad = [ & ]( glm::vec3 a, glm::vec3 b, glm::vec3 c, glm::vec3 d, glm::vec3 col ) {
+			glm::vec3 n = glm::normalize( glm::cross( b - a, c - a ) );
+			outVerts.push_back( { a, n, col } );
+			outVerts.push_back( { c, n, col * 1.05f } );
+			outVerts.push_back( { b, n, col * 0.96f } );
+			outVerts.push_back( { a, n, col } );
+			outVerts.push_back( { d, n, col * 0.92f } );
+			outVerts.push_back( { c, n, col * 1.05f } );
+		};
+		glm::vec3 marble( 0.84f, 0.85f, 0.82f ), goldTrim( 0.76f, 0.66f, 0.36f );
+		float R = 0.022f, rIn = 0.014f, hBase = 0.006f;
+		for ( int i = 0; i < 8; ++i ) {
+			float a0 = float( i ) * 0.785398f, a1 = float( i + 1 ) * 0.785398f;
+			glm::vec3 d0( std::cos( a0 ), 0.0f, std::sin( a0 ) ), d1( std::cos( a1 ), 0.0f, std::sin( a1 ) );
+			pushQuad( center + d0 * R, center + d1 * R, center + d1 * R + glm::vec3( 0, hBase, 0 ),
+				  center + d0 * R + glm::vec3( 0, hBase, 0 ), marble );
+			pushQuad( center + d0 * rIn + glm::vec3( 0, hBase, 0 ), center + d1 * rIn + glm::vec3( 0, hBase, 0 ),
+				  center + d1 * R + glm::vec3( 0, hBase, 0 ), center + d0 * R + glm::vec3( 0, hBase, 0 ), goldTrim );
+		}
+		for ( int p = 0; p < 4; ++p ) {
+			float ang    = float( p ) * 1.570796f + 0.785398f;
+			glm::vec3 pc = center + glm::vec3( std::cos( ang ), 0.0f, std::sin( ang ) ) * ( R * 0.88f );
+			float pw = 0.0028f, ph = ( p == 2 ) ? 0.022f : 0.036f, pt = pw * 0.62f;
+			glm::vec3 b00 = pc + glm::vec3( -pw, 0, -pw ), b10 = pc + glm::vec3( pw, 0, -pw );
+			glm::vec3 b11 = pc + glm::vec3( pw, 0, pw ), b01 = pc + glm::vec3( -pw, 0, pw );
+			glm::vec3 t00 = pc + glm::vec3( -pt, ph, -pt ), t10 = pc + glm::vec3( pt, ph, -pt );
+			glm::vec3 t11 = pc + glm::vec3( pt, ph, pt ), t01 = pc + glm::vec3( -pt, ph, pt );
+			pushQuad( b00, b10, t10, t00, marble * 0.94f );
+			pushQuad( b10, b11, t11, t10, marble * 0.88f );
+			pushQuad( b11, b01, t01, t11, marble * 0.80f );
+			pushQuad( b01, b00, t00, t01, marble * 0.86f );
+			pushQuad( t00, t10, t11, t01, goldTrim );
+		}
+		float bob = 0.028f + 0.0025f * std::sin( elapsedSec * 3.2f );
+		glm::vec3 crys( 0.24f, 0.82f, 1.0f ), top = center + glm::vec3( 0, bob + 0.006f, 0 ), bot = center + glm::vec3( 0, bob - 0.006f, 0 );
+		for ( int i = 0; i < 4; ++i ) {
+			float a0 = float( i ) * 1.5708f + elapsedSec, a1 = a0 + 1.5708f;
+			glm::vec3 p0 = center + glm::vec3( std::cos( a0 ) * 0.003f, bob, std::sin( a0 ) * 0.003f );
+			glm::vec3 p1 = center + glm::vec3( std::cos( a1 ) * 0.003f, bob, std::sin( a1 ) * 0.003f );
+			outVerts.push_back( { top, { 0, 1, 0 }, crys * 1.25f } );
+			outVerts.push_back( { p1, { 0, 1, 0 }, crys } );
+			outVerts.push_back( { p0, { 0, 1, 0 }, crys * 0.9f } );
+			outVerts.push_back( { bot, { 0, -1, 0 }, crys * 0.75f } );
+			outVerts.push_back( { p0, { 0, -1, 0 }, crys * 0.9f } );
+			outVerts.push_back( { p1, { 0, -1, 0 }, crys } );
+		}
+	}
+
+	void buildGroundcoverMesh( bool hideGround, float elapsedSec, glm::vec3 sunDir, std::vector< meshVertex_t >& outVerts ) const {
+		if ( hideGround ) return;
+		outVerts.reserve( outVerts.size() + clumps.size() * 18u );
+		for ( size_t ci = 0; ci < clumps.size(); ++ci ) {
+			const auto& cl	 = clumps[ ci ];
+			float sunExp	 = std::clamp( glm::dot( cl.normal, sunDir ) * ( 1.0f - 0.55f * cl.shelter ), 0.0f, 1.0f );
+			float fert01	 = std::clamp( ( cl.fertility - 0.20f ) / 1.15f, 0.0f, 1.0f );
+			glm::vec3 sunTip = glm::mix( glm::vec3( 0.18f, 0.27f, 0.07f ), glm::vec3( 0.09f, 0.29f, 0.07f ), fert01 );
+			glm::vec3 shdTip = glm::mix( glm::vec3( 0.08f, 0.16f, 0.05f ), glm::vec3( 0.05f, 0.18f, 0.06f ), fert01 );
+			glm::vec3 cTip	 = glm::mix( shdTip, sunTip, sunExp ) * ( 0.74f + 0.30f * cl.lushness );
+			glm::vec3 cRoot	 = cTip * 0.45f;
+			float hBase	 = cl.baseHeight * ( 0.55f + 0.65f * cl.density );
+			glm::vec3 n	 = glm::normalize( cl.normal + glm::vec3( 0.0f, 0.75f, 0.0f ) );
+			int blades	 = std::clamp( int( std::round( 1.0f + cl.density * 6.0f ) ), 1, 7 );
+			uint32_t hSeed	 = uint32_t( ci ) * 2654435761u;
+
+			float gust = std::sin( elapsedSec * 1.45f + cl.pos.x * 7.5f + cl.pos.z * 6.2f ) +
+				     0.45f * std::cos( elapsedSec * 3.1f + cl.pos.x * 16.0f );
+			float cross = std::cos( elapsedSec * 1.15f + cl.pos.z * 7.5f - cl.pos.x * 5.8f );
+
+			for ( int b = 0; b < blades; ++b ) {
+				hSeed	     = hSeed * 1664525u + 1013904223u;
+				float u1     = float( hSeed & 0xFFFFu ) / 65535.0f;
+				float u2     = float( ( hSeed >> 16 ) & 0xFFFFu ) / 65535.0f;
+				float ang    = float( b ) * ( 6.283185f / float( blades ) ) + ( u1 - 0.5f ) * 0.85f;
+				float rad    = std::sqrt( u2 ) * 0.0080f;
+				glm::vec3 bp = cl.pos + glm::vec3( std::cos( ang ) * rad, -0.0004f, std::sin( ang ) * rad );
+
+				float bh    = hBase * ( 0.65f + 0.60f * u1 );
+				float wBase = 0.0015f * ( 0.85f + 0.45f * u2 );
+				float droop = ( 0.32f + 0.36f * u2 ) * bh;
+				float sway  = bh * 0.24f * ( 0.75f + 0.5f * u1 );
+				glm::vec3 outDir( std::cos( ang ), 0.0f, std::sin( ang ) );
+				glm::vec3 side( -outDir.z * wBase, 0.0f, outDir.x * wBase );
+				glm::vec3 tip = bp + outDir * droop + glm::vec3( 0.0f, bh, 0.0f );
+
+				outVerts.push_back( { bp - side, n, cRoot } );
+				outVerts.push_back( { bp + side, n, cRoot * 1.08f } );
+				outVerts.push_back( { tip, n, cTip, sway / 0.0028f } );
+			}
+			if ( cl.hasFlower ) {
+				float fr      = 0.0013f;
+				float sway    = hBase * 0.24f;
+				glm::vec3 top = cl.pos + glm::vec3( gust * sway, hBase * 1.08f, cross * sway );
+				outVerts.push_back( { top + glm::vec3( -fr, 0, -fr ), glm::vec3( 0, 1, 0 ), cl.flowerColor * 0.78f } );
+				outVerts.push_back( { top + glm::vec3( fr, 0, -fr ), glm::vec3( 0, 1, 0 ), cl.flowerColor * 0.78f } );
+				outVerts.push_back( { top + glm::vec3( 0, fr * 0.6f, fr ), glm::vec3( 0, 1, 0 ), cl.flowerColor * 0.90f } );
+			}
+		}
+	}
+};
 
 #endif

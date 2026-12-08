@@ -79,21 +79,19 @@ void main() {
 		vec3 sP	   = reconstructViewPos( suv, sd, aspect );
 		vec3 diff  = sP - P;
 		float dist = length( diff );
-		if ( dist > 0.0025 && dist < 0.075 ) {
-			float rangeCheck = smoothstep( 0.075, 0.005, dist );
-			float front	 = max( 0.0, dot( N, diff / dist ) - 0.06 );
+		if ( dist > 0.003 && dist < 0.070 ) {
+			float rangeCheck = smoothstep( 0.070, 0.006, dist );
+			float front	 = max( 0.0, dot( N, diff / dist ) - 0.14 );
 			occ += front * rangeCheck;
 			ivec2 spx = clamp( ivec2( suv * vec2( viewSize ) ), ivec2( 0 ), viewSize - ivec2( 1 ) );
 			giBounce += imageLoad( drawImg, spx ).rgb * rangeCheck * ( 1.0 - front * 0.45 );
 		}
 	}
 
-	float maxOccDZ	 = max( max( max( 0.0, dR - d ), max( 0.0, dL - d ) ), max( max( 0.0, dU - d ), max( 0.0, dD - d ) ) );
-	float edgeAO	 = clamp( maxOccDZ * 26.0 * aoStrength, 0.0, 0.34 );
-	float shadowBias = clamp( 0.85 - 0.45 * N.x - 0.35 * N.z, 0.65, 1.45 );
-	float ao	 = clamp( 1.0 - ( occ / 12.0 ) * ( 3.65 * aoStrength * shadowBias ) - edgeAO, 0.05, 1.0 );
-	float giStr	 = float( ( pc.param1 >> 16u ) & 0xFFFFu ) * 0.001;
-	vec3 bounce	 = ( giBounce / 12.0 ) * ( 0.20 * giStr * ao );
-	vec3 mapped	 = acesFilmic( lin * mix( 0.10, 1.04, ao ) + bounce );
+	float maxOccDZ = max( max( max( 0.0, dR - d ), max( 0.0, dL - d ) ), max( max( 0.0, dU - d ), max( 0.0, dD - d ) ) );
+	float ao       = clamp( 1.0 - ( occ / 12.0 ) * ( 1.65 * aoStrength ), 0.35, 1.0 );
+	float giStr    = float( ( pc.param1 >> 16u ) & 0xFFFFu ) * 0.001;
+	vec3 bounce    = ( giBounce / 12.0 ) * ( 0.24 * giStr * ao );
+	vec3 mapped    = acesFilmic( lin * mix( 0.44, 1.04, ao ) + bounce );
 	imageStore( drawImg, px, vec4( sqrt( clamp( mapped, 0.0, 1.0 ) ), 1.0 ) );
 }

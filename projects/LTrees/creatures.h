@@ -127,7 +127,7 @@ struct creatureSystem_t {
 		}
 
 		for ( auto& cr : creatures ) {
-			cr.phase += dt * ( cr.guild == 1u ? 18.0f : ( cr.guild == 2u ? 11.0f : 7.0f ) );
+			cr.phase += dt * ( cr.guild == 1u ? 7.5f : ( cr.guild == 2u ? 9.0f : 6.0f ) );
 
 			if ( cr.guild == 0u ) {
 				// DIGGER: Gradient ascent on subsurface tuber scent grid
@@ -196,13 +196,13 @@ struct creatureSystem_t {
 					}
 				}
 				if ( !hasFruitTarget && !forest.trees.empty() ) {
-					const auto& tr = forest.trees[ size_t( cr.phase * 3.0f ) % forest.trees.size() ];
+					const auto& tr = forest.trees[ size_t( cr.phase * 0.08f ) % forest.trees.size() ];
 					target	       = tr.basePos + glm::vec3( 0.0f, 0.0045f * float( tr.growthStage ), 0.0f );
 					if ( glm::distance( cr.pos, target ) < 0.025f ) {
 						const_cast< treeInstance_t& >( tr ).pollination = std::min( 1.0f, tr.pollination + dt * 0.4f );
 					}
 				}
-				glm::vec3 desired = glm::normalize( target - cr.pos + glm::vec3( 1e-5f ) ) * 0.055f;
+				glm::vec3 desired = glm::normalize( target - cr.pos + glm::vec3( 1e-5f ) ) * 0.020f;
 				cr.vel		  = glm::mix( cr.vel, desired, 0.08f );
 				cr.pos += cr.vel * dt;
 				cr.pos.x = std::clamp( cr.pos.x, -0.48f, 0.48f );

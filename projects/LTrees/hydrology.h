@@ -329,8 +329,9 @@ struct hydrologySim_t {
 					float rad    = fp.radius * fp.sizeScale * ( 0.65f + 0.55f * life01 ) * ( 1.85f / clip.w );
 					float alpha  = std::clamp( std::sin( life01 * 3.14159f ) * 1.15f, 0.16f, 0.96f );
 					glm::vec3 c  = glm::mix( glm::vec3( 1.15f, 1.65f, 1.95f ), glm::vec3( 2.15f, 2.25f, 2.35f ), life01 );
-					outSpheres.push_back(
-					    { glm::vec4( ndcX * aspect * 1.35f, ndcY * 1.35f, 0.0f, rad ), glm::vec4( c, alpha ) } );
+					outSpheres.push_back( { glm::vec4( ndcX * aspect * 1.35f, ndcY * 1.35f,
+									   std::clamp( 1.0f - ( clip.z / clip.w ) + 0.0008f, 0.002f, 0.998f ), rad ),
+								glm::vec4( c, alpha ) } );
 				}
 			}
 			foam[ write++ ] = fp;

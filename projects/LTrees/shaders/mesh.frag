@@ -30,7 +30,7 @@ float computeShadow( vec3 worldPos, float ndotl, float ign ) {
 	float zReceiver = 1.0 - ( lClip.z / lClip.w );
 	if ( uv.x < 0.002 || uv.x > 0.998 || uv.y < 0.002 || uv.y > 0.998 || zReceiver <= 0.001 || zReceiver >= 0.999 ) return 1.0;
 
-	float bias  = max( 0.0012 * ( 1.0 - ndotl ), 0.00045 );
+	float bias  = max( 0.00085 * ( 1.0 - ndotl ), 0.00022 );
 	float angle = 6.283185 * ign;
 	mat2 rot    = mat2( cos( angle ), -sin( angle ), sin( angle ), cos( angle ) );
 
@@ -53,7 +53,7 @@ void main() {
 	}
 
 	vec3 n	       = normalize( inNormal );
-	float backLeaf = ( inFlag > 0.5 && gl_FrontFacing ) ? 0.52 : 1.0;
+	float backLeaf = ( inFlag > 0.5 && !gl_FrontFacing ) ? 0.78 : 1.0;
 	vec3 surfRgb   = inColor;
 
 	bool isTreeOrRock   = ( inFlag > 0.5 );
@@ -106,7 +106,7 @@ void main() {
 	} else if ( isWater ) {
 		float ripple =
 		    0.97 + 0.04 * sin( inWorldPos.x * 95.0 + cam.sunDirAndTime.w * 2.2 ) * cos( inWorldPos.z * 90.0 - cam.sunDirAndTime.w * 1.8 );
-		surfRgb = mix( surfRgb, vec3( 0.30, 0.50, 0.68 ), 0.65 ) * ripple;
+		surfRgb = mix( surfRgb, vec3( 0.44, 0.62, 0.78 ), 0.78 ) * ripple;
 	}
 
 	vec3 lDir	= normalize( cam.sunDirAndTime.xyz );
@@ -114,19 +114,19 @@ void main() {
 	bool isSideWall = ( !isTreeOrRock && abs( n.y ) < 0.05 && ( abs( inWorldPos.x ) > 0.495 || abs( inWorldPos.z ) > 0.495 ) );
 
 	float rawVis = isSideWall ? 0.35 : ( ( ndotl > 0.0 ) ? computeShadow( inWorldPos, isTreeOrRock ? max( ndotl, 0.35 ) : ndotl, ign ) : 0.0 );
-	float vis    = isTreeOrRock ? mix( 0.16, 1.0, rawVis ) : mix( 0.24, 1.0, rawVis );
-	float shade  = clamp(
-	     vis * ( isTreeOrRock ? ( ( 0.16 + 0.84 * ndotl ) * backLeaf ) : ( isSideWall ? ( 0.42 + 0.58 * ndotl ) : ( 0.26 + 0.74 * ndotl ) ) ), 0.0,
-	     1.0 );
+	float vis    = mix( 0.38, 1.0, rawVis );
+	float shade  = clamp( vis * ( ( isSideWall ? 0.48 : 0.34 ) + ( isSideWall ? 0.52 : 0.66 ) * ndotl ) * backLeaf, 0.0, 1.0 );
 
-	vec3 treeDusty	= mix( surfRgb, vec3( dot( surfRgb, vec3( 0.42, 0.48, 0.10 ) ) ) * vec3( 0.95, 1.02, 0.68 ), 0.28 );
-	vec3 linAlbedo	= isTreeOrRock ? pow( max( treeDusty, vec3( 0.0 ) ), vec3( 1.12 ) ) : ( surfRgb * surfRgb );
-	vec3 skyAmbient = isTreeOrRock ? mix( vec3( 0.14, 0.19, 0.26 ), vec3( 0.38, 0.46, 0.56 ), 0.5 + 0.5 * n.y ) * mix( 0.62, 1.0, backLeaf )
-				       : mix( vec3( 0.22, 0.27, 0.33 ), vec3( 0.38, 0.46, 0.56 ), 0.5 + 0.5 * n.y );
-	float dayMix	= clamp( cam.sunDirAndTime.w, 0.0, 1.0 );
-	vec3 keyColor	= mix( vec3( 0.72, 0.86, 1.15 ), vec3( 1.55, 1.44, 1.22 ), dayMix );
-	vec3 sunLight	= keyColor * shade;
-	vec3 skyTint	= skyAmbient * mix( vec3( 0.78, 0.88, 1.12 ), vec3( 1.0, 1.0, 1.0 ), dayMix );
-	vec3 linLit	= linAlbedo * ( skyTint + sunLight );
-	outFragColor	= vec4( clamp( linLit, 0.0, 4.0 ), 1.0 );
+	float luma	  = dot( surfRgb, vec3( 0.299, 0.587, 0.114 ) );
+	vec3 natRgb	  = isTreeOrRock ? mix( surfRgb, vec3( luma ) * vec3( 1.04, 1.02, 0.88 ), 0.28 ) : surfRgb;
+	vec3 linAlbedo	  = natRgb * natRgb * 0.94;
+	vec3 groundBounce = vec3( 0.24, 0.32, 0.18 );
+	vec3 skyZenith	  = vec3( 0.48, 0.56, 0.64 );
+	vec3 skyAmbient	  = mix( groundBounce, skyZenith, 0.5 + 0.5 * n.y );
+	float dayMix	  = clamp( cam.sunDirAndTime.w, 0.0, 1.0 );
+	vec3 keyColor	  = mix( vec3( 0.72, 0.86, 1.15 ), vec3( 1.55, 1.44, 1.22 ), dayMix );
+	vec3 sunLight	  = keyColor * shade;
+	vec3 skyTint	  = skyAmbient * mix( vec3( 0.78, 0.88, 1.12 ), vec3( 1.0, 1.0, 1.0 ), dayMix );
+	vec3 linLit	  = linAlbedo * ( skyTint + sunLight );
+	outFragColor	  = vec4( clamp( linLit, 0.0, 4.0 ), 1.0 );
 }
