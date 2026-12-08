@@ -183,8 +183,8 @@ inline void syncImage( VkCommandBuffer cmd, allocatedImage_t& img, VkImageLayout
 }
 
 inline void copyImage( VkCommandBuffer cmd, VkImage src, VkImage dst, VkExtent2D srcSize, VkExtent2D dstSize,
-		       VkImageLayout srcLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-		       VkImageLayout dstLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL ) {
+		       VkImageLayout srcLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VkImageLayout dstLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+		       VkFilter filter = VK_FILTER_LINEAR ) {
 	VkImageBlit2 region    = { VK_STRUCTURE_TYPE_IMAGE_BLIT_2 };
 	region.srcOffsets[ 1 ] = { int32_t( srcSize.width ), int32_t( srcSize.height ), 1 };
 	region.dstOffsets[ 1 ] = { int32_t( dstSize.width ), int32_t( dstSize.height ), 1 };
@@ -196,7 +196,7 @@ inline void copyImage( VkCommandBuffer cmd, VkImage src, VkImage dst, VkExtent2D
 	info.srcImageLayout   = srcLayout;
 	info.dstImage	      = dst;
 	info.dstImageLayout   = dstLayout;
-	info.filter	      = VK_FILTER_LINEAR;
+	info.filter	      = filter;
 	info.regionCount      = 1;
 	info.pRegions	      = &region;
 	vkCmdBlitImage2( cmd, &info );
