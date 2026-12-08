@@ -13,20 +13,21 @@ set( FETCHCONTENT_BASE_DIR "${CMAKE_SOURCE_DIR}/third_party" CACHE PATH "" FORCE
 
 include( FetchContent )
 
-FetchContent_Declare( SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG main GIT_SHALLOW TRUE )
+fetchcontent_declare( SDL3 GIT_REPOSITORY https://github.com/libsdl-org/SDL.git GIT_TAG main GIT_SHALLOW TRUE )
 set( SDL_SHARED OFF CACHE BOOL "" FORCE )
 set( SDL_X11_XTEST OFF CACHE BOOL "" FORCE )
 set( SDL_WAYLAND OFF CACHE BOOL "" FORCE )
 set( SDL_STATIC ON CACHE BOOL "" FORCE )
 
-FetchContent_Declare( fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 12.2.1 GIT_SHALLOW TRUE )
-FetchContent_Declare( glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TAG 1.0.1 GIT_SHALLOW TRUE )
-FetchContent_Declare( vk-bootstrap GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git GIT_TAG main GIT_SHALLOW TRUE )
-FetchContent_Declare( vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git GIT_TAG master GIT_SHALLOW TRUE )
-FetchContent_Declare( volk GIT_REPOSITORY https://github.com/zeux/volk.git GIT_TAG master GIT_SHALLOW TRUE )
-FetchContent_Declare( stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG master GIT_SHALLOW TRUE )
+fetchcontent_declare( fmt GIT_REPOSITORY https://github.com/fmtlib/fmt.git GIT_TAG 12.2.1 GIT_SHALLOW TRUE )
+fetchcontent_declare( glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TAG 1.0.1 GIT_SHALLOW TRUE )
+fetchcontent_declare( vk-bootstrap GIT_REPOSITORY https://github.com/charles-lunarg/vk-bootstrap.git GIT_TAG main GIT_SHALLOW TRUE )
+fetchcontent_declare( vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git GIT_TAG master GIT_SHALLOW TRUE )
+fetchcontent_declare( volk GIT_REPOSITORY https://github.com/zeux/volk.git GIT_TAG master GIT_SHALLOW TRUE )
+fetchcontent_declare( stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG master GIT_SHALLOW TRUE )
+fetchcontent_declare( tinybvh GIT_REPOSITORY https://github.com/jbikker/tinybvh GIT_TAG main GIT_SHALLOW TRUE )
 
-FetchContent_Declare( glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG main GIT_SHALLOW TRUE )
+fetchcontent_declare( glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG main GIT_SHALLOW TRUE )
 set( ENABLE_OPT OFF CACHE BOOL "" FORCE )
 set( ENABLE_EXCEPTIONS ON CACHE BOOL "" FORCE )
 set( ENABLE_RTTI ON CACHE BOOL "" FORCE )
@@ -35,28 +36,31 @@ set( ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE )
 set( BUILD_TESTING OFF CACHE BOOL "" FORCE )
 set( SKIP_GLSLANG_INSTALL ON CACHE BOOL "" FORCE )
 
-FetchContent_MakeAvailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb )
+fetchcontent_makeavailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb tinybvh )
 
 # STB doesn't have a CMakeLists.txt, create a library for it
-FetchContent_GetProperties(stb)
-add_library(stb_libs STATIC src/stbImpl.cpp)
-target_include_directories(stb_libs PUBLIC ${stb_SOURCE_DIR} ${stb_SOURCE_DIR}/deprecated)
+fetchcontent_getproperties( stb )
+add_library( stb_libs STATIC src/stbImpl.cpp )
+target_include_directories( stb_libs PUBLIC ${stb_SOURCE_DIR} ${stb_SOURCE_DIR}/deprecated )
 
 find_package( Vulkan QUIET )
 if( NOT Vulkan_FOUND )
-	FetchContent_Declare( Vulkan-Headers GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git GIT_TAG main GIT_SHALLOW TRUE )
-	FetchContent_MakeAvailable( Vulkan-Headers )
+	fetchcontent_declare( Vulkan-Headers GIT_REPOSITORY https://github.com/KhronosGroup/Vulkan-Headers.git GIT_TAG main GIT_SHALLOW TRUE )
+	fetchcontent_makeavailable( Vulkan-Headers )
 	set( VULKAN_HEADERS Vulkan::Headers )
 else()
 	set( VULKAN_HEADERS Vulkan::Headers )
 endif()
 
 # Core Violet Engine Library (compiled once)
-add_library( violetEngine STATIC src/vk/vkCore.cpp)
-target_include_directories( violetEngine PUBLIC src)
+add_library( violetEngine STATIC src/vk/vkCore.cpp src/tinyBvhImpl.cpp )
+target_include_directories( violetEngine PUBLIC ${tinybvh_SOURCE_DIR} )
+target_include_directories( violetEngine PUBLIC src )
 target_compile_definitions( violetEngine PUBLIC PROJECT_ROOT_DIR="${CMAKE_SOURCE_DIR}" )
 if( MSVC )
-	target_compile_options( violetEngine PUBLIC /utf-8 )
+	target_compile_options( violetEngine PUBLIC /utf-8 /arch:AVX2 )
+else()
+	target_compile_options( violetEngine PUBLIC -mavx2 -mfma )
 endif()
 
 target_link_libraries( violetEngine PUBLIC
@@ -70,7 +74,7 @@ target_link_libraries( violetEngine PUBLIC
 	SPIRV
 	fmt::fmt
 	glm::glm
-    stb_libs
+	stb_libs
 )
 
 # Auto-discover all projects in projects/*/main.cpp
@@ -87,4 +91,6 @@ foreach( MAIN_FILE ${PROJECT_MAINS} )
 	target_include_directories( ${PROJECT_NAME} PRIVATE "${PROJECT_DIR}" )
 	target_compile_definitions( ${PROJECT_NAME} PRIVATE APP_DIR="${PROJECT_DIR}" )
 endforeach()
+
+
 

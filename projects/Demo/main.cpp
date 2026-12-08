@@ -1,8 +1,10 @@
+#include "bvhSystem.h"
 #include "engine.h"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fmt/format.h>
 #include <stb_image.h>
 #include <vector>
 
@@ -11,6 +13,10 @@ struct violetApp_t : public engineBase_t {
 	glm::vec2 logoPos   = glm::vec2( 0.35f, 0.35f );
 	glm::vec2 logoVel   = glm::vec2( 0.38f, 0.29f );
 	uint32_t bounceTint = 0x12345678u;
+
+	bvhAccel_t bvh;
+	glm::vec2 insetPos = glm::vec2( 0.28f, 0.28f );
+	glm::vec2 insetVel = glm::vec2( 0.23f, 0.19f );
 
 	struct demoBall_t {
 		glm::vec3 pos, vel;
@@ -37,6 +43,8 @@ struct violetApp_t : public engineBase_t {
 
 	void onInit() override {
 		loadDvdLogo();
+		bvh.init( &vkCtx, 64 );
+
 		demoBalls = { { { -0.75f, 0.35f, 0.15f }, { 0.42f, -0.34f, 0.22f }, 0.055f, { 0.95f, 0.38f, 0.68f } },
 			      { { 0.68f, -0.28f, -0.10f }, { -0.36f, 0.41f, 0.28f }, 0.048f, { 0.32f, 0.85f, 0.98f } },
 			      { { -0.25f, -0.52f, 0.25f }, { 0.31f, 0.37f, -0.26f }, 0.062f, { 0.68f, 0.48f, 1.00f } },
@@ -116,8 +124,24 @@ struct violetApp_t : public engineBase_t {
 		icoCfg.blendMode      = blendMode_t::ALPHA;
 		icoCfg.dispatch	      = []( VkCommandBuffer cmd ) { vkCmdDraw( cmd, 60, 4, 0, 0 ); };
 		pipelines.add( icoCfg );
-	}
 
+		computeConfig_t bvhCfg{};
+		bvhCfg.name	   = "bvhInset";
+		bvhCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/Demo/shaders/bvhInset.comp";
+		bvhCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ & ]() { return resource_t( &drawImage ); } },
+				       { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ & ]() { return resource_t( bvh.activeNodeBuffer() ); } },
+				       { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ & ]() { return resource_t( bvh.activePrimBuffer() ); } } };
+		VkImageMemoryBarrier2 bvhOutBarrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
+		bvhOutBarrier.srcStageMask     = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+		bvhOutBarrier.srcAccessMask    = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+		bvhOutBarrier.dstStageMask     = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+		bvhOutBarrier.dstAccessMask    = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+		bvhOutBarrier.oldLayout	       = VK_IMAGE_LAYOUT_GENERAL;
+		bvhOutBarrier.newLayout	       = VK_IMAGE_LAYOUT_GENERAL;
+		bvhOutBarrier.subresourceRange = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
+		bvhCfg.dynamicImageBarriers    = { { &drawImage, bvhOutBarrier } };
+		pipelines.add( bvhCfg );
+	}
 	void onUpdate( float dt ) override {
 		constexpr glm::vec2 halfExt( 0.16f, 0.10f );
 		logoPos += logoVel * dt;
@@ -143,6 +167,25 @@ struct violetApp_t : public engineBase_t {
 			hit	  = true;
 		}
 		if ( hit ) bounceTint = genSeed();
+
+		constexpr glm::vec2 insetHalf( 0.24f, 0.24f );
+		insetPos += insetVel * dt;
+		if ( insetPos.x - insetHalf.x < 0.02f ) {
+			insetPos.x = 0.02f + insetHalf.x;
+			insetVel.x = -insetVel.x;
+		}
+		if ( insetPos.x + insetHalf.x > 0.98f ) {
+			insetPos.x = 0.98f - insetHalf.x;
+			insetVel.x = -insetVel.x;
+		}
+		if ( insetPos.y - insetHalf.y < 0.02f ) {
+			insetPos.y = 0.02f + insetHalf.y;
+			insetVel.y = -insetVel.y;
+		}
+		if ( insetPos.y + insetHalf.y > 0.98f ) {
+			insetPos.y = 0.98f - insetHalf.y;
+			insetVel.y = -insetVel.y;
+		}
 
 		if ( !walrus.active ) {
 			float clampedDt = std::min( dt, 0.05f );
@@ -180,6 +223,26 @@ struct violetApp_t : public engineBase_t {
 							     glm::vec4( col, 0.008f ), glm::vec4( col, 1.0f ) } );
 			}
 			capsules.upload( demoConeScratch );
+
+			bvh.clear();
+			bvh.ingestSpheres( demoSphereScratch, 10u );
+			bvh.ingestCapsules( demoConeScratch, 30u );
+
+			glm::vec3 capAxis = glm::normalize( glm::vec3( std::cos( t * 0.9f ), std::sin( t * 0.7f ), -0.55f ) );
+			bvh.addPrimitive( bvhPrimitive_t::makeSphericalCap( glm::vec3( 0.0f, 0.0f, 0.05f ), 0.24f, capAxis, 1.05f,
+									    glm::vec3( 0.95f, 0.72f, 0.28f ), 50u ) );
+
+			float qAng = t * 0.75f;
+			glm::vec3 qU( std::cos( qAng ), 0.0f, std::sin( qAng ) );
+			glm::vec3 qV( 0.0f, 1.0f, 0.0f );
+			bvh.addPrimitive( bvhPrimitive_t::makeTexturedQuad( glm::vec3( 0.0f, -0.05f, 0.22f ), qU, 0.34f, qV, 0.22f, badgeTexId,
+									    glm::vec3( 0.55f, 0.95f, 1.0f ), 60u, 0.25f ) );
+
+			bvh.rebuildAndUpload();
+			if ( auto* bp = pipelines.get( "bvhInset" ); bp && bp->descriptors.size() >= 3 ) {
+				bp->descriptors[ 1 ].size = bvh.nodeBytes();
+				bp->descriptors[ 2 ].size = bvh.primBytes();
+			}
 		}
 	}
 
@@ -204,8 +267,44 @@ struct violetApp_t : public engineBase_t {
 			uint32_t s = genSeed(), f = uint32_t( vkCtx.frameNumber );
 			capsules.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, s, f );
 			spheres.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, 0xFFFFFFFFu, f );
+
+			if ( auto* bp = pipelines.get( "bvhInset" ); bp && drawExtent.width > 16 && drawExtent.height > 16 ) {
+				vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+				uint32_t rW		 = std::max( 64u, uint32_t( float( drawExtent.width ) * 0.48f ) );
+				uint32_t rH		 = std::max( 64u, uint32_t( float( drawExtent.height ) * 0.48f ) );
+				uint32_t rX		 = uint32_t( std::clamp( insetPos.x - 0.24f, 0.0f, 1.0f ) * float( drawExtent.width ) );
+				uint32_t rY		 = uint32_t( std::clamp( insetPos.y - 0.24f, 0.0f, 1.0f ) * float( drawExtent.height ) );
+				rX			 = std::min( rX, drawExtent.width - rW );
+				rY			 = std::min( rY, drawExtent.height - rH );
+				bp->pushConstants.param0 = ( rX & 0xFFFFu ) | ( ( rY & 0xFFFFu ) << 16u );
+				bp->pushConstants.param1 = ( rW & 0xFFFFu ) | ( ( rH & 0xFFFFu ) << 16u );
+				bp->computeCfg.dispatch	 = [ w = drawExtent.width, h = drawExtent.height ]( VkCommandBuffer c ) {
+					 vkCmdDispatch( c, ( w + 15u ) / 16u, ( h + 15u ) / 16u, 1u );
+				};
+				bp->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, bvh.stats.nodeCount, f );
+
+				// Codepage 437 ("term") text in Quadrant 4, pixel-locked to the inset via offsetPx
+				auto& hud    = text.addLayer( "bvhHud", "term" );
+				hud.visible  = true;
+				hud.offsetPx = { int( rX + rW / 2u + 8u ), int( rY + rH / 2u + 8u ) };
+				if ( ( f % 10u ) == 0u ) {
+					hud.clear();
+					const auto& st = bvh.stats;
+					hud.writeString( { 0u, 0u }, "TINYBVH // GPU ACCEL", { 215, 175, 255 } );
+					hud.writeFmt( { 0u, 1u }, { 145, 235, 185 }, "Prims : {}  Nodes : {}", st.primCount, st.nodeCount );
+					hud.writeFmt( { 0u, 2u }, { 130, 225, 245 }, "Leaves: {}  Depth : {}", st.leafCount, st.maxDepth );
+					hud.writeFmt( { 0u, 3u }, { 255, 195, 115 }, "SAH   : {:.2f}", st.sahCost );
+					hud.writeFmt( { 0u, 4u }, { 255, 130, 150 }, "Build : {:.3f} ms", st.buildMs );
+					hud.writeString( { 0u, 6u }, "Q1:Depth Q2:ID Q3:Nrm", { 165, 155, 195 } );
+					hud.writeString( { 0u, 7u }, "Sphere+Cap+Cone+Quad", { 135, 125, 165 } );
+				}
+			}
+		} else if ( auto* hud = text.getLayer( "bvhHud" ) ) {
+			hud->visible = false;
 		}
 	}
+
+	void onShutdown() override { bvh.shutdown(); }
 };
 
 int main( int argc, char* argv[] ) {
