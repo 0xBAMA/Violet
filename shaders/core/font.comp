@@ -11,12 +11,14 @@ layout( set = 0, binding = 0 ) uniform texture2D bindlessTextures[];
 layout( set = 1, binding = 0, rgba16f ) uniform image2D targetImg;
 
 // Push constants matching textRenderer_t::render()
+// clang-format off
 layout( push_constant ) uniform PushConstants {
 	uint seed;
 	uint frame;
 	uint param0; // low 16: fontId, high 16: dataId
 	uint param1; // low 16: offX (int16), high 16: offY (int16)
 } pc;
+// clang-format on
 
 void main() {
 	ivec2 pixel   = ivec2( gl_GlobalInvocationID.xy );

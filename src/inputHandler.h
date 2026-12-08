@@ -12,6 +12,7 @@
 using glm::ivec2;
 using glm::vec2;
 
+// clang-format off
 enum keyName_t {
 	KEY_NONE = 0          , KEY_A = 1             , KEY_B                 , KEY_C,
 	KEY_D                 , KEY_E                 , KEY_F                 , KEY_G,
@@ -41,6 +42,7 @@ enum keyName_t {
 	KEY_RIGHT_SUPER       , MOUSE_BUTTON_LEFT     , MOUSE_BUTTON_MIDDLE   , MOUSE_BUTTON_RIGHT,
 	MOUSE_BUTTON_X1       , MOUSE_BUTTON_X2       , NUM_INPUTS
 };
+// clang-format on
 
 struct keyboardState_t {
 	std::chrono::time_point< std::chrono::system_clock > timestamp;
@@ -69,6 +71,7 @@ struct keyboardState_t {
 
 constexpr int KEYSTATE_ON = 0, KEYSTATE_OFF = 1, KEYSTATE_RISING = 2, KEYSTATE_FALLING = 3;
 
+// clang-format off
 struct keyMapEntry_t { SDL_Scancode scancode; keyName_t key; };
 constexpr keyMapEntry_t KEY_MAP[] = {
 	{ SDL_SCANCODE_A              , KEY_A              }, { SDL_SCANCODE_B              , KEY_B              },
@@ -122,6 +125,7 @@ constexpr keyMapEntry_t KEY_MAP[] = {
 	{ SDL_SCANCODE_RCTRL          , KEY_RIGHT_CTRL     }, { SDL_SCANCODE_RSHIFT         , KEY_RIGHT_SHIFT    },
 	{ SDL_SCANCODE_RALT           , KEY_RIGHT_ALT      }, { SDL_SCANCODE_RGUI           , KEY_RIGHT_SUPER    }
 };
+// clang-format on
 
 struct inputHandler_t {
 	static constexpr int BUFFER_SIZE = 64;
