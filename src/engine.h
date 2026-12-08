@@ -43,6 +43,8 @@ struct engineBase_t {
 	capsuleRenderer_t capsules;
 	sphereRenderer_t spheres;
 	terminal_t terminal;
+	bool profileFramePending  = false;
+	bool profileFrameActive	  = false;
 	bool screenshotPending	  = false;
 	uint64_t lastScreenshotMs = 0;
 	allocatedImage_t drawImage;
@@ -89,8 +91,9 @@ struct engineBase_t {
 		    { w, h, 1 }, VK_FORMAT_D32_SFLOAT,
 		    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "Depth Image" );
 		vkCtx.immediateSubmit( [ & ]( VkCommandBuffer cmd ) {
-			accumImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
-							VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Accum Image" );
+			accumImage = vkCtx.createImage(
+			    { w, h, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
+			    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Accum Image" );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
 			dofResetNeeded = true;
@@ -307,6 +310,7 @@ struct engineBase_t {
 			    terminal.logEvent( "SHADER", "Pipelines recompiled" );
 		    },
 		    "Hot-reload all Vulkan shaders." );
+		bindKey( KEY_F8, "F8", "profileFrame", "Profile one full simulation + render frame", [ this ]() { profileFramePending = true; } );
 		bindKey( KEY_F9, "F9", "screenshot", "Capture swapchain display texture to captures/", [ this ]() { requestScreenshot(); } );
 		bindKey( KEY_F10, "F10 / F12", "toggleConsole", "Open or close the Violet console", nullptr );
 		bindKey( KEY_F11, "F11", "toggleFullscreen", "Toggle fullscreen window mode", [ this ]() { window.toggleFullscreen(); } );
@@ -405,8 +409,12 @@ struct engineBase_t {
 	}
 
 	void drawFrame() {
+		PROFILE_SCOPE( "drawFrame" );
 		const uint64_t waitVal = ( vkCtx.frameNumber >= FRAME_OVERLAP ) ? ( vkCtx.frameNumber - FRAME_OVERLAP + 1 ) : 0;
-		vkCtx.frameTimeline.wait( vkCtx.device, waitVal );
+		{
+			PROFILE_SCOPE( "frameTimeline.wait (GPU)" );
+			vkCtx.frameTimeline.wait( vkCtx.device, waitVal );
+		}
 
 		auto& frame = vkCtx.currentFrame();
 		frame.deletionQueue.flush();
@@ -539,17 +547,31 @@ struct engineBase_t {
 			}
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
+		VkExtent2D fullExtent{ std::min( vkCtx.swapchainExtent.width, drawImage.extent.width ),
+				       std::min( vkCtx.swapchainExtent.height, drawImage.extent.height ) };
+		if ( drawExtent.width < fullExtent.width || drawExtent.height < fullExtent.height ) {
+			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
+			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
+			vk::copyImage( cmd, drawImage.image, accumImage.image, drawExtent, fullExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+				       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_FILTER_NEAREST );
+			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
+			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
+			vk::copyImage( cmd, accumImage.image, drawImage.image, fullExtent, fullExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+				       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_FILTER_NEAREST );
+			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
+			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+		}
 		terminal.draw( text );
 		if ( walrus.active && !terminal.active ) walrus.drawOverlayHUD( text );
-		text.render( cmd, frame.descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
+		text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
 		allocatedBuffer_t shotStage{};
 		uint32_t shotW = 0, shotH = 0;
-		if ( screenshotPending && drawExtent.width > 0 && drawExtent.height > 0 ) {
-			shotW		   = drawExtent.width;
-			shotH		   = drawExtent.height;
+		if ( screenshotPending && fullExtent.width > 0 && fullExtent.height > 0 ) {
+			shotW		   = fullExtent.width;
+			shotH		   = fullExtent.height;
 			VkDeviceSize bytes = VkDeviceSize( shotW ) * shotH * 8;
 			shotStage	   = vkCtx.createBuffer( bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU );
 			VkBufferImageCopy reg{};
@@ -558,7 +580,9 @@ struct engineBase_t {
 			reg.imageExtent			= { shotW, shotH, 1 };
 			vkCmdCopyImageToBuffer( cmd, drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shotStage.buffer, 1, &reg );
 		}
-		vk::copyImage( cmd, drawImage.image, vkCtx.swapchainImages[ imgIdx ], drawExtent, vkCtx.swapchainExtent );
+		vk::copyImage( cmd, drawImage.image, vkCtx.swapchainImages[ imgIdx ], fullExtent, vkCtx.swapchainExtent,
+			       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+			       renderScale < 0.99f ? VK_FILTER_NEAREST : VK_FILTER_LINEAR );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR );
 		VK_CHECK( vkEndCommandBuffer( cmd ) );
 
@@ -604,6 +628,13 @@ struct engineBase_t {
 			auto now = std::chrono::high_resolution_clock::now();
 			float dt = std::chrono::duration< float >( now - lastTime ).count();
 			lastTime = now;
+			if ( profileFramePending ) {
+				profileFramePending = false;
+				profileFrameActive  = true;
+				cui::profiler_t::instance().reset();
+			}
+			int frameProfId = profileFrameActive ? cui::profiler_t::instance().begin( "Frame Total" ) : -1;
+			auto frameT0	= cui::profiler_t::clock_t::now();
 			processEvents();
 			if ( resizePending ) handleResize();
 			if ( walrus.active ) {
@@ -635,6 +666,14 @@ struct engineBase_t {
 			}
 			onUpdate( dt );
 			if ( !resizePending ) drawFrame();
+			if ( frameProfId >= 0 ) {
+				double ms = std::chrono::duration< double, std::milli >( cui::profiler_t::clock_t::now() - frameT0 ).count();
+				cui::profiler_t::instance().end( frameProfId, ms );
+				cui::profiler_t::instance().dumpTree( "Frame Call Hierarchy" );
+				terminal.logProfilerTree( cui::profiler_t::instance() );
+				VIOLET_LOG( "Captured 1-frame profile ({:.2f} ms) - press F10 to inspect", ms );
+				profileFrameActive = false;
+			}
 		}
 	}
 
