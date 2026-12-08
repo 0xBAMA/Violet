@@ -13,6 +13,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -233,7 +234,8 @@ struct terminal_t {
 	cvarManager_t cvars;
 	std::unordered_map< std::string, std::function< void( const var_t& ) > > cvarCallbacks;
 	std::vector< command_t > commands;
-	bool bannerDirty = true;
+	bool bannerDirty	      = true;
+	std::string activeProjectName = "Demo";
 
 	void addHistoryLine( std::vector< cChar_t > line ) { history.push_back( std::move( line ) ); }
 	void addLineBreak() { addHistoryLine( csb.flush() ); }
@@ -509,7 +511,7 @@ struct terminal_t {
 		return true;
 	}
 
-	static void runSourceDump() {
+	static void runSourceDump( std::string_view activeProject = "Demo" ) {
 		namespace fs	      = std::filesystem;
 		const fs::path root   = PROJECT_ROOT_DIR;
 		const fs::path capDir = root / "captures";
@@ -525,7 +527,10 @@ struct terminal_t {
 			VIOLET_ERR( "sourcedump: failed to open {}", outName );
 			return;
 		}
-		auto isIgnored = []( const std::string& n ) -> bool {
+		auto isIgnored = [ & ]( const fs::path& p ) -> bool {
+			std::string n = p.filename().string();
+			std::error_code ec;
+			if ( fs::is_directory( p, ec ) && p.parent_path() == ( root / "projects" ) ) return ( n != "Demo" && n != activeProject );
 			return ( n == ".git" || n == "build" || n == "captures" || n == "third_party" );
 		};
 		auto isSourceExt = []( const fs::path& p ) -> bool {
@@ -545,7 +550,7 @@ struct terminal_t {
 		writeTree = [ & ]( const fs::path& dir, const std::string& pfx ) {
 			std::vector< fs::directory_entry > entries;
 			for ( const auto& e : fs::directory_iterator( dir ) )
-				if ( !isIgnored( e.path().filename().string() ) ) entries.push_back( e );
+				if ( !isIgnored( e.path() ) ) entries.push_back( e );
 			std::sort( entries.begin(), entries.end(),
 				   []( const auto& a, const auto& b ) { return ( a.path().filename() < b.path().filename() ); } );
 			for ( size_t i = 0; i < entries.size(); ++i ) {
@@ -561,7 +566,7 @@ struct terminal_t {
 		std::vector< fs::path > files;
 		for ( auto it = fs::recursive_directory_iterator( root ); it != fs::recursive_directory_iterator(); ++it ) {
 			if ( fs::is_directory( it->path() ) ) {
-				if ( isIgnored( it->path().filename().string() ) ) it.disable_recursion_pending();
+				if ( isIgnored( it->path() ) ) it.disable_recursion_pending();
 				continue;
 			}
 			if ( fs::is_regular_file( it->path() ) && isSourceExt( it->path() ) ) files.push_back( it->path() );
@@ -582,10 +587,29 @@ struct terminal_t {
 			out << content;
 			if ( !content.empty() && content.back() != '\n' ) out << '\n';
 		}
-		VIOLET_LOG( "sourcedump: wrote {} files ({} lines) -> captures/{}", files.size(), totalLines, outName );
+		VIOLET_LOG( "sourcedump [{}]: wrote {} files ({} lines) -> captures/{}", activeProject, files.size(), totalLines, outName );
 	}
 	void addTerminalLocalCommands() {
-		addCommand( { "sourcedump" }, {}, [ this ]( args_t ) { runSourceDump(); }, "Serialize all engine source files into captures/." );
+		addCommand(
+		    { "sourcedump" }, {}, [ this ]( args_t ) { runSourceDump( activeProjectName ); },
+		    "Serialize engine, Demo, and active project sources." );
+		addCommand(
+		    { "newProject" }, { { "name", cvarType_e::STRING, "Project name." } },
+		    [ this ]( args_t args ) {
+			    std::string n = args[ "name" ].stringData;
+			    for ( unsigned char c : n )
+				    if ( !std::isalnum( c ) && c != '_' ) {
+					    VIOLET_ERR( "Invalid name" );
+					    return;
+				    }
+			    std::string cmd =
+				fmt::format( "powershell -ExecutionPolicy Bypass -File \"{}/scripts/new_project.ps1\" \"{}\"", PROJECT_ROOT_DIR, n );
+			    if ( std::system( cmd.c_str() ) == 0 )
+				    VIOLET_LOG( "Created projects/{}", n );
+			    else
+				    VIOLET_ERR( "newProject failed" );
+		    },
+		    "Create a new project via scripts/new_project." );
 
 		addCommand(
 		    { "colorPreset" }, { { "select", cvarType_e::INT, "Palette index (0-3)." } },

@@ -158,6 +158,7 @@ struct engineBase_t {
 	}
 
 	bool init( const char* title = "Violet", int width = 0, int height = 0 ) {
+		terminal.activeProjectName = ( title && *title ) ? title : "Demo";
 		cui::profiler_t::instance().reset();
 		std::set_terminate( []() {
 			cui::profiler_t::instance().dumpTree( "Startup Call Hierarchy (Aborted)" );
