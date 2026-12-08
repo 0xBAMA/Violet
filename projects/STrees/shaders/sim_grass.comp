@@ -1,0 +1,76 @@
+#version 450
+layout( local_size_x = 256, local_size_y = 1, local_size_z = 1 ) in;
+struct grassBlade_t {
+	vec4 posH;
+	vec4 info;
+};
+layout( set = 1, binding = 0, std430 ) buffer Grass {
+	grassBlade_t blades[];
+};
+layout( set = 1, binding = 1, std430 ) buffer GrassGrid {
+	uint grid[];
+};
+layout( set = 1, binding = 2, std430 ) buffer Counters {
+	uint bladeCount;
+	uint capCount;
+	uint leafVertCount;
+	uint pad;
+};
+layout( set = 1, binding = 3, std430 ) readonly buffer HeightMap {
+	float soilH[];
+};
+layout( push_constant ) uniform PC {
+	uint wangSeed;
+	uint frame;
+	uint maxBlades;
+	uint dtBits;
+}
+pc;
+uint hash( uint s ) {
+	s = ( s ^ 61u ) ^ ( s >> 16u );
+	s *= 9u;
+	s ^= s >> 4u;
+	s *= 0x27d4eb2du;
+	return s ^ ( s >> 15u );
+}
+float rnd( inout uint s ) {
+	s = hash( s );
+	return float( s ) / 4294967296.0;
+}
+float sampleH( vec2 xz ) {
+	vec2 u	 = clamp( ( xz + 0.84 ) / 1.68, 0.0, 1.0 ) * 31.0;
+	ivec2 i0 = ivec2( floor( u ) ), i1 = min( i0 + 1, ivec2( 31 ) );
+	vec2 f = fract( u );
+	return mix( mix( soilH[ i0.y * 32 + i0.x ], soilH[ i0.y * 32 + i1.x ], f.x ),
+		    mix( soilH[ i1.y * 32 + i0.x ], soilH[ i1.y * 32 + i1.x ], f.x ), f.y );
+}
+void main() {
+	uint id	  = gl_GlobalInvocationID.x;
+	uint curN = min( bladeCount, pc.maxBlades );
+	if ( id >= curN ) return;
+	float dt       = uintBitsToFloat( pc.dtBits );
+	grassBlade_t b = blades[ id ];
+	if ( b.info.z < 0.5 ) return;
+	float sh	    = b.info.y;
+	uint rng	    = hash( pc.wangSeed ^ ( id * 747796405u + pc.frame * 2891336453u ) );
+	float hVar	    = 0.45 + 1.15 * fract( sin( dot( b.posH.xz, vec2( 27.3, 41.7 ) ) ) * 43758.5453 );
+	b.posH.w	    = min( 0.022 * sh * hVar, b.posH.w + 0.016 * dt * sh );
+	blades[ id ].posH.w = b.posH.w;
+
+	if ( b.posH.w > 0.008 * sh && curN < pc.maxBlades && rnd( rng ) < 7.5 * dt * sh ) {
+		float a = rnd( rng ) * 6.2831853, dist = 0.012 + rnd( rng ) * 0.036;
+		vec2 nxz     = clamp( b.posH.xz + vec2( cos( a ), sin( a ) ) * dist, vec2( -0.845 ), vec2( 0.845 ) );
+		ivec2 gc     = ivec2( clamp( ( nxz + 0.85 ) / 1.70 * 128.0, vec2( 0.0 ), vec2( 127.0 ) ) );
+		uint gIdx    = uint( gc.y * 128 + gc.x );
+		float clump  = 0.5 + 0.5 * sin( nxz.x * 9.5 + cos( nxz.y * 8.2 ) ) * cos( nxz.y * 11.0 - nxz.x * 6.4 );
+		uint maxCell = uint( 1.0 + clump * 6.0 );
+		if ( atomicAdd( grid[ gIdx ], 1u ) < maxCell ) {
+			uint slot = atomicAdd( bladeCount, 1u );
+			if ( slot < pc.maxBlades ) {
+				float sy = sampleH( nxz );
+				blades[ slot ] =
+				    grassBlade_t( vec4( nxz.x, sy + 0.007, nxz.y, 0.0045 ), vec4( rnd( rng ) * 6.2831853, sh, 1.0, b.info.w + 1.0 ) );
+			}
+		}
+	}
+}

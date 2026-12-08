@@ -1,0 +1,128 @@
+#version 450
+layout( local_size_x = 256, local_size_y = 1, local_size_z = 1 ) in;
+struct gpuNode_t {
+	vec4 posLen;
+	vec4 prevFlags;
+	vec4 restStiff;
+	vec4 dirTwist;
+	vec4 colRad;
+	vec4 parentColLeaf;
+};
+struct treeCap_t {
+	vec4 aRad;
+	vec4 bRad;
+	vec4 colA;
+	vec4 colB;
+};
+struct leafVert_t {
+	vec4 posU;
+	vec4 normV;
+	vec4 colKind;
+};
+struct grassBlade_t {
+	vec4 posH;
+	vec4 info;
+};
+layout( set = 1, binding = 0, std430 ) readonly buffer Nodes {
+	gpuNode_t nd[];
+};
+layout( set = 1, binding = 1, std430 ) readonly buffer Grass {
+	grassBlade_t blades[];
+};
+layout( set = 1, binding = 2, std430 ) writeonly buffer Caps {
+	treeCap_t caps[];
+};
+layout( set = 1, binding = 3, std430 ) writeonly buffer Leaves {
+	leafVert_t lverts[];
+};
+layout( set = 1, binding = 5, std430 ) buffer CanopyGrid {
+	uint canopyOcc[];
+};
+layout( set = 1, binding = 4, std430 ) buffer Counters {
+	uint bladeCount;
+	uint capCount;
+	uint leafVertCount;
+	uint pad;
+	uint capVtxCnt;
+	uint capInstCnt;
+	uint capFirstVtx;
+	uint capFirstInst;
+	uint leafVtxCnt;
+	uint leafInstCnt;
+	uint leafFirstVtx;
+	uint leafFirstInst;
+};
+layout( push_constant ) uniform PC {
+	uint wangSeed;
+	uint frame;
+	uint nodeCount;
+	uint maxGrass;
+}
+pc;
+void emitLeafTri( vec3 a, vec3 b, vec3 c, vec3 n, vec3 col, float k ) {
+	uint v = atomicAdd( leafVertCount, 3u );
+	atomicMax( leafVtxCnt, v + 3u );
+	leafInstCnt = 1u;
+	if ( v + 3u >= 1048576u ) return;
+	lverts[ v + 0u ] = leafVert_t( vec4( a, 0.0 ), vec4( n, 0.0 ), vec4( col, k ) );
+	lverts[ v + 1u ] = leafVert_t( vec4( b, 1.0 ), vec4( n, 0.0 ), vec4( col, k ) );
+	lverts[ v + 2u ] = leafVert_t( vec4( c, 0.5 ), vec4( n, 1.0 ), vec4( col, k ) );
+}
+void main() {
+	uint id = gl_GlobalInvocationID.x;
+	if ( id < pc.nodeCount ) {
+		gpuNode_t n = nd[ id ];
+		uint fl	    = floatBitsToUint( n.prevFlags.w );
+		int pIdx    = int( fl >> 8u ) - 1;
+		if ( ( fl & 1u ) != 0u && pIdx >= 0 ) {
+			gpuNode_t p = nd[ pIdx ];
+			vec3 pa = p.posLen.xyz, pb = n.posLen.xyz;
+			float d = distance( pa, pb );
+			if ( d > 1e-5 && d < 0.12 ) {
+				bool isTip = ( fl & 8u ) != 0u, isRoot = ( fl & 4u ) != 0u;
+				float rB = max( 0.00022, p.colRad.w * 0.75 ), rT = isTip ? 0.00012 : max( 0.00022, n.colRad.w * 0.65 );
+				uint ci = atomicAdd( capCount, 1u );
+				atomicMax( capInstCnt, ci + 1u );
+				capVtxCnt = 36u;
+				if ( ci < 524288u )
+					caps[ ci ] = treeCap_t( vec4( pa, max( rB, rT ) ), vec4( pb, rT ), vec4( p.parentColLeaf.rgb, 1.0 ),
+								vec4( n.colRad.rgb, 1.0 ) );
+				vec3 midP = 0.5 * ( pa + pb );
+				ivec3 cc  = ivec3( clamp( ( midP + vec3( 0.85, 0.38, 0.85 ) ) / vec3( 1.70, 1.55, 1.70 ) * vec3( 64.0, 48.0, 64.0 ),
+							  vec3( 0.0 ), vec3( 63.0, 47.0, 63.0 ) ) );
+				atomicAdd( canopyOcc[ ( uint( cc.z ) * 48u + uint( cc.y ) ) * 64u + uint( cc.x ) ],
+					   ( !isRoot && n.parentColLeaf.w > 0.0001 ) ? 3u : 1u );
+				if ( !isRoot && ( fl & 2u ) == 0u && n.parentColLeaf.w > 0.0001 ) {
+					vec3 dir = normalize( pb - pa );
+					vec3 u	 = normalize( cross( dir, abs( dir.y ) < 0.9 ? vec3( 0, 1, 0 ) : vec3( 1, 0, 0 ) ) );
+					vec3 v	 = cross( dir, u );
+					float ls = n.parentColLeaf.w;
+					int lc	 = isTip ? 3 : 1;
+					for ( int k = 0; k < lc; ++k ) {
+						float a	 = float( k ) * 2.094395 + n.dirTwist.w;
+						vec3 rad = normalize( u * cos( a ) + v * sin( a ) + dir * 0.5 );
+						vec3 sd	 = normalize( cross( rad, dir ) + v * 0.15 );
+						vec3 c = pb + rad * ( ls * 0.55 ), up = rad * ( ls * 0.52 ), rt = sd * ( ls * 0.36 ),
+						     nrm = normalize( cross( rt, up ) );
+						emitLeafTri( c - rt - up, c + rt - up, c + rt + up, nrm, vec3( 0.24, 0.58, 0.18 ), 0.0 );
+						emitLeafTri( c - rt - up, c + rt + up, c - rt + up, nrm, vec3( 0.24, 0.58, 0.18 ), 0.0 );
+					}
+				}
+			}
+		}
+	}
+	uint gN = min( bladeCount, pc.maxGrass );
+	if ( id < gN ) {
+		grassBlade_t gb = blades[ id ];
+		if ( gb.info.z > 0.5 ) {
+			float ca = cos( gb.info.x ), sa = sin( gb.info.x ), h = gb.posH.w, sh = gb.info.y;
+			float lean = 0.14 + 0.52 * fract( gb.info.x * 3.17 );
+			float w	   = 0.0010 + 0.0011 * fract( gb.info.x * 7.31 );
+			vec3 rt	   = vec3( ca * w, 0.0, sa * w );
+			vec3 tip   = gb.posH.xyz + vec3( -sa * h * lean, h, ca * h * lean );
+			vec3 nrm   = normalize( vec3( -sa, 0.45, ca ) );
+			vec3 gCol  = mix( vec3( 0.16, 0.52, 0.12 ), vec3( 0.38, 0.72, 0.18 ), fract( gb.info.x * 1.93 ) ) * sh;
+			emitLeafTri( gb.posH.xyz - rt, gb.posH.xyz + rt, tip, nrm, gCol, h );
+		}
+	}
+}

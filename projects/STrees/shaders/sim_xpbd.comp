@@ -1,0 +1,352 @@
+#version 450
+layout( local_size_x = 256, local_size_y = 1, local_size_z = 1 ) in;
+
+struct particle_t {
+	vec4 posInvMass;
+	vec4 prevRadius;
+	vec4 velMat;
+	vec4 color;
+};
+struct constraint_t {
+	uint a;
+	uint b;
+	float restLen;
+	float breakStrain;
+};
+struct impulse_t {
+	vec4 segA;
+	vec4 segB;
+};
+struct fragAccum_t {
+	ivec4 posSumCount;
+	ivec4 apq0;
+	ivec4 apq1;
+	ivec4 apq2;
+	vec4 restCmStiff;
+};
+
+layout( set = 1, binding = 0, std430 ) buffer Particles {
+	particle_t p[];
+};
+layout( set = 1, binding = 1, std430 ) readonly buffer GridCounts {
+	uint counts[];
+};
+layout( set = 1, binding = 2, std430 ) readonly buffer GridCells {
+	uint cells[];
+};
+layout( set = 1, binding = 3, std430 ) buffer Constraints {
+	constraint_t links[];
+};
+layout( set = 1, binding = 4, std430 ) readonly buffer Impulses {
+	impulse_t impulses[];
+};
+layout( set = 1, binding = 5, std430 ) buffer DeltaAccum {
+	ivec4 dPos[];
+};
+layout( set = 1, binding = 6, std430 ) buffer FragData {
+	fragAccum_t frags[];
+};
+layout( set = 1, binding = 7, std430 ) readonly buffer RestInfo {
+	vec4 restOffFrag[];
+};
+
+layout( push_constant ) uniform PushConstants {
+	uint wangSeed;
+	uint frame;
+	uint count;
+	uint phase;
+}
+pc;
+
+const uvec3 GRID_DIM	= uvec3( 96u, 48u, 96u );
+const uint MAX_PER_CELL = 32u;
+const float DT		= 0.0040;
+const float SCALE	= 1000000.0;
+const float FSCALE	= 100000.0;
+
+vec3 closestPtSeg( vec3 pt, vec3 a, vec3 b ) {
+	vec3 ab = b - a;
+	return a + ab * clamp( dot( pt - a, ab ) / max( 1e-6, dot( ab, ab ) ), 0.0, 1.0 );
+}
+
+// Cheap hash-grid sky-visibility heuristic: checks upward column occupancy to see if particle can "see the light"
+bool canSeeLight( vec3 pos ) {
+	vec3 u	      = ( pos + vec3( 0.85, 0.38, 0.85 ) ) / vec3( 1.70, 0.76, 1.70 );
+	ivec3 cc      = ivec3( clamp( u * vec3( GRID_DIM ), vec3( 0.0 ), vec3( vec3( GRID_DIM ) - 1.0 ) ) );
+	uint overhead = 0u;
+	int topY      = min( int( GRID_DIM.y ) - 1, cc.y + 8 );
+	for ( int y = cc.y + 1; y <= topY; ++y ) {
+		uint ci = ( uint( cc.z ) * GRID_DIM.y + uint( y ) ) * GRID_DIM.x + uint( cc.x );
+		overhead += counts[ ci ];
+		if ( overhead >= 4u ) return false;
+	}
+	return true;
+}
+
+mat3 quatToMat( vec4 q ) {
+	float x = q.x, y = q.y, z = q.z, w = q.w;
+	float x2 = x + x, y2 = y + y, z2 = z + z;
+	float xx = x * x2, xy = x * y2, xz = x * z2;
+	float yy = y * y2, yz = y * z2, zz = z * z2;
+	float wx = w * x2, wy = w * y2, wz = w * z2;
+	return mat3( 1.0 - ( yy + zz ), xy + wz, xz - wy, xy - wz, 1.0 - ( xx + zz ), yz + wx, xz + wy, yz - wx, 1.0 - ( xx + yy ) );
+}
+
+vec4 quatMul( vec4 a, vec4 b ) {
+	return vec4( a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+		     a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z );
+}
+
+mat3 extractRotation( mat3 A ) {
+	vec4 q = vec4( 0.0, 0.0, 0.0, 1.0 );
+	for ( int iter = 0; iter < 5; ++iter ) {
+		mat3 R	   = quatToMat( q );
+		vec3 omega = ( cross( R[ 0 ], A[ 0 ] ) + cross( R[ 1 ], A[ 1 ] ) + cross( R[ 2 ], A[ 2 ] ) ) *
+			     ( 1.0 / ( abs( dot( R[ 0 ], A[ 0 ] ) + dot( R[ 1 ], A[ 1 ] ) + dot( R[ 2 ], A[ 2 ] ) ) + 1e-6 ) );
+		float w = length( omega );
+		if ( w < 1e-6 ) break;
+		float hw = 0.5 * w;
+		q	 = normalize( quatMul( vec4( ( omega / w ) * sin( hw ), cos( hw ) ), q ) );
+	}
+	return quatToMat( q );
+}
+
+void main() {
+	uint id = gl_GlobalInvocationID.x;
+	if ( pc.phase == 0u ) {
+		if ( id >= pc.count ) return;
+		dPos[ id ] = ivec4( 0 );
+		if ( p[ id ].posInvMass.w <= 0.0 ) return;
+
+		vec3 pos = p[ id ].posInvMass.xyz, vel = p[ id ].velMat.xyz;
+		float matTag	= p[ id ].velMat.w;
+		bool isSleeping = ( matTag < -100.0 );
+
+		// Check active root/grass pockets & force rays (64 slots: str > 0 = push, str < 0 = anti-erosion root anchor)
+		bool inRootPocket    = false;
+		float rootAnchorGrip = 0.0;
+		for ( uint i = 0u; i < 64u; ++i ) {
+			float r = impulses[ i ].segA.w;
+			if ( r <= 0.0 ) continue;
+			vec3 d	= pos - closestPtSeg( pos, impulses[ i ].segA.xyz, impulses[ i ].segB.xyz );
+			float l = length( d );
+			if ( l < r ) {
+				float str = impulses[ i ].segB.w;
+				float w	  = ( 1.0 - l / r );
+				if ( matTag < -1.5 ) {
+					inRootPocket   = true;
+					rootAnchorGrip = max( rootAnchorGrip, 0.85 );
+				} else if ( str < 0.0 ) {
+					// Grass & tree root anti-erosion binding: stabilizes soil grains against slumping/erosion
+					inRootPocket   = true;
+					rootAnchorGrip = max( rootAnchorGrip, clamp( -str * w, 0.0, 0.92 ) );
+				} else if ( l > 1e-6 ) {
+					inRootPocket = true;
+					vel += ( d / l ) * w * str * DT;
+				}
+			}
+		}
+
+		// Light-visibility sleep heuristic: buried soil grains that cannot see the light and aren't in a root pocket pause updates
+		if ( isSleeping ) {
+			if ( !inRootPocket && ( ( ( pc.frame + id ) & 7u ) != 0u || !canSeeLight( pos ) ) ) {
+				return;
+			}
+			// Wake up! Unoccluded light path or root pocket entered
+			p[ id ].velMat.w = 0.0;
+		} else if ( pc.frame > 24u && matTag == 0.0 && !inRootPocket && length( vel ) < 0.012 && pos.y < -0.09 ) {
+			if ( ( ( pc.frame + id ) & 15u ) == 0u && !canSeeLight( pos ) ) {
+				p[ id ].velMat.w   = -200.0;
+				p[ id ].velMat.xyz = vec3( 0.0 );
+				return;
+			}
+		}
+
+		float speed  = length( vel );
+		bool resting = ( pc.frame > 4u && pos.y < -0.355 && speed < 0.025 );
+		vel.y -= ( resting ? 0.0 : 4.5 * ( 1.0 - rootAnchorGrip * 0.85 ) ) * DT;
+		if ( resting ) vel *= 0.25;
+		if ( rootAnchorGrip > 0.0 ) vel *= ( 1.0 - rootAnchorGrip * 0.78 );
+
+		vel		       = clamp( vel, vec3( -3.5 ), vec3( 3.5 ) );
+		p[ id ].prevRadius.xyz = pos;
+		p[ id ].posInvMass.xyz = pos + vel * DT;
+		p[ id ].velMat.xyz     = vel;
+		return;
+	}
+	if ( pc.phase == 1u ) {
+		if ( id >= pc.count ) return;
+		float brk = links[ id ].breakStrain;
+		if ( brk <= 0.0 ) return;
+		uint ia = links[ id ].a, ib = links[ id ].b;
+		vec3 pa = p[ ia ].posInvMass.xyz, pb = p[ ib ].posInvMass.xyz;
+		float wa = p[ ia ].posInvMass.w, wb = p[ ib ].posInvMass.w;
+		if ( wa + wb <= 0.0 ) return;
+		vec3 delta = pb - pa;
+		float dist = length( delta ), rest = links[ id ].restLen;
+		if ( dist > rest * ( 1.0 + brk ) ) {
+			links[ id ].breakStrain = -1.0;
+			p[ ia ].velMat.w	= ( p[ ia ].velMat.w < -1.5 ? p[ ia ].velMat.w : abs( p[ ia ].velMat.w ) );
+			p[ ib ].velMat.w	= ( p[ ib ].velMat.w < -1.5 ? p[ ib ].velMat.w : abs( p[ ib ].velMat.w ) );
+			return;
+		}
+		if ( dist > 1e-6 ) {
+			vec3 corr = ( delta / dist ) * ( dist - rest ) * 0.85;
+			ivec3 ca  = ivec3( round( corr * ( wa / ( wa + wb ) ) * SCALE ) );
+			ivec3 cb  = ivec3( round( -corr * ( wb / ( wa + wb ) ) * SCALE ) );
+			atomicAdd( dPos[ ia ].x, ca.x );
+			atomicAdd( dPos[ ia ].y, ca.y );
+			atomicAdd( dPos[ ia ].z, ca.z );
+			atomicAdd( dPos[ ia ].w, 1 );
+			atomicAdd( dPos[ ib ].x, cb.x );
+			atomicAdd( dPos[ ib ].y, cb.y );
+			atomicAdd( dPos[ ib ].z, cb.z );
+			atomicAdd( dPos[ ib ].w, 1 );
+		}
+		return;
+	}
+	if ( pc.phase == 3u ) {
+		if ( id >= pc.count ) return;
+		ivec4 acc = dPos[ id ];
+		if ( acc.w > 0 ) {
+			p[ id ].posInvMass.xyz += ( vec3( acc.xyz ) / SCALE ) / max( 2.8, float( acc.w ) * 0.35 );
+			dPos[ id ] = ivec4( 0 );
+		}
+		return;
+	}
+	if ( pc.phase == 4u ) {
+		if ( id >= pc.count ) return;
+		float wA = p[ id ].posInvMass.w, rA = p[ id ].prevRadius.w;
+		if ( wA <= 0.0 || p[ id ].velMat.w < -100.0 ) return;
+		vec3 pos  = p[ id ].posInvMass.xyz;
+		vec3 bMin = vec3( -0.84, -0.37, -0.84 ) + rA, bMax = vec3( 0.84, 0.37, 0.84 ) - rA;
+		vec3 cl	      = clamp( pos, bMin, bMax );
+		bool hitWall  = any( notEqual( pos, cl ) );
+		bool hitFloor = ( pos.y < bMin.y );
+		pos	      = cl;
+		vec3 pbdVel   = ( pos - p[ id ].prevRadius.xyz ) / DT;
+		vec3 vel      = mix( p[ id ].velMat.xyz, pbdVel, 0.14 );
+		if ( length( vel ) < 0.045 ) vel *= 0.22;
+		if ( hitFloor && length( vel ) < 0.035 ) vel *= 0.30;
+		if ( hitWall )
+			vel *= vec3( 0.55, 0.20, 0.55 );
+		else
+			vel *= 0.94;
+		p[ id ].posInvMass.xyz = pos;
+		p[ id ].velMat.xyz     = clamp( vel, vec3( -3.2 ), vec3( 3.2 ) );
+		return;
+	}
+	if ( pc.phase == 5u ) {
+		if ( id >= pc.count ) return;
+		frags[ id ].posSumCount = ivec4( 0 );
+		frags[ id ].apq0	= ivec4( 0 );
+		frags[ id ].apq1	= ivec4( 0 );
+		frags[ id ].apq2	= ivec4( 0 );
+		return;
+	}
+	if ( pc.phase == 6u ) {
+		if ( id >= pc.count ) return;
+		if ( p[ id ].posInvMass.w <= 0.0 ) return;
+		int fIdx = int( round( restOffFrag[ id ].w ) ) - 1;
+		if ( fIdx < 0 ) return;
+		vec3 pos = p[ id ].posInvMass.xyz, q = restOffFrag[ id ].xyz;
+		int wt	  = 1;
+		float fwt = float( wt );
+		ivec3 ip  = ivec3( round( pos * FSCALE * fwt ) );
+		atomicAdd( frags[ fIdx ].posSumCount.x, ip.x );
+		atomicAdd( frags[ fIdx ].posSumCount.y, ip.y );
+		atomicAdd( frags[ fIdx ].posSumCount.z, ip.z );
+		atomicAdd( frags[ fIdx ].posSumCount.w, wt );
+		ivec3 c0 = ivec3( round( pos * q.x * FSCALE * 40.0 * fwt ) );
+		ivec3 c1 = ivec3( round( pos * q.y * FSCALE * 40.0 * fwt ) );
+		ivec3 c2 = ivec3( round( pos * q.z * FSCALE * 40.0 * fwt ) );
+		atomicAdd( frags[ fIdx ].apq0.x, c0.x );
+		atomicAdd( frags[ fIdx ].apq0.y, c0.y );
+		atomicAdd( frags[ fIdx ].apq0.z, c0.z );
+		atomicAdd( frags[ fIdx ].apq1.x, c1.x );
+		atomicAdd( frags[ fIdx ].apq1.y, c1.y );
+		atomicAdd( frags[ fIdx ].apq1.z, c1.z );
+		atomicAdd( frags[ fIdx ].apq2.x, c2.x );
+		atomicAdd( frags[ fIdx ].apq2.y, c2.y );
+		atomicAdd( frags[ fIdx ].apq2.z, c2.z );
+		return;
+	}
+	if ( pc.phase == 7u ) {
+		if ( id >= pc.count ) return;
+		if ( p[ id ].posInvMass.w <= 0.0 ) return;
+		int fIdx = int( round( restOffFrag[ id ].w ) ) - 1;
+		if ( fIdx < 0 ) return;
+		int cnt	    = frags[ fIdx ].posSumCount.w;
+		float stiff = frags[ fIdx ].restCmStiff.w;
+		if ( cnt < 4 || stiff <= 0.0 ) return;
+		vec3 cm	  = ( vec3( frags[ fIdx ].posSumCount.xyz ) / FSCALE ) / float( cnt );
+		mat3 A	  = mat3( vec3( frags[ fIdx ].apq0.xyz ) / ( FSCALE * 40.0 ), vec3( frags[ fIdx ].apq1.xyz ) / ( FSCALE * 40.0 ),
+				  vec3( frags[ fIdx ].apq2.xyz ) / ( FSCALE * 40.0 ) );
+		vec3 goal = cm + extractRotation( A ) * restOffFrag[ id ].xyz;
+		vec3 pos  = p[ id ].posInvMass.xyz;
+		if ( distance( pos, goal ) < 0.14 ) p[ id ].posInvMass.xyz = mix( pos, goal, stiff );
+		return;
+	}
+	if ( id >= pc.count || p[ id ].velMat.w < -0.5 ) return;
+	vec3 pos = p[ id ].posInvMass.xyz;
+	float wA = p[ id ].posInvMass.w, rA = p[ id ].prevRadius.w;
+	if ( wA > 0.0 ) {
+		vec3 u	     = ( pos + vec3( 0.85, 0.38, 0.85 ) ) / vec3( 1.70, 0.76, 1.70 );
+		ivec3 cc     = ivec3( clamp( u * vec3( GRID_DIM ), vec3( 0.0 ), vec3( vec3( GRID_DIM ) - 1.0 ) ) );
+		vec3 extPush = vec3( 0.0 );
+		int extHits  = 0;
+		float bodyA  = abs( p[ id ].velMat.w );
+		for ( int dz = -1; dz <= 1; ++dz )
+			for ( int dy = -1; dy <= 1; ++dy )
+				for ( int dx = -1; dx <= 1; ++dx ) {
+					ivec3 nc = cc + ivec3( dx, dy, dz );
+					if ( any( lessThan( nc, ivec3( 0 ) ) ) || any( greaterThanEqual( nc, ivec3( GRID_DIM ) ) ) ) continue;
+					uint ci = ( uint( nc.z ) * GRID_DIM.y + uint( nc.y ) ) * GRID_DIM.x + uint( nc.x );
+					uint n	= min( counts[ ci ], MAX_PER_CELL );
+					for ( uint k = 0u; k < n; ++k ) {
+						uint j = cells[ ci * MAX_PER_CELL + k ];
+						if ( j == id ) continue;
+						float bodyB = abs( p[ j ].velMat.w );
+						if ( bodyA > 0.5 && bodyA == bodyB ) continue;
+						vec3 d	       = pos - p[ j ].posInvMass.xyz;
+						float baseMinD = rA + p[ j ].prevRadius.w;
+						float outerD   = baseMinD * 1.04;
+						float d2       = dot( d, d );
+						if ( d2 < outerD * outerD && d2 > 1e-10 ) {
+							float dist    = sqrt( d2 );
+							float wB      = p[ j ].posInvMass.w;
+							float share   = wA / max( 1e-4, wA + wB );
+							float corePen = max( 0.0, baseMinD * 0.99 - dist );
+							float softPen = max( 0.0, baseMinD * 1.01 - max( dist, baseMinD * 0.99 ) );
+							float cohPull =
+							    ( restOffFrag[ id ].w < 0.5 ) ? max( 0.0, dist - baseMinD * 1.01 ) * 0.030 : 0.0;
+							extPush +=
+							    ( d / dist ) *
+							    ( softPen * 0.10 +
+							      corePen * ( ( p[ id ].velMat.w < -1.5 || p[ j ].velMat.w < -1.5 ) ? 0.12 : 1.18 ) -
+							      cohPull ) *
+							    share;
+							extHits++;
+						}
+					}
+				}
+		if ( extHits > 0 ) {
+			vec3 corr = extPush * 0.55;
+			pos += corr;
+			float cLen = length( corr );
+			if ( cLen > 1e-6 && abs( p[ id ].velMat.y ) < 0.35 ) {
+				vec3 nSurf = corr / cLen;
+				if ( nSurf.y > 0.26 ) {
+					vec3 stepDisp = pos - p[ id ].prevRadius.xyz;
+					vec3 tanDisp  = stepDisp - nSurf * dot( stepDisp, nSurf );
+					float tanLen  = length( tanDisp );
+					float grip    = min( tanLen, cLen * 1.75 + 0.00042 );
+					if ( tanLen > 1e-6 ) pos -= ( tanDisp / tanLen ) * grip;
+					p[ id ].velMat.xz *= 0.68;
+				}
+			}
+		}
+		vec3 bMin = vec3( -0.84, -0.37, -0.84 ) + rA, bMax = vec3( 0.84, 0.37, 0.84 ) - rA;
+		p[ id ].posInvMass.xyz = clamp( pos, bMin, bMax );
+	}
+}
