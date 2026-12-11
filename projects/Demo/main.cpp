@@ -1,5 +1,6 @@
 #include "bvhSystem.h"
 #include "codeInspector.h"
+#include "dynaPaint.h"
 #include "engine.h"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
@@ -27,16 +28,18 @@ struct violetApp_t : public engineBase_t {
 		DEMO_WALRUS	  = 7,
 		DEMO_WIN98	  = 8,
 		DEMO_PRISMS	  = 9,
-		DEMO_ACTIVE_COUNT = 10
+		DEMO_PAINT	  = 10,
+		DEMO_ACTIVE_COUNT = 11
 	};
 
 	static constexpr std::array< std::string_view, TILE_COUNT > TILE_LABELS = {
 	    "Compute Gradient",	 "RGB Triangle", "Line Icosahedron", "Bouncing DVD (Texture Demo)",
 	    "Sphere Points",	 "Capped Cones", "TinyBVH Raytrace", "Walrus File Tree",
-	    "Win98 Tool Window", "POM Prisms",	 "Empty Slot",	     "Empty Slot" };
-	static constexpr std::array< std::string_view, DEMO_ACTIVE_COUNT > TILE_TAGS = { "gradient", "triangle", "icosahedron", "dvd",	 "spheres",
-											 "cones",    "bvh",	 "walrus",	"win98", "prisms" };
+	    "Win98 Tool Window", "POM Prisms",	 "DynaDraw Paint",   "Empty Slot" };
+	static constexpr std::array< std::string_view, DEMO_ACTIVE_COUNT > TILE_TAGS = {
+	    "gradient", "triangle", "icosahedron", "dvd", "spheres", "cones", "bvh", "walrus", "win98", "prisms", "paint" };
 	codeInspector_t codeInspector;
+	dynaPaintApp_t dynaPaint;
 
 	struct tileRect_t {
 		uint32_t x = 0, y = 0, w = 1, h = 1;
@@ -234,6 +237,11 @@ struct violetApp_t : public engineBase_t {
 	void onInit() override {
 		loadDvdLogo();
 		buildWin98Thumbnail();
+		dynaPaint.init( &vkCtx, &pipelines, &gui, &text, textures );
+		gui.postRender = [ this ]( VkCommandBuffer cmd, frameData_t& fd ) {
+			if ( dynaPaint.open && !terminal.active )
+				dynaPaint.recordCanvasPasses( cmd, fd.descriptors, drawImage, genSeed(), uint32_t( vkCtx.frameNumber ) );
+		};
 		// @demo_begin(prisms)
 		demoMaterials =
 		    prismRenderer_t::loadMaterialLibrary( textures, PROJECT_ROOT_DIR "/third_party/violet_basic_materials-src/materials" );
@@ -460,6 +468,7 @@ struct violetApp_t : public engineBase_t {
 		codeInspector.appendShaderFile( "bvh", PROJECT_ROOT_DIR "/projects/Demo/shaders/bvhInset.comp" );
 		codeInspector.appendShaderFile( "prisms", PROJECT_ROOT_DIR "/shaders/core/prismMesh.vert" );
 		codeInspector.appendShaderFile( "prisms", PROJECT_ROOT_DIR "/shaders/core/prismMesh.frag" );
+		codeInspector.appendShaderFile( "paint", PROJECT_ROOT_DIR "/projects/Demo/shaders/paintStroke.comp" );
 	}
 	void onUpdate( float dt ) override {
 		float targetExpand = ( activeTile >= 0 && tileExpanded ) ? 1.0f : 0.0f;
@@ -477,6 +486,7 @@ struct violetApp_t : public engineBase_t {
 			if ( auto* lw = gui.getWindow( "win98Launcher" ) ) lw->visible = false;
 			if ( auto* tw = gui.getWindow( "demoTools" ) ) tw->visible = false;
 			if ( auto* iw = gui.getWindow( "win98Inspector" ) ) iw->visible = false;
+			dynaPaint.setOpen( false );
 			tileExpanded = false;
 		}
 		if ( activeTile == DEMO_WIN98 && tileExpanded && expandT > 0.98f ) {
@@ -485,6 +495,13 @@ struct violetApp_t : public engineBase_t {
 		}
 		if ( activeTile == DEMO_WALRUS && tileExpanded && expandT > 0.98f && !walrus.active ) {
 			walrus.open( PROJECT_ROOT_DIR, walrusMode_e::SOURCE_LINES, true );
+		}
+		bool paintActive = ( activeTile == DEMO_PAINT && tileExpanded && expandT > 0.98f );
+		dynaPaint.setOpen( paintActive );
+		if ( paintActive ) {
+			bool blockPaint = codeInspector.resizing || codeInspector.isMouseOnEdge( input ) || codeInspector.isMouseInside( input );
+			dynaPaint.updateAndLayout( dt, input, terminal.active, blockPaint, drawExtent );
+			dynaPaint.handleSaveIfPending();
 		}
 		// Hit-test the 3x4 grid cards when in menu view
 		hoveredTile = -1;
@@ -909,8 +926,9 @@ struct violetApp_t : public engineBase_t {
 				invokeScopedGraphics( cmd, sp, r, walrus.folderTexId, frame );
 			}
 			// @demo_end(walrus)
-		} else if ( idx == DEMO_WIN98 && !isFullscreen ) {
-			if ( auto it = textures.textures.find( "win98MenuThumb" ); it != textures.textures.end() ) {
+		} else if ( ( idx == DEMO_WIN98 || idx == DEMO_PAINT ) && !isFullscreen ) {
+			const char* thumbKey = ( idx == DEMO_PAINT ) ? "paintMenuThumb" : "win98MenuThumb";
+			if ( auto it = textures.textures.find( thumbKey ); it != textures.textures.end() ) {
 				auto& thumb = it->second.image;
 				vk::transitionImage( cmd, thumb, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 				vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
@@ -1078,6 +1096,7 @@ struct violetApp_t : public engineBase_t {
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 	}
 	void onShutdown() override {
+		dynaPaint.shutdown();
 		previewCapsules.shutdown();
 		bvh.shutdown();
 	}
