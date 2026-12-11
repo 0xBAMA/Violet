@@ -9,6 +9,7 @@
 #define BVHSYSTEM_H
 
 #include "capsuleRenderer.h"
+#include "consoleUI.h"
 #include "sphereRenderer.h"
 #include "vk/bindlessTypes.h"
 #include "vk/vulkanContext.h"
@@ -137,6 +138,7 @@ struct bvhAccel_t {
 	VkBuffer activePrimBuffer() const { return primBuffers[ writeSlot ].buffer; }
 
 	void init( vulkanContext_t* ctx, uint32_t initialPrims = 256 ) {
+		PROFILE_SCOPE( "bvhAccel_t::init" );
 		vkCtx = ctx;
 		for ( uint32_t s = 0; s < RING_SIZE; ++s ) {
 			ensureBuffersForSlot( s, std::max( 16u, initialPrims ) * 2u, std::max( 16u, initialPrims ) );
@@ -217,6 +219,7 @@ struct bvhAccel_t {
 	}
 
 	void rebuildAndUpload() {
+		PROFILE_SCOPE( "bvhAccel_t::rebuildAndUpload" );
 		auto t0		= std::chrono::high_resolution_clock::now();
 		uint32_t count	= uint32_t( stagedPrims.size() );
 		stats.primCount = count;
