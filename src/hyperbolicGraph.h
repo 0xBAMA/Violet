@@ -88,6 +88,10 @@ struct walrusView_t {
 	uint32_t lastScreenH = 900;
 	float lastDt	     = 0.016f;
 
+	struct labelHitRect_t {
+		int x0, y0, x1, y1, nodeIdx;
+	};
+	std::vector< labelHitRect_t > labelHitRects;
 	std::vector< spherePoint_t > sphereScratch;
 	std::vector< lineVert_t > lineScratch;
 	std::vector< capsuleParam_t > capsuleScratch;
@@ -340,6 +344,24 @@ struct walrusView_t {
 		}
 	}
 
+	int hitTestLabel( ivec2 mousePx ) const {
+		if ( !active || lastScreenW == 0 || lastScreenH == 0 ) return -1;
+		// tinyFont glyph size is 8x16 (from codepage437.png)
+		int cellX = mousePx.x / 8;
+		int cellY = mousePx.y / 16;
+		for ( const auto& r : labelHitRects ) {
+			if ( cellX >= r.x0 && cellX <= r.x1 && cellY >= r.y0 && cellY <= r.y1 ) return r.nodeIdx;
+		}
+		return -1;
+	}
+	void selectNodeByIndex( int nIdx ) {
+		if ( nIdx < 0 || nIdx >= int( nodes.size() ) ) return;
+		glm::vec3 nextFocus = nodes[ nIdx ].pos;
+		applyNavigationImpulse( nextFocus - targetFocus );
+		selectedNode = nIdx;
+		targetFocus  = nextFocus;
+		loadSelectedFileCache();
+	}
 	void updateHover( uint32_t pickId ) {
 		hoveredNode  = -1;
 		hoveredGizmo = 0;
@@ -733,6 +755,7 @@ struct walrusView_t {
 			cardBg->clear();
 		}
 		if ( tiny ) tiny->offsetPx = pxOff;
+		labelHitRects.clear();
 		if ( tiny ) {
 			tiny->clear();
 			glm::mat3 rot = glm::mat3_cast( orientation );
@@ -851,6 +874,7 @@ struct walrusView_t {
 					}
 				}
 
+				labelHitRects.push_back( { std::max( 0, cx - 1 ), cy, cx + len, cy, int( i ) } );
 				for ( int k = 0; k < len; ++k ) {
 					uint32_t px = uint32_t( cx + k );
 					uint32_t py = uint32_t( cy );
