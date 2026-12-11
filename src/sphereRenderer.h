@@ -1,10 +1,12 @@
-#ifndef SPHERERENDERER_H
+﻿#ifndef SPHERERENDERER_H
 #define SPHERERENDERER_H
 #include "vk/pipelineManager.h"
 #include "vk/vulkanContext.h"
 #include <algorithm>
 #include <cstring>
 #include <span>
+#include <utility>
+#include <vector>
 
 struct spherePoint_t {
 	glm::vec4 posRadius;
@@ -17,9 +19,11 @@ struct sphereRenderer_t {
 	allocatedImage_t* drawImage  = nullptr;
 	allocatedImage_t* depthImage = nullptr;
 	allocatedImage_t* pickImage  = nullptr;
-	allocatedBuffer_t buffer{};
-	uint32_t capacity = 0;
-	uint32_t count	  = 0;
+	allocatedBuffer_t buffers[ FRAME_OVERLAP ]{};
+	uint32_t capacities[ FRAME_OVERLAP ]{};
+	uint32_t activeSlot = 0;
+	uint32_t count	    = 0;
+	std::vector< spherePoint_t > stagedPts;
 
 	void init( vulkanContext_t* ctx, pipelineManager_t* pm, allocatedImage_t* c, allocatedImage_t* d, allocatedImage_t* pImg = nullptr,
 		   uint32_t cap = 256 ) {
@@ -28,7 +32,8 @@ struct sphereRenderer_t {
 		pipelines  = pm;
 		drawImage  = c;
 		depthImage = d;
-		ensureCapacity( std::max( 1u, cap ) );
+		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s )
+			ensureCapacity( s, std::max( 1u, cap ) );
 		rasterConfig_t cfg{};
 		cfg.name	   = "Core_SphereRenderer";
 		cfg.shaderPathVert = PROJECT_ROOT_DIR "/shaders/core/spherePoint.vert";
@@ -37,26 +42,43 @@ struct sphereRenderer_t {
 		cfg.pickImage	   = pickImage;
 		cfg.depthImage	   = depthImage;
 		cfg.depthTest = cfg.depthWrite = true;
-		cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( buffer.buffer ); } } };
+		cfg.descriptors		       = {
+			   { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( buffers[ activeSlot ].buffer ); } } };
 		pipelines->add( cfg );
 	}
-	void ensureCapacity( uint32_t n ) {
-		if ( n <= capacity && buffer.buffer != VK_NULL_HANDLE ) return;
-		uint32_t nc = std::max( 64u, capacity );
+	void ensureCapacity( uint32_t slot, uint32_t n ) {
+		if ( n <= capacities[ slot ] && buffers[ slot ].buffer != VK_NULL_HANDLE ) return;
+		uint32_t nc = std::max( 64u, capacities[ slot ] );
 		while ( nc < n )
 			nc *= 2u;
-		if ( buffer.buffer != VK_NULL_HANDLE ) vkCtx->deferDestroyBuffer( buffer );
-		buffer = vkCtx->createBuffer( size_t( nc ) * sizeof( spherePoint_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU,
-					      "Core_SphereBuffer" );
-		capacity = nc;
+		if ( buffers[ slot ].buffer != VK_NULL_HANDLE ) vkCtx->deferDestroyBuffer( buffers[ slot ] );
+		buffers[ slot ]	   = vkCtx->createBuffer( size_t( nc ) * sizeof( spherePoint_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+							  VMA_MEMORY_USAGE_CPU_TO_GPU, "Core_SphereBuffer" );
+		capacities[ slot ] = nc;
 	}
-	void upload( std::span< const spherePoint_t > pts ) {
-		count = uint32_t( pts.size() );
+	void beginFrame() {
+		stagedPts.clear();
+		count = 0;
+	}
+	std::pair< uint32_t, uint32_t > append( std::span< const spherePoint_t > pts ) {
+		uint32_t first = uint32_t( stagedPts.size() );
+		uint32_t cnt   = uint32_t( pts.size() );
+		stagedPts.insert( stagedPts.end(), pts.begin(), pts.end() );
+		return { first, cnt };
+	}
+	void flush( uint64_t frame = 0 ) {
+		activeSlot = uint32_t( frame % FRAME_OVERLAP );
+		count	   = uint32_t( stagedPts.size() );
 		if ( !count ) return;
-		ensureCapacity( count );
-		std::memcpy( buffer.info.pMappedData, pts.data(), size_t( count ) * sizeof( spherePoint_t ) );
+		ensureCapacity( activeSlot, count );
+		std::memcpy( buffers[ activeSlot ].info.pMappedData, stagedPts.data(), size_t( count ) * sizeof( spherePoint_t ) );
 		if ( auto* p = pipelines->get( "Core_SphereRenderer" ); p && !p->descriptors.empty() )
 			p->descriptors[ 0 ].size = size_t( count ) * sizeof( spherePoint_t );
+	}
+	void upload( std::span< const spherePoint_t > pts ) {
+		beginFrame();
+		append( pts );
+		flush( vkCtx ? vkCtx->frameNumber : 0 );
 	}
 	void render( VkCommandBuffer cmd, descriptorAllocator_t& alloc, VkExtent2D ext, uint32_t seed, uint32_t frame, float dofAperture = 0.0f,
 		     float dofFocusZ = 0.0f ) {
@@ -71,11 +93,15 @@ struct sphereRenderer_t {
 		}
 	}
 	void shutdown() {
-		if ( vkCtx && buffer.buffer ) {
-			vkCtx->destroyBuffer( buffer );
-			buffer = {};
+		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s ) {
+			if ( vkCtx && buffers[ s ].buffer ) {
+				vkCtx->destroyBuffer( buffers[ s ] );
+				buffers[ s ] = {};
+			}
+			capacities[ s ] = 0;
 		}
-		capacity = count = 0;
+		count = 0;
+		stagedPts.clear();
 	}
 };
 #endif
