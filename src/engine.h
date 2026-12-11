@@ -682,8 +682,10 @@ struct engineBase_t {
 	void shutdown() {
 		vkDeviceWaitIdle( vkCtx.device );
 		onShutdown();
+		gui.shutdown();
 		spheres.shutdown();
 		capsules.shutdown();
+		prisms.shutdown();
 
 		lines.shutdown();
 		text.shutdown();

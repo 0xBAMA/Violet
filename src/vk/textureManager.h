@@ -27,7 +27,7 @@ struct textureManager_t {
 	uint32_t uploadRGBA8( const std::string& name, const image4u_t& img, bool asStorage = false ) {
 		if ( img.getWidth() == 0 || img.getHeight() == 0 ) return ( bindless::INVALID_HANDLE );
 		remove( name );
-		VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 		if ( asStorage ) usage |= VK_IMAGE_USAGE_STORAGE_BIT;
 
 		textureRecord_t rec{};

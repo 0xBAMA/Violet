@@ -1,4 +1,4 @@
-﻿#include "engine.h"
+#include "engine.h"
 #include "treeSystem.h"
 #include <SDL3/SDL_main.h>
 #include <algorithm>
@@ -1173,7 +1173,6 @@ int main( int argc, char* argv[] ) {
 	sTreesApp_t app;
 	if ( !app.init( "STrees" ) ) return ( 1 );
 	app.mainLoop();
-	app.onShutdown();
 	app.shutdown();
 	return ( 0 );
 }

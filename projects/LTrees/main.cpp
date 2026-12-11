@@ -493,7 +493,6 @@ int main( int argc, char* argv[] ) {
 	ltreesApp_t app;
 	if ( !app.init( "LTrees" ) ) return ( 1 );
 	app.mainLoop();
-	app.onShutdown();
 	app.shutdown();
 	return ( 0 );
 }
