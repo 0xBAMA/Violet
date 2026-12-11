@@ -196,10 +196,20 @@ struct pipeline_t {
 	}
 
 	bool initGraphics( VkDevice device, const shaderCompiler_t& compiler, const rasterConfig_t& cfg ) {
-		auto vertSpv	    = compiler.compileToSpirv( cfg.shaderPathVert, EShLangVertex );
-		auto fragSpv	    = compiler.compileToSpirv( cfg.shaderPathFrag, EShLangFragment );
-		VkShaderModule vert = createShaderModule( device, vertSpv );
-		VkShaderModule frag = createShaderModule( device, fragSpv );
+		PROFILE_SCOPE( fmt::format( "initGraphics ({})", cfg.name ) );
+		std::vector< uint32_t > vertSpv, fragSpv;
+		{
+			PROFILE_SCOPE( "compileToSpirv" );
+			vertSpv = compiler.compileToSpirv( cfg.shaderPathVert, EShLangVertex );
+			fragSpv = compiler.compileToSpirv( cfg.shaderPathFrag, EShLangFragment );
+		}
+		VkShaderModule vert = VK_NULL_HANDLE;
+		VkShaderModule frag = VK_NULL_HANDLE;
+		{
+			PROFILE_SCOPE( "createShaderModule" );
+			vert = createShaderModule( device, vertSpv );
+			frag = createShaderModule( device, fragSpv );
+		}
 		if ( vert == VK_NULL_HANDLE || frag == VK_NULL_HANDLE ) {
 			if ( vert != VK_NULL_HANDLE ) vkDestroyShaderModule( device, vert, nullptr );
 			if ( frag != VK_NULL_HANDLE ) vkDestroyShaderModule( device, frag, nullptr );
@@ -226,7 +236,10 @@ struct pipeline_t {
 		uint32_t layoutCount		      = ( globalDsl != VK_NULL_HANDLE ) ? 2u : 1u;
 		const VkDescriptorSetLayout* pLayouts = ( globalDsl != VK_NULL_HANDLE ) ? layouts : &dsl;
 		VkPipelineLayoutCreateInfo li	      = { VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, layoutCount, pLayouts, 1, &pc };
-		VK_CHECK( vkCreatePipelineLayout( device, &li, nullptr, &layout ) );
+		{
+			PROFILE_SCOPE( "vkCreatePipelineLayout" );
+			VK_CHECK( vkCreatePipelineLayout( device, &li, nullptr, &layout ) );
+		}
 
 		pipelineBuilder_t pb;
 		pb.pipelineLayout = layout;
@@ -239,14 +252,21 @@ struct pipeline_t {
 		if ( cfg.depthImage ) pb.setDepthFormat( cfg.depthImage->format );
 		pb.setDepthTest( cfg.depthWrite, cfg.depthTest, cfg.depthOp, cfg.minDepth, cfg.maxDepth );
 
-		VkPipeline next = pb.build( device );
+		VkPipeline next = VK_NULL_HANDLE;
+		{
+			PROFILE_SCOPE( "vkCreateGraphicsPipelines" );
+			next = pb.build( device );
+		}
 		vkDestroyShaderModule( device, vert, nullptr );
 		vkDestroyShaderModule( device, frag, nullptr );
 		if ( next == VK_NULL_HANDLE ) return ( false );
 		if ( pipeline != VK_NULL_HANDLE ) vkDestroyPipeline( device, pipeline, nullptr );
 		pipeline = next;
-		setDebugName( device, VK_OBJECT_TYPE_PIPELINE_LAYOUT, uint64_t( layout ), ( cfg.name + "_Layout" ).c_str() );
-		setDebugName( device, VK_OBJECT_TYPE_PIPELINE, uint64_t( pipeline ), cfg.name.c_str() );
+		{
+			PROFILE_SCOPE( "setDebugName" );
+			setDebugName( device, VK_OBJECT_TYPE_PIPELINE_LAYOUT, uint64_t( layout ), ( cfg.name + "_Layout" ).c_str() );
+			setDebugName( device, VK_OBJECT_TYPE_PIPELINE, uint64_t( pipeline ), cfg.name.c_str() );
+		}
 		return ( true );
 	}
 	void bindDescriptors( VkCommandBuffer cmd, VkDevice device, descriptorAllocator_t& allocator ) {
@@ -358,6 +378,7 @@ struct pipelineManager_t {
 		pipeline_t p;
 		p.globalDsl = globalDsl;
 		if ( !p.initCompute( device, compiler, cfg ) ) return ( false );
+		if ( auto it = pipelines.find( cfg.name ); it != pipelines.end() ) it->second.destroy( device );
 		pipelines[ cfg.name ] = std::move( p );
 		return ( true );
 	}
@@ -366,6 +387,7 @@ struct pipelineManager_t {
 		pipeline_t p;
 		p.globalDsl = globalDsl;
 		if ( !p.initGraphics( device, compiler, cfg ) ) return ( false );
+		if ( auto it = pipelines.find( cfg.name ); it != pipelines.end() ) it->second.destroy( device );
 		pipelines[ cfg.name ] = std::move( p );
 		return ( true );
 	}
