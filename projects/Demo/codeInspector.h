@@ -18,7 +18,7 @@ struct codeSnippet_t {
 };
 
 struct codeInspector_t {
-	bool visible	  = true;
+	bool visible	  = false;
 	bool resizing	  = false;
 	bool edgeHovered  = false;
 	float leftRatio	  = 0.58f;
