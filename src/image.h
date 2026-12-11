@@ -16,6 +16,7 @@ using color4u_t = std::array< uint8_t, 4 >;
 #include <stb_image_resize2.h>
 #include <stb_image_write.h>
 #include <string>
+#include <tinyexr.h>
 #include <type_traits>
 #include <vector>
 
@@ -39,7 +40,33 @@ public:
 	image_t( uint32_t w, uint32_t h, const T* src ) : width( w ), height( h ), pixels( src, src + size_t( w ) * h * N ) {}
 	explicit image_t( const std::string& path ) { load( path ); }
 
+	bool loadEXR( const std::string& path ) {
+		float* rgba = nullptr;
+		int w = 0, h = 0;
+		if ( LoadEXR( &rgba, &w, &h, path.c_str(), nullptr ) != TINYEXR_SUCCESS || !rgba ) return ( false );
+		width  = uint32_t( w );
+		height = uint32_t( h );
+		pixels.resize( size_t( width ) * height * N );
+		for ( size_t i = 0; i < size_t( width ) * height; ++i ) {
+			for ( int c = 0; c < N; ++c ) {
+				float v = rgba[ i * 4 + c ];
+				if constexpr ( std::is_same_v< T, float > )
+					pixels[ i * N + c ] = v;
+				else
+					pixels[ i * N + c ] = uint8_t( std::clamp( v * 255.0f, 0.0f, 255.0f ) + 0.5f );
+			}
+		}
+		free( rgba );
+		return ( true );
+	}
+
 	bool load( const std::string& path ) {
+		if ( path.size() >= 4 ) {
+			std::string ext = path.substr( path.size() - 4 );
+			for ( auto& c : ext )
+				c = char( std::tolower( static_cast< unsigned char >( c ) ) );
+			if ( ext == ".exr" ) return ( loadEXR( path ) );
+		}
 		int w = 0, h = 0, comp = 0;
 		if constexpr ( std::is_same_v< T, float > ) {
 			float* raw = stbi_loadf( path.c_str(), &w, &h, &comp, N );

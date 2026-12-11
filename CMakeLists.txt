@@ -1,5 +1,6 @@
 cmake_minimum_required( VERSION 3.16 )
-project( Violet LANGUAGES CXX )
+project( Violet LANGUAGES C CXX )
+set( CMAKE_C_STANDARD 11 )
 
 set( CMAKE_CXX_STANDARD 20 )
 set( CMAKE_CXX_STANDARD_REQUIRED ON )
@@ -26,17 +27,13 @@ fetchcontent_declare( vma GIT_REPOSITORY https://github.com/GPUOpen-LibrariesAnd
 fetchcontent_declare( volk GIT_REPOSITORY https://github.com/zeux/volk.git GIT_TAG master GIT_SHALLOW TRUE )
 fetchcontent_declare( stb GIT_REPOSITORY https://github.com/nothings/stb.git GIT_TAG master GIT_SHALLOW TRUE )
 fetchcontent_declare( tinybvh GIT_REPOSITORY https://github.com/jbikker/tinybvh GIT_TAG main GIT_SHALLOW TRUE )
-
 fetchcontent_declare( glslang GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git GIT_TAG main GIT_SHALLOW TRUE )
 set( ENABLE_OPT OFF CACHE BOOL "" FORCE )
-set( ENABLE_EXCEPTIONS ON CACHE BOOL "" FORCE )
-set( ENABLE_RTTI ON CACHE BOOL "" FORCE )
-set( ENABLE_HLSL OFF CACHE BOOL "" FORCE )
 set( ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE )
-set( BUILD_TESTING OFF CACHE BOOL "" FORCE )
-set( SKIP_GLSLANG_INSTALL ON CACHE BOOL "" FORCE )
-
-fetchcontent_makeavailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb tinybvh )
+fetchcontent_declare( tinyexr GIT_REPOSITORY https://github.com/syoyo/tinyexr.git GIT_TAG v1.0.12 GIT_SHALLOW TRUE )
+fetchcontent_makeavailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb tinybvh tinyexr )
+add_library( tinyexr_lib INTERFACE )
+target_include_directories( tinyexr_lib INTERFACE "${tinyexr_SOURCE_DIR}" "${tinyexr_SOURCE_DIR}/deps/miniz" )
 
 # STB doesn't have a CMakeLists.txt, create a library for it
 fetchcontent_getproperties( stb )
@@ -53,7 +50,7 @@ else()
 endif()
 
 # Core Violet Engine Library (compiled once)
-add_library( violetEngine STATIC src/vk/vkCore.cpp src/tinyBvhImpl.cpp )
+add_library( violetEngine STATIC src/vk/vkCore.cpp src/tinyBvhImpl.cpp src/tinyExrImpl.cpp "${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c" )
 target_include_directories( violetEngine PUBLIC ${tinybvh_SOURCE_DIR} )
 target_include_directories( violetEngine PUBLIC src )
 target_compile_definitions( violetEngine PUBLIC PROJECT_ROOT_DIR="${CMAKE_SOURCE_DIR}" )
@@ -75,6 +72,7 @@ target_link_libraries( violetEngine PUBLIC
 	fmt::fmt
 	glm::glm
 	stb_libs
+	tinyexr_lib
 )
 
 # Auto-discover all projects in projects/*/main.cpp
