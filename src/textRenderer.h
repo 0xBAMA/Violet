@@ -1,4 +1,4 @@
-﻿#ifndef TEXTRENDERER_H
+#ifndef TEXTRENDERER_H
 #define TEXTRENDERER_H
 
 #include "image.h"
@@ -59,7 +59,10 @@ struct fontFace_t {
 struct textLayer_t {
 	std::string name, fontName;
 	uint32_t cols = 0, rows = 0;
-	glm::ivec2 offsetPx = { 0, 0 };
+	int zOrder	      = 0;
+	uint32_t scale	      = 1;
+	glm::ivec2 offsetPx   = { 0, 0 };
+	glm::ivec4 clipRectPx = { 0, 0, 0x7FFF, 0x7FFF };
 	bool visible = true, dirty = true;
 	std::vector< cChar_t > buffer;
 	allocatedImage_t gpuImage;
@@ -253,12 +256,13 @@ struct textRenderer_t {
 		return ( true );
 	}
 
-	textLayer_t& addLayer( const std::string& layerName, const std::string& fontName, glm::ivec2 offsetPx = { 0, 0 } ) {
+	textLayer_t& addLayer( const std::string& layerName, const std::string& fontName, glm::ivec2 offsetPx = { 0, 0 }, int zOrder = 0 ) {
 		if ( auto it = layerLookup.find( layerName ); it != layerLookup.end() ) return ( *layers[ it->second ] );
 		const fontFace_t& face = fonts.at( fontName );
 		auto layer	       = std::make_unique< textLayer_t >();
 		layer->name	       = layerName;
 		layer->fontName	       = fontName;
+		layer->zOrder	       = zOrder;
 		layer->offsetPx	       = offsetPx;
 		layer->cols	       = std::max( 1u, uint32_t( screenSize.width ) / uint32_t( std::max( 1, face.glyphSize.x ) ) );
 		layer->rows	       = std::max( 1u, uint32_t( screenSize.height ) / uint32_t( std::max( 1, face.glyphSize.y ) ) );
@@ -278,7 +282,12 @@ struct textRenderer_t {
 	void resize( VkExtent2D newExtent ) {
 		if ( newExtent.width == 0 || newExtent.height == 0 ) return;
 		screenSize = newExtent;
-		for ( auto& layerPtr : layers ) {
+		std::vector< textLayer_t* > ordered;
+		for ( auto& lp : layers )
+			ordered.push_back( lp.get() );
+		std::stable_sort( ordered.begin(), ordered.end(),
+				  []( const textLayer_t* a, const textLayer_t* b ) { return ( a->zOrder < b->zOrder ); } );
+		for ( textLayer_t* layerPtr : ordered ) {
 			auto& layer = *layerPtr;
 			auto it	    = fonts.find( layer.fontName );
 			if ( it == fonts.end() ) continue;
@@ -302,7 +311,13 @@ struct textRenderer_t {
 	void render( VkCommandBuffer cmd, descriptorAllocator_t& frameAlloc, VkExtent2D extent, uint32_t seed, uint32_t frame ) {
 		pipeline_t* pipe = pipelines->get( "Core_TextRenderer" );
 		if ( !pipe || layers.empty() ) return;
-		for ( auto& layerPtr : layers ) {
+		std::vector< textLayer_t* > ordered;
+		ordered.reserve( layers.size() );
+		for ( auto& lp : layers )
+			ordered.push_back( lp.get() );
+		std::stable_sort( ordered.begin(), ordered.end(),
+				  []( const textLayer_t* a, const textLayer_t* b ) { return ( a->zOrder < b->zOrder ); } );
+		for ( textLayer_t* layerPtr : ordered ) {
 			auto& layer = *layerPtr;
 			if ( !layer.visible ) continue;
 			auto fontIt = fonts.find( layer.fontName );
@@ -315,11 +330,17 @@ struct textRenderer_t {
 				}
 			}
 			const uint32_t fontId = fontIt->second.sampledIndex & 0xFFFFu, dataId = layer.sampledIndex & 0xFFFFu;
+			const uint32_t sc		     = std::max( 1u, layer.scale ) & 0xFFu;
 			const uint32_t offX		     = uint32_t( int16_t( layer.offsetPx.x ) ) & 0xFFFFu;
 			const uint32_t offY		     = uint32_t( int16_t( layer.offsetPx.y ) ) & 0xFFFFu;
-			pipe->computeCfg.updatePushConstants = [ fontId, dataId, offX, offY ]( VkCommandBuffer c, pipeline_t& p ) {
-				p.pushConstants.param0 = fontId | ( dataId << 16u );
-				p.pushConstants.param1 = offX | ( offY << 16u );
+			const uint32_t cx0		     = uint32_t( std::clamp( layer.clipRectPx.x, 0, 65535 ) );
+			const uint32_t cy0		     = uint32_t( std::clamp( layer.clipRectPx.y, 0, 65535 ) );
+			const uint32_t cx1		     = uint32_t( std::clamp( layer.clipRectPx.z, 0, 65535 ) );
+			pipe->computeCfg.updatePushConstants = [ fontId, dataId, offX, offY, cx0, cy0, cx1 ]( VkCommandBuffer c, pipeline_t& p ) {
+				p.pushConstants.wangSeed = ( p.pushConstants.wangSeed & 0xFFFF0000u ) | cx0;
+				p.pushConstants.frame	 = cy0 | ( cx1 << 16u );
+				p.pushConstants.param0	 = fontId | ( dataId << 16u );
+				p.pushConstants.param1	 = offX | ( offY << 16u );
 				vkCmdPushConstants( c, p.layout,
 						    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0,
 						    sizeof( pushConstants_t ), &p.pushConstants );
@@ -327,7 +348,7 @@ struct textRenderer_t {
 			pipe->computeCfg.dispatch = [ extent ]( VkCommandBuffer c ) {
 				vkCmdDispatch( c, ( extent.width + 7 ) / 8, ( extent.height + 7 ) / 8, 1 );
 			};
-			pipe->invoke( cmd, vkCtx->device, frameAlloc, seed, frame );
+			pipe->invoke( cmd, vkCtx->device, frameAlloc, ( seed & 0xFFFFu ) | ( sc << 16u ), frame );
 
 			VkImageMemoryBarrier2 b{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
 			b.srcStageMask	   = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;

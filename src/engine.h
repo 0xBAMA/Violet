@@ -21,6 +21,7 @@
 #include "vk/pipelineManager.h"
 #include "vk/textureManager.h"
 #include "vk/vulkanContext.h"
+#include "win98Gui.h"
 #include "window.h"
 #include <chrono>
 #include <ctime>
