@@ -18,8 +18,9 @@ pc;
 
 layout( location = 0 ) flat in uint inIndex;
 layout( location = 1 ) in vec3 inWorldPos;
+layout( location = 2 ) in vec2 inViewportUV;
 layout( location = 0 ) out vec4 outFragColor;
-layout( location = 1 ) out uint outPickId;
+layout( location = 1 ) out uvec2 outPickId;
 
 // Exact entry-root ray - round-cone (capped tapered capsule) intersection
 float iRoundCone( vec3 ro, vec3 rd, out vec3 normal, vec3 pa, vec3 pb, float ra, float rb ) {
@@ -133,14 +134,24 @@ void main() {
 	float coc	 = ( midZ - focusZ ) * aperture;
 	vec2 jitter	 = vec2( ( lens.x * coc ) / ar, lens.y * coc ) + aa;
 
-	vec2 ndc = ( gl_FragCoord.xy / vec2( w, h ) ) * 2.0 - 1.0 - jitter;
+	vec2 ndc = inViewportUV * 2.0 - 1.0 - jitter;
 	vec3 ro	 = vec3( ndc.x * ar * 0.25, ndc.y * 0.25, -2.0 );
 	vec3 rd	 = normalize( vec3( ndc.x * ar * 0.55, ndc.y * 0.55, 1.0 ) );
 
-	vec3 nrm = vec3( 0.0 );
-	float rA = p.aRadius.w;
-	float rB = ( p.colorAlpha.a > 0.0 ) ? p.colorAlpha.a : rA;
-	float t	 = iRoundCone( ro, rd, nrm, p.aRadius.xyz, p.bPick.xyz, rA, rB );
+	vec3 nrm    = vec3( 0.0 );
+	float rA    = p.aRadius.w;
+	float rB    = ( p.colorAlpha.a > 0.0 ) ? p.colorAlpha.a : rA;
+	float alpha = clamp( p.colorB.a, 0.0, 1.0 );
+	if ( alpha <= 0.001 ) discard;
+	if ( alpha < 0.999 ) {
+		const float bayer4[ 16 ] =
+		    float[ 16 ]( 0.0 / 16.0, 8.0 / 16.0, 2.0 / 16.0, 10.0 / 16.0, 12.0 / 16.0, 4.0 / 16.0, 14.0 / 16.0, 6.0 / 16.0, 3.0 / 16.0,
+				 11.0 / 16.0, 1.0 / 16.0, 9.0 / 16.0, 15.0 / 16.0, 7.0 / 16.0, 13.0 / 16.0, 5.0 / 16.0 );
+		ivec2 bp = ivec2( gl_FragCoord.xy ) & 3;
+		if ( alpha <= bayer4[ bp.y * 4 + bp.x ] ) discard;
+	}
+
+	float t = iRoundCone( ro, rd, nrm, p.aRadius.xyz, p.bPick.xyz, rA, rB );
 	if ( t < 0.0 ) discard;
 
 	vec3 hitPos	 = ro + t * rd;
@@ -154,6 +165,6 @@ void main() {
 	float thickMask	 = smoothstep( 0.0020, 0.0055, rMax );
 	float diff	 = mix( 0.85, 0.42 + 0.58 * max( dot( nrm, lightDir ), 0.0 ), thickMask );
 	float spec	 = pow( max( dot( nrm, halfVec ), 0.0 ), 32.0 ) * 0.28 * smoothstep( 0.12, 0.42, ndotv ) * thickMask;
-	outFragColor	 = vec4( ( p.colorAlpha.rgb * diff + vec3( spec ) ) * depthShade, 1.0 );
-	outPickId	 = floatBitsToUint( p.bPick.w );
+	outFragColor	 = vec4( ( p.colorAlpha.rgb * diff + vec3( spec ) ) * depthShade, alpha );
+	outPickId	 = uvec2( floatBitsToUint( p.bPick.w ), 0u );
 }

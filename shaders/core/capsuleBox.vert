@@ -21,6 +21,7 @@ pc;
 
 layout( location = 0 ) flat out uint outIndex;
 layout( location = 1 ) out vec3 outWorldPos;
+layout( location = 2 ) out vec2 outViewportUV;
 
 vec3 cubeVert( uint i ) {
 	const vec3 p[ 8 ] = vec3[ 8 ]( vec3( -1, -1, -1 ), vec3( 1, -1, -1 ), vec3( 1, 1, -1 ), vec3( -1, 1, -1 ), vec3( -1, -1, 1 ),
@@ -50,7 +51,8 @@ void main() {
 	uint capIdx	 = uint( gl_VertexIndex ) / 36u;
 	uint vertIdx	 = uint( gl_VertexIndex ) % 36u;
 	vec3 cv		 = cubeVert( vertIdx );
-	vec4 worldPos	 = transforms[ capIdx ] * vec4( cv, 1.0 );
+	vec4 hp		 = transforms[ capIdx ] * vec4( cv, 1.0 );
+	vec3 worldPos	 = hp.xyz / hp.w;
 	capsuleParam_t p = params[ capIdx ];
 
 	float w	 = float( pc.param0 & 0xFFFFu );
@@ -67,7 +69,8 @@ void main() {
 	float coc      = ( midZ - focusZ ) * aperture;
 	vec2 jitter    = vec2( ( lens.x * coc ) / ar, lens.y * coc ) + aa;
 
-	gl_Position = vec4( worldPos.x * s / ar + jitter.x, worldPos.y * s + jitter.y, d, 1.0 );
-	outIndex    = capIdx;
-	outWorldPos = worldPos.xyz;
+	gl_Position   = vec4( worldPos.x * s / ar + jitter.x, worldPos.y * s + jitter.y, d, 1.0 );
+	outIndex      = capIdx;
+	outWorldPos   = worldPos.xyz;
+	outViewportUV = gl_Position.xy * 0.5 + 0.5;
 }
