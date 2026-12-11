@@ -52,7 +52,7 @@ struct pipelineBuilder_t {
 		rasterizer.lineWidth		   = 1.0f;
 		multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 		colorBlend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-		colorBlend2.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
+		colorBlend2.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT;
 	}
 
 	void setShaders( VkShaderModule vert, VkShaderModule frag ) {

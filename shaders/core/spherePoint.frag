@@ -6,7 +6,7 @@ layout( location = 3 ) flat in uint inPickId;
 layout( location = 4 ) in float inDepthFactor;
 layout( location = 5 ) flat in uint inTexId;
 layout( location = 0 ) out vec4 outFragColor;
-layout( location = 1 ) out uint outPickId;
+layout( location = 1 ) out uvec2 outPickId;
 
 vec4 sampleFolderSprite( vec2 uv ) {
 	ivec2 p = ivec2( floor( clamp( uv, 0.0, 0.9999 ) * 16.0 ) );
@@ -36,7 +36,7 @@ void main() {
 		if ( tex.a <= 0.1 ) discard;
 		gl_FragDepth = clamp( gl_FragCoord.z + max( 0.008, inDepthRadius * 1.35 ), 0.001, 0.999 );
 		outFragColor = vec4( tex.rgb * inColorAlpha.rgb * inDepthFactor, tex.a * inColorAlpha.a );
-		outPickId    = inPickId;
+		outPickId    = uvec2( inPickId, 0u );
 		return;
 	}
 	float r2 = dot( inQuadUV, inQuadUV );
@@ -54,5 +54,5 @@ void main() {
 	float diff   = max( dot( n, normalize( vec3( -0.45, -0.65, 0.60 ) ) ), 0.0 );
 	vec3 base    = inColorAlpha.rgb * inDepthFactor;
 	outFragColor = vec4( base * ( 0.28 + 0.72 * diff ) + vec3( pow( 1.0 - z, 2.5 ) * 0.30 * inDepthFactor ), inColorAlpha.a );
-	outPickId    = inPickId;
+	outPickId    = uvec2( inPickId, 0u );
 }

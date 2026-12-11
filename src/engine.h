@@ -80,7 +80,7 @@ struct engineBase_t {
 
 	void createRenderTargets( uint32_t w, uint32_t h ) {
 		pickImage = vkCtx.createImage(
-		    { w, h, 1 }, VK_FORMAT_R32_UINT,
+		    { w, h, 1 }, VK_FORMAT_R32G32_UINT,
 		    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "Pick Image" );
 		if ( pickStage.buffer == VK_NULL_HANDLE )
 			pickStage = vkCtx.createBuffer( 128, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "PickStage" );
