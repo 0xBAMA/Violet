@@ -55,9 +55,10 @@ struct win98Element_t {
 struct win98Window_t {
 	std::string id, title = "Tool Window";
 	int x = 60, y = 60, w = 340, h = 380;
-	bool visible   = true;
-	bool closeable = true;
-	bool resizable = false;
+	bool visible	   = true;
+	bool closeable	   = true;
+	bool resizable	   = false;
+	bool dragTitleOnly = false;
 	int minW = 240, minH = 180;
 	int activeTab = 0;
 	std::vector< std::string > tabs;
@@ -434,7 +435,7 @@ struct win98Manager_t {
 					return;
 				}
 			}
-			if ( lmb == KEYSTATE_RISING && inBox( { w.x, w.y, w.w, w.h } ) ) {
+			if ( !w.dragTitleOnly && lmb == KEYSTATE_RISING && inBox( { w.x, w.y, w.w, w.h } ) ) {
 				wi	= bringToFront( wi );
 				dragWin = wi;
 				dragOff = { mp.x - windows[ wi ].x, mp.y - windows[ wi ].y };
