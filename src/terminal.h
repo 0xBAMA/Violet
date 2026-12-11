@@ -236,6 +236,8 @@ struct terminal_t {
 	std::vector< command_t > commands;
 	bool bannerDirty	      = true;
 	std::string activeProjectName = "Demo";
+	sysMonitor_t sysMon;
+	ivec2 lastMousePx = { -1, -1 };
 
 	void addHistoryLine( std::vector< cChar_t > line ) { history.push_back( std::move( line ) ); }
 	void addLineBreak() { addHistoryLine( csb.flush() ); }
@@ -263,9 +265,11 @@ struct terminal_t {
 	void logHostInfo() {
 		const char* plat = SDL_GetPlatform();
 		const char* vdrv = SDL_GetCurrentVideoDriver();
-		const int cores	 = SDL_GetNumLogicalCPUCores();
-		const int ramMB	 = SDL_GetSystemRAM();
-		const int cacheB = SDL_GetCPUCacheLineSize();
+		sysMon.update( 0, 0 );
+		const int cores	  = int( sysMon.physicalCores );
+		const int threads = int( sysMon.coreUsage.size() );
+		const int ramMB	  = SDL_GetSystemRAM();
+		const int cacheB  = SDL_GetCPUCacheLineSize();
 		const char* simd =
 		    SDL_HasAVX512F() ? "AVX-512" : ( SDL_HasAVX2() ? "AVX2" : ( SDL_HasNEON() ? "NEON" : ( SDL_HasSSE42() ? "SSE4.2" : "Scalar" ) ) );
 
@@ -290,7 +294,7 @@ struct terminal_t {
 			.flush() );
 
 		pushFeedLine( csb.append( "    CPU / Memory  : ", glm::ivec3{ 155, 145, 180 } )
-				  .append( fmt::format( "{} Logical Cores", cores ), glm::ivec3{ 125, 235, 170 } )
+				  .append( fmt::format( "{} Physical Cores / {} Logical Threads", cores, threads ), glm::ivec3{ 125, 235, 170 } )
 				  .append( dot, glm::ivec3{ 95, 78, 135 } )
 				  .append( fmt::format( "{:.2f} GB RAM", double( ramMB ) / 1024.0 ), glm::ivec3{ 130, 225, 245 } )
 				  .append( dot, glm::ivec3{ 95, 78, 135 } )
@@ -364,13 +368,13 @@ struct terminal_t {
 		std::string st = n.finished ? fmt::format( "{:7.2f} ms {:>5.1f}%", n.ms, pct ) : " [ACTIVE]";
 		uint32_t vis   = uint32_t( pfx.size() + br.size() + n.name.size() );
 		uint32_t pad   = ( vis < 56u ) ? ( 56u - vis ) : 1u;
-		pushFeedLine( csb.append( "  " )
-				  .append( pfx, glm::ivec3{ 95, 80, 125 } )
-				  .append( br, glm::ivec3{ 135, 105, 185 } )
-				  .append( n.name, n.depth == 0 ? glm::ivec3{ 242, 232, 255 } : glm::ivec3{ 200, 190, 220 } )
-				  .append( std::string( pad, ' ' ), 4 )
-				  .append( st, col )
-				  .flush() );
+		addHistoryLine( csb.append( "  " )
+				    .append( pfx, glm::ivec3{ 95, 80, 125 } )
+				    .append( br, glm::ivec3{ 135, 105, 185 } )
+				    .append( n.name, n.depth == 0 ? glm::ivec3{ 242, 232, 255 } : glm::ivec3{ 200, 190, 220 } )
+				    .append( std::string( pad, ' ' ), 4 )
+				    .append( st, col )
+				    .flush() );
 		std::string np =
 		    pfx + ( n.depth > 0 ? ( last ? std::string( "   " ) : std::string( 1, char( cp437::VERTICAL_SINGLE ) ) + "  " ) : "" );
 		for ( size_t i = 0; i < n.children.size(); ++i )
@@ -382,10 +386,10 @@ struct terminal_t {
 		std::string hdr;
 		hdr += char( 16 );
 		hdr += " Startup Call Hierarchy";
-		pushFeedLine( csb.append( "  " ).append( hdr, glm::ivec3{ 185, 135, 255 } ).flush() );
+		addHistoryLine( csb.append( "  " ).append( hdr, glm::ivec3{ 185, 135, 255 } ).flush() );
 		for ( size_t i = 0; i < prof.nodes.size(); ++i )
 			if ( prof.nodes[ i ].parent == -1 ) logProfilerNode( prof, int( i ), prof.nodes[ i ].ms, "", true );
-		logDivider();
+		addHistoryLine( csb.append( "  " ).append( std::string( 76, char( cp437::HORIZONTAL_SINGLE ) ), glm::ivec3{ 72, 56, 108 } ).flush() );
 	}
 
 	void logStartupReport( const gpuReport_t& rep, const cui::profiler_t& prof ) {
@@ -496,9 +500,9 @@ struct terminal_t {
 			if ( ind == 0 ) prefix.clear();
 			std::string full = prefix.empty() ? k : prefix + "_" + k;
 			if ( setCvarFromString( full, val, true ) )
-				VIOLET_LOG( "yaml: {} = {}", full, val );
+				addHistoryLine( csb.timestamp().append( " [YAML] ", 2 ).append( fmt::format( "{} = {}", full, val ), 3 ).flush() );
 			else if ( setCvarFromString( k, val, true ) )
-				VIOLET_LOG( "yaml: {} = {}", k, val );
+				addHistoryLine( csb.timestamp().append( " [YAML] ", 2 ).append( fmt::format( "{} = {}", k, val ), 3 ).flush() );
 		}
 		return true;
 	}
@@ -511,7 +515,7 @@ struct terminal_t {
 		return true;
 	}
 
-	static void runSourceDump( std::string_view activeProject = "Demo" ) {
+	static void runSourceDump( std::string_view activeProject = "Demo", bool dumpAllProjects = false ) {
 		namespace fs	      = std::filesystem;
 		const fs::path root   = PROJECT_ROOT_DIR;
 		const fs::path capDir = root / "captures";
@@ -530,7 +534,8 @@ struct terminal_t {
 		auto isIgnored = [ & ]( const fs::path& p ) -> bool {
 			std::string n = p.filename().string();
 			std::error_code ec;
-			if ( fs::is_directory( p, ec ) && p.parent_path() == ( root / "projects" ) ) return ( n != "Demo" && n != activeProject );
+			if ( fs::is_directory( p, ec ) && p.parent_path() == ( root / "projects" ) )
+				return ( !dumpAllProjects && n != "Demo" && n != activeProject );
 			return ( n == ".git" || n == "build" || n == "captures" || n == "third_party" );
 		};
 		auto isSourceExt = []( const fs::path& p ) -> bool {
@@ -587,12 +592,22 @@ struct terminal_t {
 			out << content;
 			if ( !content.empty() && content.back() != '\n' ) out << '\n';
 		}
-		VIOLET_LOG( "sourcedump [{}]: wrote {} files ({} lines) -> captures/{}", activeProject, files.size(), totalLines, outName );
+		VIOLET_LOG( "sourcedump [{}]: wrote {} files ({} lines) -> captures/{}", dumpAllProjects ? "all" : activeProject, files.size(),
+			    totalLines, outName );
 	}
 	void addTerminalLocalCommands() {
 		addCommand(
-		    { "sourcedump" }, {}, [ this ]( args_t ) { runSourceDump( activeProjectName ); },
+		    { "sourcedump" }, {}, [ this ]( args_t ) { runSourceDump( activeProjectName, false ); },
 		    "Serialize engine, Demo, and active project sources." );
+		addCommand(
+		    { "sourcedump" }, { { "scope", cvarType_e::STRING, "Pass 'all' to include all project directories." } },
+		    [ this ]( args_t args ) {
+			    if ( args[ "scope" ].stringData == "all" )
+				    runSourceDump( activeProjectName, true );
+			    else
+				    VIOLET_ERR( "Usage: sourcedump [all]" );
+		    },
+		    "Serialize engine and all project sources." );
 		addCommand(
 		    { "newProject" }, { { "name", cvarType_e::STRING, "Project name." } },
 		    [ this ]( args_t args ) {
@@ -620,6 +635,25 @@ struct terminal_t {
 		    { "echo", "e" }, { { "string", cvarType_e::STRING, "Message to echo." } },
 		    [ this ]( args_t args ) { addHistoryLine( csb.append( args[ "string" ].stringData, 4 ).flush() ); },
 		    "Echo a string to terminal history." );
+
+		addCommand(
+		    { "simCpu" },
+		    { { "cores", cvarType_e::INT, "Simulated physical cores (0 = real hardware)." },
+		      { "threads", cvarType_e::INT, "Simulated logical threads." } },
+		    [ this ]( args_t args ) {
+			    int c		 = std::max( 0, int( args[ "cores" ].data.x ) );
+			    int t		 = std::max( 0, int( args[ "threads" ].data.x ) );
+			    sysMon.simCores	 = uint32_t( c );
+			    sysMon.simThreads	 = uint32_t( t );
+			    sysMon.physicalCores = 0;
+			    sysMon.cpuBrand.clear();
+			    sysMon.initialized = false;
+			    if ( c == 0 )
+				    VIOLET_LOG( "Restored real CPU telemetry" );
+			    else
+				    VIOLET_LOG( "Simulating {}C / {}T CPU topology", c, std::max( c, t ) );
+		    },
+		    "Simulate a custom core/thread topology (e.g. simCpu 36 72, or simCpu 0 0 to reset)." );
 
 		addCommand(
 		    { "clear" }, {},
@@ -831,6 +865,7 @@ struct terminal_t {
 			bannerDirty = true;
 			bootTicksMs = 1;
 		}
+		lastMousePx = in.getMousePos();
 		if ( !active ) return;
 
 		const bool ctrl	 = in.ctrlHeld();
@@ -1133,15 +1168,155 @@ struct terminal_t {
 				if ( a > bayer( 2 + c, row ) ) body.writeCChar( { 2 + c, row }, ln[ c ] );
 		}
 	}
+	static glm::ivec3 usageColor( float u ) {
+		u = std::clamp( u, 0.0f, 1.0f );
+		if ( u < 0.50f ) {
+			float t = u * 2.0f;
+			return { int( 95 + 145 * t ), int( 230 - 20 * t ), int( 165 - 75 * t ) };
+		}
+		float t = ( u - 0.50f ) * 2.0f;
+		return { int( 240 + 15 * t ), int( 210 - 125 * t ), int( 90 + 35 * t ) };
+	}
+
+	void drawSystemMonitor( textLayer_t& bg, textLayer_t& fg, textLayer_t& bd, textLayer_t& hi, uint32_t fW, uint32_t cH, uint64_t now ) {
+		sysMon.update( now, 150 );
+		const uint32_t nThreads = uint32_t( sysMon.coreUsage.size() );
+		const uint32_t nCores	= uint32_t( sysMon.physicalCoreUsage.size() );
+		if ( nThreads == 0 || nCores == 0 || cH < 10 || fW < 62 ) return;
+
+		constexpr uint32_t GRID_W = 32u;
+		const uint32_t coreRows	  = ( nCores + GRID_W - 1u ) / GRID_W;
+		const uint32_t thrRows	  = ( nThreads + GRID_W - 1u ) / GRID_W;
+		const uint32_t rightH	  = 1u + coreRows + 1u + thrRows;
+		const uint32_t innerH	  = std::max< uint32_t >( 5u, rightH );
+		const uint32_t statsW	  = 20u;
+		const uint32_t boxW	  = statsW + GRID_W + 3u;
+		if ( fW <= boxW + 30u || cH <= innerH + 3u ) return;
+
+		const uint32_t x1   = fW - 2u;
+		const uint32_t x0   = x1 - boxW + 1u;
+		const uint32_t y0   = 1u;
+		const uint32_t y1   = y0 + innerH + 1u;
+		const uint32_t sx   = x0 + 2u;
+		const uint32_t sepX = sx + 18u;
+		const uint32_t gx0  = sepX + 2u;
+
+		bg.drawRectConstant( { x0, y0 }, { x1, y1 }, cChar_t( { 20, 15, 34 }, cp437::FILL_100 ) );
+		fg.drawBox( { x0, y0 }, { x1, y1 }, { 115, 85, 185 }, false );
+		fg.writeChar( { sepX, y0 }, 194, { 115, 85, 185 } );
+		fg.writeChar( { sepX, y1 }, 193, { 115, 85, 185 } );
+		for ( uint32_t y = y0 + 1u; y < y1; ++y )
+			fg.writeChar( { sepX, y }, cp437::VERTICAL_SINGLE, { 95, 72, 145 } );
+
+		const uint32_t midY = y0 + 1u + coreRows;
+		fg.writeChar( { sepX, midY }, 195, { 95, 72, 145 } );
+		fg.writeChar( { x1, midY }, 180, { 95, 72, 145 } );
+		for ( uint32_t x = sepX + 1u; x < x1; ++x )
+			fg.writeChar( { x, midY }, cp437::HORIZONTAL_SINGLE, { 75, 58, 118 } );
+
+		hi.writeString( { x0 + 2u, y0 }, " SYS ", { 215, 185, 255 } );
+		std::string coreHdr = fmt::format( " CORES ({}C) ", nCores );
+		std::string thrHdr  = fmt::format( " THREADS ({}T) ", nThreads );
+		hi.writeString( { gx0, y0 }, coreHdr, { 215, 185, 255 } );
+		hi.writeString( { gx0, midY }, thrHdr, { 155, 215, 255 } );
+		hi.writeString( { x0 + 2u, y1 }, " UPTIME ", { 165, 145, 215 } );
+
+		auto drawMeter = [ & ]( uint32_t rx, uint32_t ry, uint32_t w, float frac, glm::ivec3 col ) {
+			uint32_t filled = uint32_t( std::round( std::clamp( frac, 0.0f, 1.0f ) * float( w ) ) );
+			for ( uint32_t i = 0; i < w; ++i ) {
+				if ( i < filled )
+					hi.writeCChar( { rx + i, ry }, cChar_t( col, cp437::FILL_100 ) );
+				else
+					fg.writeCChar( { rx + i, ry }, cChar_t( { 45, 36, 68 }, cp437::FILL_25 ) );
+			}
+		};
+
+		bd.writeString( { sx, y0 + 1u }, "CPU", { 165, 150, 200 } );
+		hi.writeString( { sx + 11u, y0 + 1u }, fmt::format( "{:5.1f}%", sysMon.totalCpuPct * 100.0f ), usageColor( sysMon.totalCpuPct ) );
+		drawMeter( sx, y0 + 2u, 17u, sysMon.totalCpuPct, usageColor( sysMon.totalCpuPct ) );
+
+		bd.writeString( { sx, y0 + 3u }, "RAM", { 165, 150, 200 } );
+		hi.writeString( { sx + 11u, y0 + 3u }, fmt::format( "{:5.1f}%", sysMon.memPct * 100.0f ), usageColor( sysMon.memPct ) );
+		drawMeter( sx, y0 + 4u, 17u, sysMon.memPct, usageColor( sysMon.memPct ) );
+		bd.writeString( { sx, y0 + 5u }, fmt::format( "{:.1f}/{:.1f} GB", sysMon.memUsedGB, sysMon.memTotalGB ), { 130, 225, 245 } );
+
+		uint32_t upSec = uint32_t( now / 1000ull );
+		bd.writeString( { sx + 9u, y1 }, fmt::format( " {:02d}:{:02d}:{:02d} ", upSec / 3600u, ( upSec / 60u ) % 60u, upSec % 60u ),
+				{ 175, 160, 215 } );
+
+		// CP437 bottom-anchored vertical bar levels from codepage437.png: '_' (95), '▬' (22), '▄' (220), '█' (219)
+		auto barGlyph = []( float u ) -> uint8_t {
+			if ( u > 0.72f ) return 219u;
+			if ( u > 0.38f ) return 220u;
+			if ( u > 0.12f ) return 22u;
+			return 95u;
+		};
+
+		const int hovX = ( lastMousePx.x >= 0 ) ? ( lastMousePx.x / 8 ) : -1;
+		const int hovY = ( lastMousePx.y >= 0 ) ? ( lastMousePx.y / 16 ) : -1;
+		std::string tooltipText;
+
+		for ( uint32_t c = 0; c < nCores; ++c ) {
+			uint32_t gx = gx0 + ( c % GRID_W );
+			uint32_t gy = y0 + 1u + ( c / GRID_W );
+			float u	    = sysMon.physicalCoreUsage[ c ];
+			bool isHov  = ( hovX == int( gx ) && hovY == int( gy ) );
+			bg.writeCChar( { gx, gy }, cChar_t( isHov ? glm::ivec3{ 62, 46, 98 } : glm::ivec3{ 30, 24, 48 }, cp437::FILL_100 ) );
+			hi.writeCChar( { gx, gy }, cChar_t( isHov ? glm::ivec3{ 255, 248, 255 } : usageColor( u ), barGlyph( u ) ) );
+			if ( isHov ) {
+				std::string tList;
+				for ( size_t ti = 0; ti < sysMon.coreThreads[ c ].size(); ++ti ) {
+					uint32_t tid = sysMon.coreThreads[ c ][ ti ];
+					float tu     = ( tid < sysMon.coreUsage.size() ) ? sysMon.coreUsage[ tid ] * 100.0f : 0.0f;
+					tList += fmt::format( "{}T{:02d}:{:.0f}%", ti > 0 ? " " : "", tid, tu );
+				}
+				tooltipText = fmt::format( " Core {:02d}: {:5.1f}% [{}] ", c, u * 100.0f, tList );
+			}
+		}
+
+		for ( uint32_t t = 0; t < nThreads; ++t ) {
+			uint32_t gx = gx0 + ( t % GRID_W );
+			uint32_t gy = midY + 1u + ( t / GRID_W );
+			float u	    = sysMon.coreUsage[ t ];
+			bool isHov  = ( hovX == int( gx ) && hovY == int( gy ) );
+			bg.writeCChar( { gx, gy }, cChar_t( isHov ? glm::ivec3{ 62, 46, 98 } : glm::ivec3{ 30, 24, 48 }, cp437::FILL_100 ) );
+			hi.writeCChar( { gx, gy }, cChar_t( isHov ? glm::ivec3{ 255, 248, 255 } : usageColor( u ), barGlyph( u ) ) );
+			if ( isHov ) {
+				uint32_t pCore = ( t < sysMon.threadToCore.size() ) ? sysMon.threadToCore[ t ] : 0u;
+				tooltipText    = fmt::format( " Thread {:02d}: {:5.1f}% (Core {:02d}) ", t, u * 100.0f, pCore );
+			}
+		}
+
+		uint32_t infoY = y1 + 1u;
+		if ( infoY + 1u < cH ) {
+			std::string line = !tooltipText.empty() ? tooltipText : ( sysMon.cpuBrand.empty() ? "" : ( " " + sysMon.cpuBrand + " " ) );
+			if ( !line.empty() ) {
+				if ( line.size() > boxW ) line = line.substr( 0, boxW );
+				uint32_t lx = x1 - uint32_t( line.size() ) + 1u;
+				bg.drawRectConstant(
+				    { lx, infoY }, { x1, infoY },
+				    cChar_t( !tooltipText.empty() ? glm::ivec3{ 42, 30, 72 } : glm::ivec3{ 22, 16, 36 }, cp437::FILL_100 ) );
+				hi.writeString( { lx, infoY }, line,
+						!tooltipText.empty() ? glm::ivec3{ 248, 238, 255 } : glm::ivec3{ 165, 152, 205 } );
+			}
+		}
+	}
+
 	void draw( textRenderer_t& tr ) {
-		auto *bg = tr.getLayer( "termBg" ), *fg = tr.getLayer( "termFg" );
-		auto *sh = tr.getLayer( "termShadow" ), *hi = tr.getLayer( "termHi" );
-		auto* bd = tr.getLayer( "termBody" ) ? tr.getLayer( "termBody" ) : fg;
+		auto *bg = tr.getLayer( "termBg" ), *fg = tr.getLayer( "termFg" ), *sh = tr.getLayer( "termShadow" ), *hi = tr.getLayer( "termHi" );
+		auto* bd  = tr.getLayer( "termBody" ) ? tr.getLayer( "termBody" ) : fg;
+		auto *tBg = tr.getLayer( "toastBg" ), *tFg = tr.getLayer( "toastFg" ), *tSh = tr.getLayer( "toastShadow" ),
+		     *tHi = tr.getLayer( "toastHi" );
+		auto* tBd = tr.getLayer( "toastBody" ) ? tr.getLayer( "toastBody" ) : tFg;
 		if ( !bg || !sh || !fg || !hi ) return;
 		bg->clear();
 		fg->clear();
 		bd->clear();
 		hi->clear();
+		if ( tBg ) tBg->clear();
+		if ( tFg ) tFg->clear();
+		if ( tBd ) tBd->clear();
+		if ( tHi ) tHi->clear();
 		const uint64_t now = SDL_GetTicks();
 		drainLogBus( now );
 		float dt	 = lastFrameTicksMs ? std::min( .1f, float( now - lastFrameTicksMs ) * .001f ) : .016f;
@@ -1149,46 +1324,44 @@ struct terminal_t {
 		float tgt	 = active ? 1.f : 0.f;
 		guakeSlide += ( tgt - guakeSlide ) * std::min( 1.f, dt * 16.f );
 		if ( std::abs( tgt - guakeSlide ) < .005f ) guakeSlide = tgt;
-		if ( !active && guakeSlide <= .005f ) {
-			lastConsolePixelH = 0.f;
+		if ( tBg && tFg && tSh && tBd && tHi ) {
 			if ( !bootTicksMs ) bootTicksMs = now;
 			float el = float( now - bootTicksMs ) * .001f;
-			if ( el < 7.1f ) {
+			if ( !active && guakeSlide <= .005f && el < 7.1f ) {
 				float a	    = el <= 5.5f ? 1.f : std::max( 0.f, 1.f - ( el - 5.5f ) / 1.6f );
-				uint32_t pW = std::min< uint32_t >( 82, fg->cols - 2 );
-				uint32_t fR = std::min< uint32_t >( uint32_t( systemFeed.size() ), fg->rows > 15 ? fg->rows - 15 : 0 );
+				uint32_t pW = std::min< uint32_t >( 82, tFg->cols - 2 );
+				uint32_t fR = std::min< uint32_t >( uint32_t( systemFeed.size() ), tFg->rows > 15 ? tFg->rows - 15 : 0 );
 				uint32_t pH = 12 + fR, bx = 1;
-				uint32_t by = fg->rows > pH + 1 ? fg->rows - pH - 1 : 0;
-				drawObsidianPanel( *bg, bx, by, bx + pW - 1, by + pH - 1, a );
-				fg->drawBox( { bx, by }, { bx + pW - 1, by + pH - 1 }, { 95, 72, 145 }, false );
-				drawHeaderBox( *fg, *hi, bx + 1, by + 1, pW - 2 );
-				if ( bannerDirty || sh->cellWorkers.empty() ) {
-					sh->clear();
-					spawnVioletBanner( *fg, *sh, bx + 1, by + 1, pW - 2 );
+				uint32_t by = tFg->rows > pH + 1 ? tFg->rows - pH - 1 : 0;
+				drawObsidianPanel( *tBg, bx, by, bx + pW - 1, by + pH - 1, a );
+				tFg->drawBox( { bx, by }, { bx + pW - 1, by + pH - 1 }, { 95, 72, 145 }, false );
+				drawHeaderBox( *tFg, *tHi, bx + 1, by + 1, pW - 2 );
+				if ( bannerDirty || tSh->cellWorkers.empty() ) {
+					tSh->clear();
+					spawnVioletBanner( *tFg, *tSh, bx + 1, by + 1, pW - 2 );
 					bannerDirty = false;
 				}
 				uint32_t y = by + 11;
 				for ( uint32_t x = bx + 2; x < bx + pW - 2; ++x )
-					fg->writeChar( { x, y }, cp437::HORIZONTAL_SINGLE, { 95, 72, 145 } );
+					tFg->writeChar( { x, y }, cp437::HORIZONTAL_SINGLE, { 95, 72, 145 } );
 				y++;
 				for ( size_t i = 0; i < systemFeed.size() && y < by + pH - 1; ++i, ++y )
-					bd->writeCCharVector( { bx + 1, y }, { bx + pW - 2, y + 1 }, systemFeed[ i ] );
+					tBd->writeCCharVector( { bx + 1, y }, { bx + pW - 2, y + 1 }, systemFeed[ i ] );
 				std::string h = " [F10/F12] Violet Console ";
-				hi->writeString( { bx + pW - uint32_t( h.size() ) - 2, by + pH - 1 }, h, { 165, 130, 230 } );
-				ditherLayer( *fg, a );
-				ditherLayer( *bd, a );
-				ditherLayer( *hi, a );
-				ditherLayer( *sh, a );
-			} else if ( !sh->cellWorkers.empty() ) {
-				sh->stopWorkers();
-				sh->clear();
+				tHi->writeString( { bx + pW - uint32_t( h.size() ) - 2, by + pH - 1 }, h, { 165, 130, 230 } );
+				ditherLayer( *tFg, a );
+				ditherLayer( *tBd, a );
+				ditherLayer( *tHi, a );
+				ditherLayer( *tSh, a );
+			} else if ( !tSh->cellWorkers.empty() ) {
+				tSh->stopWorkers();
+				tSh->clear();
 			}
-			drawToasts( *bg, *fg, *bd, now );
-			return;
+			drawToasts( *tBg, *tFg, *tBd, now );
 		}
-		if ( !sh->cellWorkers.empty() ) {
-			sh->stopWorkers();
-			sh->clear();
+		if ( !active && guakeSlide <= .005f ) {
+			lastConsolePixelH = 0.f;
+			return;
 		}
 		float hFrac	  = cvars.isValid( "con_height" ) ? std::clamp( cvars[ "con_height" ].data.x, 0.15f, 0.95f ) : 0.48f;
 		uint32_t fW	  = fg->cols;
@@ -1209,6 +1382,7 @@ struct terminal_t {
 		hi->writeString( { fW - uint32_t( rh.size() ) - 2, 0 }, rh, { 115, 100, 150 } );
 		for ( uint32_t x = 0; x < fW; ++x )
 			fg->writeChar( { x, cH - 1 }, cp437::HORIZONTAL_SINGLE, { 135, 95, 220 } );
+		drawSystemMonitor( *bg, *fg, *bd, *hi, fW, cH, now );
 		uint32_t pY = cH - 2;
 		int idx	    = int( history.size() ) - 1 - scrollOffset;
 		for ( uint32_t r = pY - 1; r >= 1 && idx >= 0; --r, --idx ) {
@@ -1221,5 +1395,4 @@ struct terminal_t {
 		hi->writeCChar( { 2 + 13 + uint32_t( cursorX ), pY }, cChar_t( glm::vec3( csb.colorsets[ csb.selectedPalette ][ 3 ] ) * bl, '_' ) );
 	}
 };
-
 #endif
