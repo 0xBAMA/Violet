@@ -13,6 +13,7 @@
 #include "hyperbolicGraph.h"
 #include "inputHandler.h"
 #include "lineRenderer.h"
+#include "prismRenderer.h"
 #include "sphereRenderer.h"
 #include "terminal.h"
 #include "textRenderer.h"
@@ -42,6 +43,7 @@ struct engineBase_t {
 	lineRenderer_t lines;
 
 	capsuleRenderer_t capsules;
+	prismRenderer_t prisms;
 	sphereRenderer_t spheres;
 	terminal_t terminal;
 	bool profileFramePending  = false;
@@ -62,6 +64,7 @@ struct engineBase_t {
 	bool pickPending = false;
 	ivec2 pickPixel{ 0, 0 };
 	walrusView_t walrus;
+	win98Manager_t gui;
 	VkExtent2D drawExtent = { 0, 0 };
 	float renderScale     = 1.0f;
 	bool running	      = true;
@@ -263,7 +266,9 @@ struct engineBase_t {
 				lines.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
 
 				capsules.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
+				prisms.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
 				spheres.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
+				gui.init( &vkCtx, &pipelines, &text, &drawImage, &pickImage, &depthImage );
 				{
 					computeConfig_t dofCfg{};
 					dofCfg.name	   = "Core_DofAccum";
@@ -282,9 +287,6 @@ struct engineBase_t {
 		}
 		cui::profiler_t::instance().dumpTree( "Startup Call Hierarchy" );
 		if ( text.registerFont( "term", PROJECT_ROOT_DIR "/assets/codepage437.png" ) ) {
-			text.addLayer( "termBg", "term" );
-			text.addLayer( "termShadow", "term", { 2, 2 } );
-			text.addLayer( "termFg", "term" );
 			std::string bodyFont = "term";
 			for ( const auto& [ fname, face ] : text.fonts ) {
 				if ( fname != "term" ) {
@@ -292,15 +294,21 @@ struct engineBase_t {
 					break;
 				}
 			}
-			text.addLayer( "termBody", bodyFont );
-			text.addLayer( "termHi", "term" );
+			text.addLayer( "toastBg", "term", { 0, 0 }, 100 );
+			text.addLayer( "toastShadow", "term", { 2, 2 }, 101 );
+			text.addLayer( "toastFg", "term", { 0, 0 }, 102 );
+			text.addLayer( "toastBody", bodyFont, { 0, 0 }, 103 );
+			text.addLayer( "toastHi", "term", { 0, 0 }, 104 );
+			text.addLayer( "termBg", "term", { 0, 0 }, 200 );
+			text.addLayer( "termShadow", "term", { 2, 2 }, 201 );
+			text.addLayer( "termFg", "term", { 0, 0 }, 202 );
+			text.addLayer( "termBody", bodyFont, { 0, 0 }, 203 );
+			text.addLayer( "termHi", "term", { 0, 0 }, 204 );
 
 			if ( text.registerFont( "tiny", PROJECT_ROOT_DIR "/assets/tinyFont.png" ) ) {
 				text.addLayer( "walrusLabelBg", "term" );
 				text.addLayer( "walrusLabel", "term" );
 			}
-
-			walrus.folderTexId = textures.loadPNG( "walrusFolder", PROJECT_ROOT_DIR "/assets/folderIcon.png" );
 		}
 		terminal.addCommand( { "quit", "exit" }, {}, [ this ]( args_t ) { running = false; }, "Exit Violet." );
 		terminal.addCommand(
@@ -489,16 +497,17 @@ struct engineBase_t {
 				if ( lbl ) lbl->visible = true;
 				if ( lbl || lblBg ) {
 					vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
-					bool otherVis[ 5 ]     = {};
-					const char* names[ 5 ] = { "termBg", "termShadow", "termFg", "termBody", "termHi" };
-					for ( int i = 0; i < 5; ++i ) {
+					bool otherVis[ 10 ]	= {};
+					const char* names[ 10 ] = { "termBg",  "termShadow",  "termFg",	 "termBody",  "termHi",
+								    "toastBg", "toastShadow", "toastFg", "toastBody", "toastHi" };
+					for ( int i = 0; i < 10; ++i ) {
 						if ( auto* l = text.getLayer( names[ i ] ) ) {
 							otherVis[ i ] = l->visible;
 							l->visible    = false;
 						}
 					}
 					text.render( cmd, frame.descriptors, drawExtent, s, f );
-					for ( int i = 0; i < 5; ++i )
+					for ( int i = 0; i < 10; ++i )
 						if ( auto* l = text.getLayer( names[ i ] ) ) l->visible = otherVis[ i ];
 					if ( lblBg ) lblBg->visible = false;
 					if ( lbl ) lbl->visible = false;
@@ -563,6 +572,7 @@ struct engineBase_t {
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
+		gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
 		terminal.draw( text );
 		if ( walrus.active && !terminal.active ) walrus.drawOverlayHUD( text );
 		text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
@@ -597,13 +607,23 @@ struct engineBase_t {
 
 		if ( walrus.active && !terminal.active && pickStage.info.pMappedData ) {
 			vkQueueWaitIdle( vkCtx.graphicsQueue );
-			uint32_t pickedId = 0;
-			if ( pickStage.info.pMappedData ) std::memcpy( &pickedId, pickStage.info.pMappedData, sizeof( uint32_t ) );
+			uint32_t pickedId = 0, pickGrad = 0;
+			if ( pickStage.info.pMappedData ) {
+				uint32_t pair[ 2 ] = { 0u, 0u };
+				std::memcpy( pair, pickStage.info.pMappedData, sizeof( pair ) );
+				pickedId = pair[ 0 ];
+				pickGrad = pair[ 1 ];
+			}
+			int lblHit = walrus.hitTestLabel( input.getMousePos() );
 			if ( pickPending ) {
-				walrus.handlePick( pickedId, pickPixel );
+				if ( lblHit >= 0 )
+					walrus.selectNodeByIndex( lblHit );
+				else
+					walrus.handlePick( pickedId, pickPixel );
 				pickPending = false;
 			} else {
 				walrus.updateHover( pickedId );
+				if ( lblHit >= 0 ) walrus.hoveredNode = lblHit;
 			}
 		}
 
@@ -639,6 +659,7 @@ struct engineBase_t {
 			auto frameT0	= cui::profiler_t::clock_t::now();
 			processEvents();
 			if ( resizePending ) handleResize();
+			gui.update( dt, input, drawExtent, terminal.active );
 			if ( walrus.active ) {
 				walrus.springK	 = terminal.cvars[ "spring_walrus" ].data.x;
 				walrus.damping	 = terminal.cvars[ "damping_walrus" ].data.x;
@@ -667,7 +688,7 @@ struct engineBase_t {
 				walrus.buildPrimitives( spheres, lines, capsules );
 			}
 			onUpdate( dt );
-			if ( !resizePending ) drawFrame();
+			if ( !resizePending && !window.isMinimized() && window.getSize().x > 0 && window.getSize().y > 0 ) drawFrame();
 			if ( frameProfId >= 0 ) {
 				double ms = std::chrono::duration< double, std::milli >( cui::profiler_t::clock_t::now() - frameT0 ).count();
 				cui::profiler_t::instance().end( frameProfId, ms );

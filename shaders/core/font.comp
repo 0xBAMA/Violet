@@ -13,10 +13,10 @@ layout( set = 1, binding = 0, rgba16f ) uniform image2D targetImg;
 // Push constants matching textRenderer_t::render()
 // clang-format off
 layout( push_constant ) uniform PushConstants {
-	uint seed;
-	uint frame;
-	uint param0; // low 16: fontId, high 16: dataId
-	uint param1; // low 16: offX (int16), high 16: offY (int16)
+uint seed;
+uint frame;
+uint param0; // low 16: fontId, high 16: dataId
+uint param1; // low 16: offX (int16), high 16: offY (int16)
 } pc;
 // clang-format on
 
@@ -24,6 +24,10 @@ void main() {
 	ivec2 pixel   = ivec2( gl_GlobalInvocationID.xy );
 	ivec2 imgSize = imageSize( targetImg );
 	if ( pixel.x >= imgSize.x || pixel.y >= imgSize.y ) return;
+
+	ivec2 clipMin = ivec2( int( pc.seed & 0xFFFFu ), int( pc.frame & 0xFFFFu ) );
+	ivec2 clipMax = ivec2( int( ( pc.frame >> 16u ) & 0xFFFFu ), 32767 );
+	if ( pixel.x < clipMin.x || pixel.y < clipMin.y || pixel.x >= clipMax.x ) return;
 
 	// Unpack bindless indices and signed pixel offsets
 	uint fontId  = pc.param0 & 0xFFFFu;
@@ -39,7 +43,8 @@ void main() {
 	if ( glyphSize.x <= 0 || glyphSize.y <= 0 ) return;
 
 	// Map pixel to character cell in the layer buffer
-	ivec2 cellCoord = relPixel / glyphSize;
+	uint sc		= max( 1u, ( pc.seed >> 16u ) & 0xFFu );
+	ivec2 cellCoord = relPixel / ( glyphSize * int( sc ) );
 	ivec2 gridSize	= textureSize( bindlessTextures[ nonuniformEXT( dataId ) ], 0 );
 	if ( cellCoord.x >= gridSize.x || cellCoord.y >= gridSize.y ) return;
 
@@ -50,7 +55,7 @@ void main() {
 
 	// Locate glyph cell in the 16x16 atlas and sample sub-pixel
 	ivec2 atlasCell	 = ivec2( glyph % 16u, glyph / 16u );
-	ivec2 localPixel = relPixel % glyphSize;
+	ivec2 localPixel = ( relPixel / int( sc ) ) % glyphSize;
 	ivec2 atlasTexel = atlasCell * glyphSize + localPixel;
 
 	vec4 fontSample = texelFetch( bindlessTextures[ nonuniformEXT( fontId ) ], atlasTexel, 0 );
