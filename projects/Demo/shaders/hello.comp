@@ -10,11 +10,15 @@ layout( push_constant ) uniform PushConstants {
 pc;
 
 void main() {
-	ivec2 loc  = ivec2( gl_GlobalInvocationID.xy );
-	ivec2 size = imageSize( outImage );
-	if ( loc.x >= size.x || loc.y >= size.y ) return;
-	vec2 uv	 = vec2( loc ) / vec2( size );
+	ivec2 px    = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 imgSz = imageSize( outImage );
+	ivec2 rPos  = ivec2( pc.param0 & 0xFFFFu, ( pc.param0 >> 16u ) & 0xFFFFu );
+	ivec2 rSz   = ivec2( max( 1u, pc.param1 & 0xFFFFu ), max( 1u, ( pc.param1 >> 16u ) & 0xFFFFu ) );
+	if ( px.x >= rSz.x || px.y >= rSz.y ) return;
+	ivec2 dst = rPos + px;
+	if ( dst.x < 0 || dst.y < 0 || dst.x >= imgSz.x || dst.y >= imgSz.y ) return;
+	vec2 uv	 = vec2( px ) / vec2( rSz );
 	float t	 = float( pc.frame ) * 0.02;
 	vec3 col = 0.5 + 0.5 * cos( t + uv.xyx + vec3( 0.0, 2.0, 4.0 ) );
-	imageStore( outImage, loc, vec4( col, 1.0 ) );
+	imageStore( outImage, dst, vec4( col, 1.0 ) );
 }
