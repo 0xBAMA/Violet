@@ -64,6 +64,7 @@ struct win98Window_t {
 	std::vector< win98Element_t > elements;
 	uint32_t basePickId = 1;
 	glm::ivec4 titleBar{ 0 }, closeBtn{ 0 };
+	std::function< void( struct win98Manager_t&, textLayer_t* ) > customDraw;
 };
 
 struct win98Manager_t {
@@ -78,6 +79,7 @@ struct win98Manager_t {
 	int dragWin = -1, activePick = 0, resizeWin = -1, splitDragWin = -1;
 	ivec2 dragOff{ 0, 0 }, resizeStartSize{ 0, 0 };
 	std::string focusedInput, splitDragElem;
+	std::function< void( VkCommandBuffer, frameData_t& ) > postRender;
 
 	void init( vulkanContext_t* ctx, pipelineManager_t* pm, textRenderer_t* tr, allocatedImage_t* c, allocatedImage_t* p, allocatedImage_t* d ) {
 		vkCtx	   = ctx;
@@ -670,6 +672,7 @@ struct win98Manager_t {
 					curRow += 2;
 				}
 			}
+			if ( w.customDraw ) w.customDraw( *this, lyr );
 			if ( openDrop ) {
 				auto* popLyr = text ? text->getLayer( "win98_popup" ) : nullptr;
 				if ( !popLyr && text && text->fonts.count( "term" ) ) popLyr = &text->addLayer( "win98_popup", "term", { 0, 0 }, 95 );
@@ -741,6 +744,7 @@ struct win98Manager_t {
 				text->layers[ li ]->visible = ( nm.rfind( "win98_", 0 ) == 0 ) ? false : savedVis[ li ];
 			}
 		}
+		if ( postRender ) postRender( cmd, fd );
 	}
 	void shutdown() {
 		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s ) {
