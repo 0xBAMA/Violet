@@ -31,7 +31,8 @@ fetchcontent_declare( glslang GIT_REPOSITORY https://github.com/KhronosGroup/gls
 set( ENABLE_OPT OFF CACHE BOOL "" FORCE )
 set( ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE )
 fetchcontent_declare( tinyexr GIT_REPOSITORY https://github.com/syoyo/tinyexr.git GIT_TAG v1.0.12 GIT_SHALLOW TRUE )
-fetchcontent_makeavailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb tinybvh tinyexr )
+fetchcontent_declare( violet_basic_materials GIT_REPOSITORY https://github.com/0xBAMA/Violet-Basic-Materials.git GIT_TAG main GIT_SHALLOW TRUE )
+fetchcontent_makeavailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb tinybvh tinyexr violet_basic_materials )
 add_library( tinyexr_lib INTERFACE )
 target_include_directories( tinyexr_lib INTERFACE "${tinyexr_SOURCE_DIR}" "${tinyexr_SOURCE_DIR}/deps/miniz" )
 

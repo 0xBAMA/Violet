@@ -235,7 +235,9 @@ struct violetApp_t : public engineBase_t {
 		loadDvdLogo();
 		buildWin98Thumbnail();
 		// @demo_begin(prisms)
-		demoMaterials = prismRenderer_t::loadMaterialLibrary( textures, PROJECT_ROOT_DIR "/assets/materials" );
+		demoMaterials =
+		    prismRenderer_t::loadMaterialLibrary( textures, PROJECT_ROOT_DIR "/third_party/violet_basic_materials-src/materials" );
+		if ( demoMaterials.empty() ) demoMaterials = prismRenderer_t::loadMaterialLibrary( textures, PROJECT_ROOT_DIR "/assets/materials" );
 		if ( demoMaterials.empty() ) {
 			uint32_t nid = prismRenderer_t::generateOctaveNoiseTexture( textures, "prismOctaveNoise", 256, 5 );
 			demoMaterials.push_back(
