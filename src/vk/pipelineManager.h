@@ -282,9 +282,10 @@ struct pipeline_t {
 	}
 
 	std::function< int( VkCommandBuffer, const std::string& ) >* beginHook = nullptr;
-	std::function< void( VkCommandBuffer, int ) >* endHook = nullptr;
+	std::function< void( VkCommandBuffer, int ) >* endHook		       = nullptr;
 	void invoke( VkCommandBuffer cmd, VkDevice device, descriptorAllocator_t& allocator, uint32_t wangSeed, uint32_t frame ) {
-		int _profIdx = ( beginHook && *beginHook ) ? ( *beginHook )( cmd, type == pipelineType_t::COMPUTE ? computeCfg.name : rasterCfg.name ) : -1;
+		int _profIdx =
+		    ( beginHook && *beginHook ) ? ( *beginHook )( cmd, type == pipelineType_t::COMPUTE ? computeCfg.name : rasterCfg.name ) : -1;
 		for ( const auto& d : descriptors )
 			d.transitionIfNeeded( cmd );
 		if ( type == pipelineType_t::GRAPHICS ) {
@@ -346,7 +347,8 @@ struct pipeline_t {
 			if ( rasterCfg.dispatch ) rasterCfg.dispatch( cmd );
 			if ( rasterCfg.defaultEndRendering ) vkCmdEndRendering( cmd );
 		}
-		if ( _profIdx >= 0 && endHook && *endHook ) ( *endHook )( cmd, _profIdx ); if ( !imageBarriers.empty() || !dynamicImageBarriers.empty() || !bufferBarriers.empty() ) {
+		if ( _profIdx >= 0 && endHook && *endHook ) ( *endHook )( cmd, _profIdx );
+		if ( !imageBarriers.empty() || !dynamicImageBarriers.empty() || !bufferBarriers.empty() ) {
 			std::vector< VkImageMemoryBarrier2 > resolvedBarriers = imageBarriers;
 			resolvedBarriers.reserve( resolvedBarriers.size() + dynamicImageBarriers.size() );
 			for ( const auto& [ imgPtr, barrier ] : dynamicImageBarriers ) {
@@ -384,7 +386,9 @@ struct pipelineManager_t {
 		p.globalDsl = globalDsl;
 		if ( !p.initCompute( device, compiler, cfg ) ) return ( false );
 		if ( auto it = pipelines.find( cfg.name ); it != pipelines.end() ) it->second.destroy( device );
-		p.beginHook = &onBeginPass; p.endHook = &onEndPass; pipelines[ cfg.name ] = std::move( p );
+		p.beginHook	      = &onBeginPass;
+		p.endHook	      = &onEndPass;
+		pipelines[ cfg.name ] = std::move( p );
 		return ( true );
 	}
 
@@ -393,7 +397,9 @@ struct pipelineManager_t {
 		p.globalDsl = globalDsl;
 		if ( !p.initGraphics( device, compiler, cfg ) ) return ( false );
 		if ( auto it = pipelines.find( cfg.name ); it != pipelines.end() ) it->second.destroy( device );
-		p.beginHook = &onBeginPass; p.endHook = &onEndPass; pipelines[ cfg.name ] = std::move( p );
+		p.beginHook	      = &onBeginPass;
+		p.endHook	      = &onEndPass;
+		pipelines[ cfg.name ] = std::move( p );
 		return ( true );
 	}
 
