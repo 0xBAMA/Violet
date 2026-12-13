@@ -10,6 +10,7 @@
 
 #include "capsuleRenderer.h"
 #include "consoleUI.h"
+#include "gpuProfiler.h"
 #include "hyperbolicGraph.h"
 #include "inputHandler.h"
 #include "lineRenderer.h"
@@ -46,6 +47,7 @@ struct engineBase_t {
 	prismRenderer_t prisms;
 	sphereRenderer_t spheres;
 	terminal_t terminal;
+	gpuProfiler_t profiler;
 	bool profileFramePending  = false;
 	bool profileFrameActive	  = false;
 	bool screenshotPending	  = false;
@@ -259,6 +261,9 @@ struct engineBase_t {
 			}
 			pipelines.device    = vkCtx.device;
 			pipelines.globalDsl = bindless.layout;
+			profiler.init( vkCtx.device, vkCtx.timestampPeriod );
+			pipelines.onBeginPass = [ this ]( VkCommandBuffer c, const std::string& n ) { return profiler.beginPass( c, n ); };
+			pipelines.onEndPass   = [ this ]( VkCommandBuffer c, int i ) { profiler.endPass( c, i ); };
 			{
 				PROFILE_SCOPE( "text.init" );
 				text.init( &vkCtx, &bindless, &textures, &pipelines, &drawImage,
@@ -299,6 +304,9 @@ struct engineBase_t {
 			text.addLayer( "toastFg", "term", { 0, 0 }, 102 );
 			text.addLayer( "toastBody", bodyFont, { 0, 0 }, 103 );
 			text.addLayer( "toastHi", "term", { 0, 0 }, 104 );
+			text.addLayer( "profBg", "term", { 0, 0 }, 110 );
+			text.addLayer( "profFg", "term", { 0, 0 }, 111 );
+			text.addLayer( "profHi", "term", { 0, 0 }, 112 );
 			text.addLayer( "termBg", "term", { 0, 0 }, 200 );
 			text.addLayer( "termShadow", "term", { 2, 2 }, 201 );
 			text.addLayer( "termFg", "term", { 0, 0 }, 202 );
@@ -320,6 +328,8 @@ struct engineBase_t {
 			    terminal.logEvent( "SHADER", "Pipelines recompiled" );
 		    },
 		    "Hot-reload all Vulkan shaders." );
+		bindKey( KEY_F7, "F7", "toggleProfiler", "Toggle LegitProfiler GPU/CPU overlay",
+			 [ this ]() { profiler.visible = !profiler.visible; } );
 		bindKey( KEY_F8, "F8", "profileFrame", "Profile one full simulation + render frame", [ this ]() { profileFramePending = true; } );
 		bindKey( KEY_F9, "F9", "screenshot", "Capture swapchain display texture to captures/", [ this ]() { requestScreenshot(); } );
 		bindKey( KEY_F10, "F10 / F12", "toggleConsole", "Open or close the Violet console", nullptr );
@@ -444,6 +454,7 @@ struct engineBase_t {
 		VK_CHECK( vkResetCommandBuffer( cmd, 0 ) );
 		VkCommandBufferBeginInfo bi = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
 		VK_CHECK( vkBeginCommandBuffer( cmd, &bi ) );
+		profiler.beginFrame( cmd, vkCtx.frameNumber );
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
@@ -573,6 +584,8 @@ struct engineBase_t {
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
 		gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
+		if ( profiler.visible && !terminal.active && input.getState4( KEY_P ) == KEYSTATE_RISING ) profiler.paused = !profiler.paused;
+		profiler.draw( text );
 		terminal.draw( text );
 		if ( walrus.active && !terminal.active ) walrus.drawOverlayHUD( text );
 		text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
@@ -710,6 +723,7 @@ struct engineBase_t {
 
 		lines.shutdown();
 		text.shutdown();
+		profiler.shutdown();
 		pipelines.shutdown();
 
 		lines.shutdown();
