@@ -132,7 +132,52 @@ struct win98Manager_t {
 		return int( windows.size() ) - 1;
 	}
 
+	static void fitWindowToContent( win98Window_t& win ) {
+		constexpr int glyphWidth  = 8;
+		constexpr int glyphHeight = 16;
+		int tabCount		  = int( win.tabs.size() );
+		int tabRows		  = ( tabCount == 0 ) ? 0 : ( tabCount > 4 ? 2 : 1 );
+		int startRow		  = ( tabRows > 0 ) ? ( 3 + tabRows * 2 ) : 2;
+		int maxEndRow		  = startRow;
+		int maxChars		  = int( win.title.size() ) + 6;
+		int numTabs		  = std::max( 1, tabCount );
+
+		for ( int tabIdx = 0; tabIdx < numTabs; ++tabIdx ) {
+			int curRow = startRow;
+			for ( size_t elemIdx = 0; elemIdx < win.elements.size(); ++elemIdx ) {
+				const auto& elem = win.elements[ elemIdx ];
+				if ( tabCount > 0 && elem.tab != tabIdx ) continue;
+				int labelChars = int( elem.label.size() ) + 6;
+				if ( elem.type == win98ElemType_e::SLIDER_FLOAT || elem.type == win98ElemType_e::SLIDER_INT ) labelChars += 8;
+				maxChars = std::max( maxChars, labelChars );
+
+				if ( elem.type == win98ElemType_e::NAV_BUTTON ) {
+					if ( elemIdx + 1 >= win.elements.size() || win.elements[ elemIdx + 1 ].type != win98ElemType_e::NAV_BUTTON )
+						curRow += 2;
+				} else if ( elem.type == win98ElemType_e::LABEL ) {
+					bool nextIsLabel =
+					    ( elemIdx + 1 < win.elements.size() && win.elements[ elemIdx + 1 ].type == win98ElemType_e::LABEL &&
+					      ( tabCount == 0 || win.elements[ elemIdx + 1 ].tab == tabIdx ) );
+					curRow += nextIsLabel ? 1 : 2;
+				} else if ( elem.type == win98ElemType_e::SEPARATOR ) {
+					curRow += 1;
+				} else if ( elem.type == win98ElemType_e::SLIDER_FLOAT || elem.type == win98ElemType_e::SLIDER_INT ) {
+					curRow += 3;
+				} else if ( elem.type == win98ElemType_e::PICK_INSPECTOR ) {
+					curRow += 12;
+				} else {
+					curRow += 2;
+				}
+			}
+			maxEndRow = std::max( maxEndRow, curRow );
+		}
+
+		win.w = std::max( win.w, maxChars * glyphWidth + 36 );
+		win.h = std::max( win.h, 8 + maxEndRow * glyphHeight + 12 );
+	}
+
 	win98Window_t& addWindow( win98Window_t win ) {
+		fitWindowToContent( win );
 		win.basePickId = uint32_t( windows.size() + 1 ) * 256u;
 		if ( text && text->fonts.count( "term" ) ) text->addLayer( "win98_" + win.id, "term", { 0, 0 }, 60 + int( windows.size() ) );
 		windows.push_back( std::move( win ) );
@@ -165,7 +210,11 @@ struct win98Manager_t {
 	}
 	int getInt( const std::string& w, const std::string& e ) {
 		auto* el = findElem( w, e );
-		return el ? ( el->type == win98ElemType_e::DROPDOWN || el->type == win98ElemType_e::RADIO ? el->iVal : int( el->bVal ) ) : 0;
+		return el ? ( ( el->type == win98ElemType_e::DROPDOWN || el->type == win98ElemType_e::RADIO ||
+				el->type == win98ElemType_e::SLIDER_INT )
+				  ? el->iVal
+				  : int( el->bVal ) )
+			  : 0;
 	}
 	void setInt( const std::string& w, const std::string& e, int v ) {
 		if ( auto* el = findElem( w, e ) ) {
