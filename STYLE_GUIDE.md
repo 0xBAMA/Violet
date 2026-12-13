@@ -28,6 +28,7 @@ void update() {
 ## 3. Types, Pointers & Declarations
 * **Pointers & References:** Attach `*`h and `&` to the type (`int* ptr`, `const Mesh& mesh`).
 * **Naming:** `camelCase` for functions, methods, and variables; `camelCase_t` for structs/enums; `UPPER_SNAKE_CASE` for enum values and macros.
+* **Descriptive Identifiers:** Avoid unnecessarily shortened or cryptic two-letter variable names (such as `ap`, `as`, `ac`, `nd`). Every variable name must be human-readable and clearly indicate its role (e.g., `apertureRadius`, `copyPipe`, `sweepPipe`, `presentPipe`). Single-letter counters (`i`, `j`, `x`, `y`) are allowed only in tight local loops or math coordinates.
 * **Initializers:** Use brace initialization `{ ... }` for structs/arrays and `=` for scalar/single-value initialization.
 
 ## 4. Control Flow & Switches
