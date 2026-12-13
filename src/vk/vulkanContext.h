@@ -355,6 +355,12 @@ struct vulkanContext_t {
 		VkImageViewCreateInfo vInfo	  = vk::imageViewCreateInfo( format, img.image, aspect, size.depth > 1 );
 		vInfo.subresourceRange.levelCount = img.numMips;
 		VK_CHECK( vkCreateImageView( device, &vInfo, nullptr, &img.imageView[ 0 ] ) );
+		for ( uint32_t m = 1; m < img.numMips && m < 16; ++m ) {
+			VkImageViewCreateInfo mInfo	    = vk::imageViewCreateInfo( format, img.image, aspect, size.depth > 1 );
+			mInfo.subresourceRange.baseMipLevel = m;
+			mInfo.subresourceRange.levelCount   = 1;
+			VK_CHECK( vkCreateImageView( device, &mInfo, nullptr, &img.imageView[ m ] ) );
+		}
 		setDebugName( device, VK_OBJECT_TYPE_IMAGE, uint64_t( img.image ), name );
 		setDebugName( device, VK_OBJECT_TYPE_IMAGE_VIEW, uint64_t( img.imageView[ 0 ] ), ( std::string( name ) + "_View" ).c_str() );
 		return ( img );
