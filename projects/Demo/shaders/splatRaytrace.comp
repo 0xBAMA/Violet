@@ -1,0 +1,220 @@
+#version 460
+layout( local_size_x = 16, local_size_y = 16, local_size_z = 1 ) in;
+
+struct bvhGpuNode_t {
+	vec3 aabbMin;
+	uint leftFirst;
+	vec3 aabbMax;
+	uint triCount;
+};
+struct GaussianSplatPacked {
+	vec4 centroidOpacity;
+	vec4 harmonics[ 16 ];
+	vec4 scale;
+	vec4 rotation;
+};
+struct splatsConfig_t {
+	uint indexOrderSelect, numSplats, renderMode;
+	float opacityCutoff;
+	mat4 viewMatrix, projMatrix, invViewProj;
+	ivec2 splatFramebufferSize;
+	float apertureRadius;
+	float focusDistance;
+	vec4 cameraPosition;
+};
+
+layout( set = 1, binding = 0, rgba16f ) uniform writeonly image2D outImage;
+layout( set = 1, binding = 1, std430 ) readonly buffer BvhNodes {
+	bvhGpuNode_t nodes[];
+};
+layout( set = 1, binding = 2, std430 ) readonly buffer SortedSplats {
+	GaussianSplatPacked splats[];
+};
+layout( set = 1, binding = 3, std140 ) uniform configBuffer {
+	splatsConfig_t cfg;
+};
+layout( set = 1, binding = 4, r32ui ) uniform uimage2D rTally;
+layout( set = 1, binding = 5, r32ui ) uniform uimage2D gTally;
+layout( set = 1, binding = 6, r32ui ) uniform uimage2D bTally;
+layout( set = 1, binding = 7, r32ui ) uniform uimage2D cTally;
+layout( push_constant ) uniform PushConstants {
+	uint wangSeed, frame, flags, maxSteps;
+}
+pc;
+
+uint rngState = 0u;
+float rand01() {
+	rngState = ( rngState ^ 61u ) ^ ( rngState >> 16u );
+	rngState *= 9u;
+	rngState ^= rngState >> 4u;
+	rngState *= 0x27d4eb2du;
+	rngState ^= rngState >> 15u;
+	return float( rngState ) / 4294967296.0;
+}
+
+vec3 evalSH( GaussianSplatPacked sp, vec3 d ) {
+	float x = d.x, y = d.y, z = d.z;
+	vec3 rgb = 0.28209479 * sp.harmonics[ 0 ].xyz +
+		   0.48860251 * ( -y * sp.harmonics[ 1 ].xyz + z * sp.harmonics[ 2 ].xyz - x * sp.harmonics[ 3 ].xyz ) +
+		   1.09254843 * ( x * y * sp.harmonics[ 4 ].xyz - y * z * sp.harmonics[ 5 ].xyz - x * z * sp.harmonics[ 7 ].xyz ) +
+		   0.31539157 * ( 2.0 * z * z - x * x - y * y ) * sp.harmonics[ 6 ].xyz + 0.54627422 * ( x * x - y * y ) * sp.harmonics[ 8 ].xyz -
+		   0.59004359 * y * ( 3.0 * x * x - y * y ) * sp.harmonics[ 9 ].xyz + 2.89061144 * x * y * z * sp.harmonics[ 10 ].xyz -
+		   0.45704580 * y * ( 4.0 * z * z - x * x - y * y ) * sp.harmonics[ 11 ].xyz +
+		   0.37317633 * z * ( 2.0 * z * z - 3.0 * x * x - 3.0 * y * y ) * sp.harmonics[ 12 ].xyz -
+		   0.45704580 * x * ( 4.0 * z * z - x * x - y * y ) * sp.harmonics[ 13 ].xyz +
+		   1.44530572 * z * ( x * x - y * y ) * sp.harmonics[ 14 ].xyz - 0.59004359 * x * ( x * x - 3.0 * y * y ) * sp.harmonics[ 15 ].xyz;
+	return clamp( rgb + vec3( 0.5 ), 0.0, 1.0 );
+}
+mat3 quatToMat3( vec4 q ) {
+	q	= normalize( q );
+	float w = q.x, x = q.y, y = q.z, z = q.w;
+	return mat3( 1.0 - 2.0 * ( y * y + z * z ), 2.0 * ( x * y + w * z ), 2.0 * ( x * z - w * y ), 2.0 * ( x * y - w * z ),
+		     1.0 - 2.0 * ( x * x + z * z ), 2.0 * ( y * z + w * x ), 2.0 * ( x * z + w * y ), 2.0 * ( y * z - w * x ),
+		     1.0 - 2.0 * ( x * x + y * y ) );
+}
+
+float intersectAABB( vec3 ro, vec3 invRd, vec3 bmin, vec3 bmax, float maxT ) {
+	vec3 t0 = ( bmin - ro ) * invRd, t1 = ( bmax - ro ) * invRd;
+	vec3 tmin = min( t0, t1 ), tmax = max( t0, t1 );
+	float tN = max( max( tmin.x, tmin.y ), max( tmin.z, 0.0 ) );
+	float tF = min( min( tmax.x, tmax.y ), min( tmax.z, maxT ) );
+	return ( tF >= tN ) ? tN : 1e30;
+}
+
+void testStochasticGaussian( GaussianSplatPacked sp, vec3 ro, vec3 rd, inout float bestT, inout vec3 bestCol ) {
+	float op = 1.0 / ( 1.0 + exp( -sp.centroidOpacity.a ) );
+	if ( op < 0.004 ) return;
+	vec3 invSig = 1.0 / max( vec3( 1e-5 ), exp( clamp( sp.scale.xyz, vec3( -12.0 ), vec3( 4.0 ) ) ) );
+	mat3 Rt	    = transpose( quatToMat3( sp.rotation ) );
+	vec3 oL	    = ( Rt * ( ro - sp.centroidOpacity.xyz ) ) * invSig;
+	vec3 dL	    = ( Rt * rd ) * invSig;
+	float a = dot( dL, dL ), b = dot( oL, dL );
+	float t = -b / a;
+	if ( t <= 0.02 || t >= bestT ) return;
+	vec3 pC	 = oL + t * dL;
+	float d2 = dot( pC, pC );
+	if ( d2 > 8.0 ) return; // s = 2*sqrt(2) ~= 2.828 (Sun et al. 2025 Eq. 2)
+	float alpha = min( 0.99, op * exp( -0.5 * d2 ) );
+	if ( rand01() < alpha ) {
+		bestT	= t;
+		bestCol = evalSH( sp, normalize( sp.centroidOpacity.xyz - ro ) );
+	}
+}
+
+bool iEllipsoid3Sigma( vec3 ro, vec3 rd, GaussianSplatPacked sp, inout float bestT, inout vec3 bestN, inout vec3 bestCol ) {
+	float alpha = 1.0 / ( 1.0 + exp( -sp.centroidOpacity.a ) );
+	if ( alpha < cfg.opacityCutoff ) return false;
+	vec3 invRad = 1.0 / max( vec3( 1e-5 ), 3.0 * exp( clamp( sp.scale.xyz, vec3( -12.0 ), vec3( 4.0 ) ) ) );
+	mat3 R	    = quatToMat3( sp.rotation );
+	mat3 Rt	    = transpose( R );
+	vec3 oL	    = ( Rt * ( ro - sp.centroidOpacity.xyz ) ) * invRad;
+	vec3 dL	    = ( Rt * rd ) * invRad;
+	float a = dot( dL, dL ), b = dot( oL, dL ), tC = -b / a;
+	vec3 pC	 = oL + tC * dL;
+	float d2 = dot( pC, pC );
+	if ( d2 > 1.0 ) return false;
+	float t = tC - sqrt( max( 0.0, ( 1.0 - d2 ) / a ) );
+	if ( t > 1e-4 && t < bestT ) {
+		bestT = t;
+		bestN = normalize( R * ( ( oL + t * dL ) * invRad ) );
+		if ( dot( bestN, rd ) > 0.0 ) bestN = -bestN;
+		bestCol = clamp( 0.28209479 * sp.harmonics[ 0 ].xyz + vec3( 0.5 ), 0.0, 1.0 );
+		return true;
+	}
+	return false;
+}
+
+void main() {
+	ivec2 px = ivec2( gl_GlobalInvocationID.xy );
+	if ( cfg.renderMode == 4u ) {
+		uint rayIdx = gl_GlobalInvocationID.x;
+		if ( rayIdx >= ( pc.flags >> 1u ) ) return;
+		rngState = pc.wangSeed ^ ( rayIdx * 747796405u + pc.frame * 2891336453u );
+		px	 = ivec2( int( rand01() * float( cfg.splatFramebufferSize.x ) ), int( rand01() * float( cfg.splatFramebufferSize.y ) ) );
+		px	 = clamp( px, ivec2( 0 ), cfg.splatFramebufferSize - ivec2( 1 ) );
+	} else {
+		if ( px.x >= cfg.splatFramebufferSize.x || px.y >= cfg.splatFramebufferSize.y ) return;
+	}
+	vec3 bg = vec3( 0.055, 0.043, 0.094 );
+	if ( cfg.numSplats == 0u ) {
+		if ( cfg.renderMode != 4u ) imageStore( outImage, px, vec4( bg, 1.0 ) );
+		return;
+	}
+	vec2 jitter = ( cfg.renderMode == 4u ) ? ( vec2( rand01(), rand01() ) - 0.5 ) : vec2( 0.0 );
+	vec2 ndc    = ( ( vec2( px ) + 0.5 + jitter ) / vec2( cfg.splatFramebufferSize ) ) * 2.0 - 1.0;
+	vec3 ro	    = cfg.cameraPosition.xyz;
+	vec4 pFar   = cfg.invViewProj * vec4( ndc, 0.5, 1.0 );
+	vec3 rd	    = normalize( ( pFar.xyz / pFar.w ) - ro );
+	if ( cfg.renderMode == 4u && cfg.apertureRadius > 1e-6 ) {
+		float radialNorm = clamp( length( ndc ), 0.0, 1.0 );
+		float wideBias	 = 1.0 - radialNorm * radialNorm;
+		float curveScale = 1.0 + wideBias * wideBias;
+		vec3 focusPoint	 = ro + rd * cfg.focusDistance;
+		float lensRadius = sqrt( rand01() ) * cfg.apertureRadius * curveScale;
+		float lensAngle	 = 6.2831853 * rand01();
+		vec3 cameraRight = vec3( cfg.viewMatrix[ 0 ][ 0 ], cfg.viewMatrix[ 1 ][ 0 ], cfg.viewMatrix[ 2 ][ 0 ] );
+		vec3 cameraUp	 = vec3( cfg.viewMatrix[ 0 ][ 1 ], cfg.viewMatrix[ 1 ][ 1 ], cfg.viewMatrix[ 2 ][ 1 ] );
+		ro += ( cameraRight * cos( lensAngle ) + cameraUp * sin( lensAngle ) ) * lensRadius;
+		rd = normalize( focusPoint - ro );
+	}
+	vec3 invRd =
+	    1.0 / vec3( abs( rd.x ) > 1e-7 ? rd.x : ( rd.x >= 0.0 ? 1e-7 : -1e-7 ), abs( rd.y ) > 1e-7 ? rd.y : ( rd.y >= 0.0 ? 1e-7 : -1e-7 ),
+			abs( rd.z ) > 1e-7 ? rd.z : ( rd.z >= 0.0 ? 1e-7 : -1e-7 ) );
+	float bestT = 1e20;
+	vec3 bestN = vec3( 0, 1, 0 ), bestCol = bg;
+	uint stack[ 128 ];
+	int sp	     = 0;
+	uint nodeIdx = 0u;
+	uint steps   = 0u;
+	while ( true ) {
+		steps++;
+		bvhGpuNode_t node = nodes[ nodeIdx ];
+		if ( node.triCount > 0u ) {
+			for ( uint i = 0u; i < node.triCount; ++i ) {
+				steps++;
+				if ( cfg.renderMode == 4u )
+					testStochasticGaussian( splats[ node.leftFirst + i ], ro, rd, bestT, bestCol );
+				else
+					iEllipsoid3Sigma( ro, rd, splats[ node.leftFirst + i ], bestT, bestN, bestCol );
+			}
+			if ( sp <= 0 ) break;
+			nodeIdx = stack[ --sp ];
+			continue;
+		}
+		uint l = node.leftFirst, r = l + 1u;
+		float dL = intersectAABB( ro, invRd, nodes[ l ].aabbMin, nodes[ l ].aabbMax, bestT );
+		float dR = intersectAABB( ro, invRd, nodes[ r ].aabbMin, nodes[ r ].aabbMax, bestT );
+		if ( dL < 1e29 && dR < 1e29 ) {
+			if ( sp < 127 ) stack[ sp++ ] = ( dL <= dR ) ? r : l;
+			nodeIdx = ( dL <= dR ) ? l : r;
+		} else if ( dL < 1e29 )
+			nodeIdx = l;
+		else if ( dR < 1e29 )
+			nodeIdx = r;
+		else {
+			if ( sp <= 0 ) break;
+			nodeIdx = stack[ --sp ];
+		}
+	}
+	if ( ( pc.flags & 1u ) != 0u ) {
+		float t = clamp( log2( 1.0 + float( steps ) ) / log2( 1.0 + float( max( 1u, pc.maxSteps ) ) ), 0.0, 1.0 );
+		vec3 c0 = vec3( 0.05, 0.04, 0.14 ), c1 = vec3( 0.12, 0.45, 0.95 ), c2 = vec3( 0.20, 0.95, 0.65 );
+		vec3 c3 = vec3( 0.98, 0.90, 0.20 ), c4 = vec3( 0.98, 0.18, 0.22 );
+		vec3 heat = ( t < 0.25 )   ? mix( c0, c1, t * 4.0 )
+			    : ( t < 0.50 ) ? mix( c1, c2, ( t - 0.25 ) * 4.0 )
+			    : ( t < 0.75 ) ? mix( c2, c3, ( t - 0.50 ) * 4.0 )
+					   : mix( c3, c4, ( t - 0.75 ) * 4.0 );
+		imageStore( outImage, px, vec4( heat, 1.0 ) );
+		return;
+	}
+	if ( cfg.renderMode == 4u ) {
+		uvec3 q = uvec3( clamp( bestCol, 0.0, 1.0 ) * 1024.0 + 0.5 );
+		imageAtomicAdd( rTally, px, q.r );
+		imageAtomicAdd( gTally, px, q.g );
+		imageAtomicAdd( bTally, px, q.b );
+		imageAtomicAdd( cTally, px, 1u );
+		return;
+	}
+	vec3 outRgb = ( bestT < 1e19 ) ? bestCol * ( 0.45 + 0.55 * max( dot( bestN, -rd ), 0.0 ) ) : bg;
+	imageStore( outImage, px, vec4( outRgb, 1.0 ) );
+}
