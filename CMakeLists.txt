@@ -78,20 +78,8 @@ target_link_libraries( violetEngine PUBLIC
 	tinyexr_lib
 )
 
-# Auto-discover all projects in projects/*/main.cpp
-file( GLOB_RECURSE PROJECT_MAINS CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/projects/*/main.cpp" )
+# Build unified Violet executable containing core engine and all projects
+file( GLOB_RECURSE PROJECT_SOURCES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/projects/*/*.cpp" )
 
-foreach( MAIN_FILE ${PROJECT_MAINS} )
-	get_filename_component( PROJECT_DIR ${MAIN_FILE} DIRECTORY )
-	get_filename_component( PROJECT_NAME ${PROJECT_DIR} NAME )
-
-	file( GLOB_RECURSE PROJECT_SOURCES CONFIGURE_DEPENDS "${PROJECT_DIR}/*.cpp" )
-
-	add_executable( ${PROJECT_NAME} ${PROJECT_SOURCES} )
-	target_link_libraries( ${PROJECT_NAME} PRIVATE violetEngine )
-	target_include_directories( ${PROJECT_NAME} PRIVATE "${PROJECT_DIR}" )
-	target_compile_definitions( ${PROJECT_NAME} PRIVATE APP_DIR="${PROJECT_DIR}" )
-endforeach()
-
-
-
+add_executable( Violet src/main.cpp ${PROJECT_SOURCES} )
+target_link_libraries( Violet PRIVATE violetEngine )
