@@ -53,17 +53,19 @@ struct gaussianSplatApp_t {
 	pipelineManager_t* pipelines = nullptr;
 	win98Manager_t* gui	     = nullptr;
 	textRenderer_t* text	     = nullptr;
-	allocatedBuffer_t splatsBuffer{}, indicesBuffer{}, configBuffer{}, bvhNodeBuffer{}, sortedSplatsBuffer{};
-	tinybvh::BVH cpuBvh;
-	allocatedImage_t* targetDrawImg = nullptr;
-	bindlessRegistry_t* bindlessRef = nullptr;
-	allocatedImage_t adamR{}, adamG{}, adamB{}, adamC{}, adamOut{};
-	uint32_t adamTexId = bindless::INVALID_HANDLE, adamW = 0, adamH = 0, bvhNodeCount = 0;
-	uint64_t totalSparseRays = 0;
-	glm::mat4 prevCamView{ 0.0f };
-	uint32_t prevRenderMode = 99u;
-	int prevRayBudget	= 0;
-	std::vector< gaussianSplatPacked_t > splats;
+	allocatedBuffer_t splatsBuffer{};
+allocatedBuffer_t indicesBuffer{};
+allocatedBuffer_t configBuffer{};
+allocatedBuffer_t bvhNodeBuffer{};
+allocatedBuffer_t sortedSplatsBuffer{};
+tinybvh::BVH cpuBvh;
+allocatedImage_t* targetDrawImg = nullptr;
+adamUpsampler_t* adamRef        = nullptr;
+uint32_t bvhNodeCount           = 0;
+glm::mat4 prevCamView{ 0.0f };
+uint32_t prevRenderMode         = 99u;
+int prevRayBudget               = 0;
+std::vector< gaussianSplatPacked_t > splats;
 	std::vector< uint32_t > indices;
 	std::vector< splatEntry_t > entries;
 	int selectedIdx = 0, loadedIdx = -1, shDegree = 0;
@@ -125,7 +127,7 @@ struct gaussianSplatApp_t {
 		splats.clear();
 		indices.clear();
 		loadedIdx	= -1;
-		totalSparseRays = 0;
+		if ( adamRef ) adamRef->accumulatedRays = 0;
 		customFocusDist = -1.0f;
 	}
 
@@ -305,7 +307,7 @@ struct gaussianSplatApp_t {
 		}
 	}
 	void init( vulkanContext_t* ctx, pipelineManager_t* pm, win98Manager_t* gm, textRenderer_t* tr, textureManager_t& textures,
-		   allocatedImage_t* drawImg, allocatedImage_t* pickImg, allocatedImage_t* depthImg, bindlessRegistry_t* reg = nullptr ) {
+		   allocatedImage_t* drawImg, allocatedImage_t* pickImg, allocatedImage_t* depthImg, adamUpsampler_t* adamPtr = nullptr ) {
 		vkCtx	  = ctx;
 		pipelines = pm;
 		gui	  = gm;
@@ -328,8 +330,8 @@ struct gaussianSplatApp_t {
 
 		rasterConfig_t cfg{};
 		cfg.name	   = "Demo_GaussianSplats";
-		cfg.shaderPathVert = PROJECT_ROOT_DIR "/projects/Demo/shaders/splat.vert";
-		cfg.shaderPathFrag = PROJECT_ROOT_DIR "/projects/Demo/shaders/splat.frag";
+		cfg.shaderPathVert = PROJECT_ROOT_DIR "/projects/Demos/GaussianSplats/shaders/splat.vert";
+		cfg.shaderPathFrag = PROJECT_ROOT_DIR "/projects/Demos/GaussianSplats/shaders/splat.frag";
 		cfg.drawImage	   = drawImg;
 		cfg.pickImage	   = pickImg;
 		cfg.depthImage	   = depthImg;
@@ -342,46 +344,21 @@ struct gaussianSplatApp_t {
 				     [ this ]() { return resource_t( configBuffer.buffer ); } } };
 		pipelines->add( cfg );
 
-		targetDrawImg = drawImg;
-		bindlessRef   = reg;
+		targetDrawImg = drawImg; adamRef = adamPtr;
 		computeConfig_t rtCfg{};
 		rtCfg.name	  = "Demo_GaussianSplatsRT";
-		rtCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/Demo/shaders/splatRaytrace.comp";
+		rtCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/Demos/GaussianSplats/shaders/splatRaytrace.comp";
 		rtCfg.descriptors = {
 		    { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( targetDrawImg ); } },
 		    { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( bvhNodeBuffer.buffer ); } },
 		    { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( sortedSplatsBuffer.buffer ); } },
 		    { 3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sizeof( splatsGpuConfig_t ), 0,
 		      [ this ]() { return resource_t( configBuffer.buffer ); } },
-		    { 4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamR ); } },
-		    { 5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamG ); } },
-		    { 6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamB ); } },
-		    { 7, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamC ); } } };
+		    { 4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamRef->tallyR ); } },
+		    { 5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamRef->tallyG ); } },
+		    { 6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamRef->tallyB ); } },
+		    { 7, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamRef->tallyCount ); } } };
 		pipelines->add( rtCfg );
-
-		computeConfig_t acCfg{};
-		acCfg.name	  = "Demo_AdamCopy";
-		acCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/Demo/shaders/adamCopy.comp";
-		acCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamR ); } },
-				      { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamG ); } },
-				      { 2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamB ); } },
-				      { 3, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamC ); } },
-				      { 4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamOut, 0 ); } },
-				      { 5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( targetDrawImg ); } } };
-		pipelines->add( acCfg );
-
-		computeConfig_t asCfg{};
-		asCfg.name	  = "Demo_AdamSweep";
-		asCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/Demo/shaders/adamSweep.comp";
-		asCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, []() { return resource_t(); } },
-				      { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, []() { return resource_t(); } } };
-		pipelines->add( asCfg );
-
-		computeConfig_t apCfg{};
-		apCfg.name	  = "Demo_AdamPresent";
-		apCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/Demo/shaders/adamPresent.comp";
-		apCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( targetDrawImg ); } } };
-		pipelines->add( apCfg );
 
 		win98Window_t bw{};
 		bw.id		 = "splatBrowserWin";
@@ -642,128 +619,32 @@ struct gaussianSplatApp_t {
 		if ( mode == 3u || mode == 4u ) {
 			auto* rtPipe = pipelines->get( "Demo_GaussianSplatsRT" );
 			if ( rtPipe && bvhNodeBuffer.buffer && sortedSplatsBuffer.buffer ) {
-				int budget     = std::max( 256, gui->getInt( "splatBrowserWin", "sldRays" ) );
-				bool needReset = ( view != prevCamView || focusResetPending || mode != prevRenderMode || budget != prevRayBudget ||
-						   apertureRadius != prevAperture || adamW != ext.width || adamH != ext.height );
-				if ( adamW != ext.width || adamH != ext.height ) {
-					vkDeviceWaitIdle( vkCtx->device );
-					if ( adamTexId != bindless::INVALID_HANDLE && bindlessRef ) {
-						bindlessRef->unregisterSampledImage( adamTexId );
-						adamTexId = bindless::INVALID_HANDLE;
-					}
-					for ( auto* im : { &adamR, &adamG, &adamB, &adamC, &adamOut } )
-						if ( im->image ) {
-							vkCtx->destroyImage( *im );
-							*im = {};
-						}
-					adamW	     = ext.width;
-					adamH	     = ext.height;
-					uint32_t pot = 1u;
-					while ( pot < std::max( adamW, adamH ) )
-						pot <<= 1u;
-					adamR	= vkCtx->createImage( { adamW, adamH, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_STORAGE_BIT, "AdamR" );
-					adamG	= vkCtx->createImage( { adamW, adamH, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_STORAGE_BIT, "AdamG" );
-					adamB	= vkCtx->createImage( { adamW, adamH, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_STORAGE_BIT, "AdamB" );
-					adamC	= vkCtx->createImage( { adamW, adamH, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_STORAGE_BIT, "AdamC" );
-					adamOut = vkCtx->createImage( { pot, pot, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
-								      VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "AdamOut", true );
-					if ( bindlessRef )
-						adamTexId = bindlessRef->registerSampledImage( adamOut.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
-				}
-				vk::transitionImage( cmd, *targetDrawImg, VK_IMAGE_LAYOUT_GENERAL );
-				rtPipe->descriptors[ 1 ].size = size_t( bvhNodeCount ) * sizeof( tinybvh::BVH::BVHNode );
-				rtPipe->descriptors[ 2 ].size = splats.size() * sizeof( gaussianSplatPacked_t );
-				if ( mode == 4u ) {
-					auto* copyPipe	  = pipelines->get( "Demo_AdamCopy" );
-					auto* sweepPipe	  = pipelines->get( "Demo_AdamSweep" );
-					auto* presentPipe = pipelines->get( "Demo_AdamPresent" );
-					uint32_t szPack	  = ( adamW & 0xFFFFu ) | ( ( adamH & 0xFFFFu ) << 16u );
-					if ( needReset && copyPipe ) {
-						prevCamView		       = view;
-						focusResetPending	       = false;
-						prevRenderMode		       = mode;
-						prevRayBudget		       = budget;
-						prevAperture		       = apertureRadius;
-						totalSparseRays		       = 0;
-						copyPipe->pushConstants.param0 = 1u;
-						copyPipe->pushConstants.param1 = szPack;
-						copyPipe->computeCfg.dispatch  = [ w = adamOut.extent.width ]( VkCommandBuffer c ) {
-							 vkCmdDispatch( c, ( w + 15u ) / 16u, ( w + 15u ) / 16u, 1u );
-						};
-						copyPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
-					}
-					rtPipe->computeCfg.dispatch = [ n = uint32_t( budget ) ]( VkCommandBuffer c ) {
-						vkCmdDispatch( c, ( n + 255u ) / 256u, 1u, 1u );
-					};
-					rtPipe->pushConstants.param0 =
-					    uint32_t( gui->getInt( "splatBrowserWin", "chkBvhCost" ) ) | ( uint32_t( budget ) << 1u );
-					rtPipe->pushConstants.param1 = uint32_t( std::max( 1, gui->getInt( "splatBrowserWin", "sldMaxSteps" ) ) );
-					rtPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
-					totalSparseRays += uint64_t( budget );
-					bool fullCov	       = ( totalSparseRays >= uint64_t( double( adamW ) * double( adamH ) * 4.61 ) );
-					uint32_t denoiseLevels = uint32_t( std::clamp( gui->getInt( "splatBrowserWin", "sldAdamDenoise" ), 0, 4 ) );
-					uint32_t maxPyramidMip = ( adamOut.numMips > 0u ) ? ( adamOut.numMips - 1u ) : 0u;
-					uint32_t minMip	       = std::min( denoiseLevels, maxPyramidMip );
-					uint32_t activeMips    = fullCov ? minMip : maxPyramidMip;
-					uint32_t startMip      = minMip;
-
-					if ( copyPipe ) {
-						copyPipe->pushConstants.param0 = ( fullCov && activeMips == 0u ) ? 2u : 0u;
-						copyPipe->pushConstants.param1 = szPack;
-						copyPipe->computeCfg.dispatch  = [ width = adamOut.extent.width ]( VkCommandBuffer cmdBuf ) {
-							 vkCmdDispatch( cmdBuf, ( width + 15u ) / 16u, ( width + 15u ) / 16u, 1u );
-						};
-						copyPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
-					}
-					if ( ( !fullCov || activeMips > 0u ) && sweepPipe && presentPipe ) {
-						uint32_t mipWidth = adamOut.extent.width;
-						for ( uint32_t mip = 0; mip < activeMips; ++mip ) {
-							vk::syncImage( cmd, adamOut, VK_IMAGE_LAYOUT_GENERAL );
-							sweepPipe->descriptors[ 0 ].get = [ this, mip ]() { return resource_t( &adamOut, mip ); };
-							sweepPipe->descriptors[ 1 ].get = [ this, mip ]() {
-								return resource_t( &adamOut, mip + 1u );
-							};
-							sweepPipe->computeCfg.dispatch =
-							    [ dim = std::max( 1u, mipWidth / 2u ) ]( VkCommandBuffer cmdBuf ) {
-								    vkCmdDispatch( cmdBuf, ( dim + 15u ) / 16u, ( dim + 15u ) / 16u, 1u );
-							    };
-							sweepPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
-							mipWidth /= 2u;
-						}
-						VkImageMemoryBarrier2 sampleBarrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
-						sampleBarrier.srcStageMask     = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-						sampleBarrier.srcAccessMask    = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-						sampleBarrier.dstStageMask     = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-						sampleBarrier.dstAccessMask    = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-						sampleBarrier.oldLayout	       = VK_IMAGE_LAYOUT_GENERAL;
-						sampleBarrier.newLayout	       = VK_IMAGE_LAYOUT_GENERAL;
-						sampleBarrier.image	       = adamOut.image;
-						sampleBarrier.subresourceRange = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
-						VkDependencyInfo barrierDep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-						barrierDep.imageMemoryBarrierCount = 1;
-						barrierDep.pImageMemoryBarriers	   = &sampleBarrier;
-						vkCmdPipelineBarrier2( cmd, &barrierDep );
-
-						uint32_t bilinearBit = uint32_t( gui->getInt( "splatBrowserWin", "chkAdamBilinear" ) != 0 );
-						presentPipe->pushConstants.param0 =
-						    ( adamTexId & 0xFFFFu ) | ( ( startMip & 0xFFu ) << 16u ) | ( bilinearBit << 24u );
-						presentPipe->pushConstants.param1 = szPack;
-						presentPipe->computeCfg.dispatch  = [ ext ]( VkCommandBuffer cmdBuf ) {
-							 vkCmdDispatch( cmdBuf, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u );
-						};
-						presentPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
-					}
-				} else {
-					rtPipe->computeCfg.dispatch = [ ext ]( VkCommandBuffer c ) {
-						vkCmdDispatch( c, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u );
-					};
-					rtPipe->pushConstants.param0 = uint32_t( gui->getInt( "splatBrowserWin", "chkBvhCost" ) );
-					rtPipe->pushConstants.param1 = uint32_t( std::max( 1, gui->getInt( "splatBrowserWin", "sldMaxSteps" ) ) );
-					rtPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
-				}
-			}
-			return;
-		}
+int budget      = std::max( 256, gui->getInt( "splatBrowserWin", "sldRays" ) );
+bool resized    = ( mode == 4u && adamRef ) ? adamRef->ensureSize( ext.width, ext.height ) : false;
+bool needReset  = ( resized || view != prevCamView || focusResetPending || mode != prevRenderMode || budget != prevRayBudget || apertureRadius != prevAperture );
+vk::transitionImage( cmd, *targetDrawImg, VK_IMAGE_LAYOUT_GENERAL );
+rtPipe->descriptors[ 1 ].size = size_t( bvhNodeCount ) * sizeof( tinybvh::BVH::BVHNode );
+rtPipe->descriptors[ 2 ].size = splats.size() * sizeof( gaussianSplatPacked_t );
+if ( mode == 4u && adamRef ) {
+if ( needReset ) {
+prevCamView = view; focusResetPending = false; prevRenderMode = mode; prevRayBudget = budget; prevAperture = apertureRadius;
+adamRef->reset( cmd, alloc, seed, frame );
+}
+rtPipe->computeCfg.dispatch  = [ rayCount = uint32_t( budget ) ]( VkCommandBuffer c ) { vkCmdDispatch( c, ( rayCount + 255u ) / 256u, 1u, 1u ); };
+rtPipe->pushConstants.param0 = uint32_t( gui->getInt( "splatBrowserWin", "chkBvhCost" ) ) | ( uint32_t( budget ) << 1u );
+rtPipe->pushConstants.param1 = uint32_t( std::max( 1, gui->getInt( "splatBrowserWin", "sldMaxSteps" ) ) );
+rtPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
+adamRef->resolve( cmd, alloc, seed, frame, uint32_t( budget ), gui->getInt( "splatBrowserWin", "sldAdamDenoise" ),
+  gui->getInt( "splatBrowserWin", "chkAdamBilinear" ) != 0 );
+} else {
+rtPipe->computeCfg.dispatch  = [ ext ]( VkCommandBuffer c ) { vkCmdDispatch( c, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u ); };
+rtPipe->pushConstants.param0 = uint32_t( gui->getInt( "splatBrowserWin", "chkBvhCost" ) );
+rtPipe->pushConstants.param1 = uint32_t( std::max( 1, gui->getInt( "splatBrowserWin", "sldMaxSteps" ) ) );
+rtPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
+}
+}
+return;
+}
 		pipe->descriptors[ 0 ].size = indices.size() * sizeof( uint32_t );
 		pipe->descriptors[ 1 ].size = splats.size() * sizeof( gaussianSplatPacked_t );
 		pipe->rasterCfg.dispatch    = [ n = uint32_t( splats.size() ) * 6u ]( VkCommandBuffer c ) { vkCmdDraw( c, n, 1, 0, 0 ); };
@@ -771,11 +652,7 @@ struct gaussianSplatApp_t {
 	}
 	void shutdown() {
 		unloadScene();
-		for ( auto* im : { &adamR, &adamG, &adamB, &adamC, &adamOut } )
-			if ( vkCtx && im->image ) {
-				vkCtx->destroyImage( *im );
-				*im = {};
-			}
+		
 		if ( vkCtx && configBuffer.buffer ) {
 			vkCtx->destroyBuffer( configBuffer );
 			configBuffer = {};

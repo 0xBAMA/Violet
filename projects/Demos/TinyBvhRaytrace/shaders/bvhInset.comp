@@ -1,0 +1,217 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#include "bindlessTypes.h"
+
+layout( local_size_x = 16, local_size_y = 16, local_size_z = 1 ) in;
+layout( set = 1, binding = 0, rgba16f ) uniform image2D outImg;
+
+struct bvhGpuNode_t {
+vec3 aabbMin;
+uint leftFirst;
+vec3 aabbMax;
+uint triCount;
+};
+struct bvhPrimitive_t {
+vec4 p0;
+vec4 p1;
+vec4 p2;
+vec4 color;
+};
+
+layout( set = 1, binding = 1, std430 ) readonly buffer BvhNodes { bvhGpuNode_t nodes[]; };
+layout( set = 1, binding = 2, std430 ) readonly buffer BvhPrims { bvhPrimitive_t prims[]; };
+layout( push_constant ) uniform PushConstants {
+uint nodeCount;
+uint frame;
+uint param0;
+uint param1;
+} pc;
+
+float iAABB( vec3 ro, vec3 invRd, vec3 bmin, vec3 bmax, float maxT ) {
+vec3 t0 = ( bmin - ro ) * invRd, t1 = ( bmax - ro ) * invRd;
+vec3 tmin = min( t0, t1 ), tmax = max( t0, t1 );
+float tNear = max( max( tmin.x, tmin.y ), max( tmin.z, 0.0 ) );
+float tFar  = min( min( tmax.x, tmax.y ), min( tmax.z, maxT ) );
+return ( tFar >= tNear ) ? tNear : 1e30;
+}
+
+float iSphere( vec3 ro, vec3 rd, vec3 c, float r, out vec3 n ) {
+vec3 oc = ro - c;
+float b = dot( oc, rd ), h = b * b - ( dot( oc, oc ) - r * r );
+if ( h < 0.0 ) return -1.0;
+float sq = sqrt( h ), t = -b - sq;
+if ( t <= 1e-4 ) t = -b + sq;
+if ( t <= 1e-4 ) return -1.0;
+n = normalize( ( ro + t * rd ) - c );
+if ( dot( n, rd ) > 0.0 ) n = -n;
+return t;
+}
+
+float iSphericalCap( vec3 ro, vec3 rd, vec3 c, float r, vec3 ax, float cosA, out vec3 n ) {
+vec3 oc = ro - c;
+float b = dot( oc, rd ), h = b * b - ( dot( oc, oc ) - r * r );
+if ( h < 0.0 ) return -1.0;
+float sq = sqrt( h );
+float ts[ 2 ] = float[ 2 ]( -b - sq, -b + sq );
+for ( int k = 0; k < 2; ++k ) {
+if ( ts[ k ] > 1e-4 ) {
+vec3 p = ro + ts[ k ] * rd, nrm = normalize( p - c );
+if ( dot( nrm, ax ) >= cosA ) {
+n = ( dot( nrm, rd ) > 0.0 ) ? -nrm : nrm;
+return ts[ k ];
+}
+}
+}
+return -1.0;
+}
+float iRoundCone( vec3 ro, vec3 rd, vec3 pa, vec3 pb, float ra, float rb, out vec3 n ) {
+vec3 seg  = pb - pa;
+float len = length( seg );
+vec3 oa   = ro - pa;
+float bestT = 1e20;
+vec3 bestN  = vec3( 0.0 );
+
+{
+float b = dot( rd, oa );
+float h = b * b - ( dot( oa, oa ) - ra * ra );
+if ( h >= 0.0 ) {
+float t = -b - sqrt( h );
+if ( t > 1e-4 && t < bestT ) { bestT = t; bestN = normalize( oa + t * rd ); }
+}
+}
+{
+vec3 ob = ro - pb;
+float b = dot( rd, ob );
+float h = b * b - ( dot( ob, ob ) - rb * rb );
+if ( h >= 0.0 ) {
+float t = -b - sqrt( h );
+if ( t > 1e-4 && t < bestT ) { bestT = t; bestN = normalize( ob + t * rd ); }
+}
+}
+if ( len > 1e-6 ) {
+vec3 ba     = seg / len;
+float slope = ( rb - ra ) / len;
+float bard  = dot( ba, rd );
+float baoa  = dot( ba, oa );
+vec3 rdPerp = rd - ba * bard;
+vec3 oaPerp = oa - ba * baoa;
+float a  = dot( rdPerp, rdPerp ) - slope * slope * bard * bard;
+float r0 = ra + slope * baoa;
+float b  = dot( rdPerp, oaPerp ) - slope * r0 * bard;
+float c  = dot( oaPerp, oaPerp ) - r0 * r0;
+if ( abs( a ) > 1e-8 ) {
+float h = b * b - a * c;
+if ( h >= 0.0 ) {
+float sq = sqrt( h );
+float roots[ 2 ] = float[ 2 ]( ( -b - sq ) / a, ( -b + sq ) / a );
+for ( int k = 0; k < 2; ++k ) {
+float t = roots[ k ];
+if ( t > 1e-4 && t < bestT && ( a * t + b ) < 0.0 ) {
+float y = baoa + t * bard;
+if ( y >= 0.0 && y <= len ) {
+vec3 pLocal = ( oa + t * rd ) - ba * y;
+float rAtY  = ra + slope * y;
+bestT = t;
+bestN = normalize( pLocal - ba * ( slope * rAtY ) );
+}
+}
+}
+}
+}
+}
+if ( bestT < 1e19 ) { n = ( dot( bestN, rd ) > 0.0 ) ? -bestN : bestN; return bestT; }
+return -1.0;
+}
+
+float iTexQuad( vec3 ro, vec3 rd, bvhPrimitive_t pr, uint texId, out vec3 n, out vec2 uv ) {
+vec3 u = pr.p1.xyz, v = pr.p2.xyz, qN = normalize( cross( u, v ) );
+float denom = dot( rd, qN );
+if ( abs( denom ) < 1e-6 ) return -1.0;
+float t = dot( pr.p0.xyz - ro, qN ) / denom;
+if ( t <= 1e-4 ) return -1.0;
+vec3 rel = ( ro + t * rd ) - pr.p0.xyz;
+float pu = dot( rel, u ) / max( 1e-5, pr.p0.w );
+float pv = dot( rel, v ) / max( 1e-5, pr.p1.w );
+if ( abs( pu ) > 1.0 || abs( pv ) > 1.0 ) return -1.0;
+uv = vec2( pu * 0.5 + 0.5, pv * 0.5 + 0.5 );
+if ( texId != 0xFFFFu ) {
+vec4 s = sampleBindless( texId, SAMPLER_LINEAR_CLAMP, uv );
+if ( s.a < pr.p2.w ) return -1.0;
+}
+n = ( denom < 0.0 ) ? qN : -qN;
+return t;
+}
+
+void main() {
+ivec2 px = ivec2( gl_GlobalInvocationID.xy );
+int w = int( pc.param1 & 0xFFFFu ), h = int( ( pc.param1 >> 16u ) & 0xFFFFu );
+if ( px.x >= w || px.y >= h ) return;
+
+vec2 uv = ( vec2( px ) + 0.5 ) / vec2( w, h );
+int qCol = ( uv.x >= 0.5 ) ? 1 : 0, qRow = ( uv.y >= 0.5 ) ? 1 : 0;
+int quadIdx = qRow * 2 + qCol;
+vec2 qUV = fract( uv * 2.0 );
+
+// Subtle 1px divider crosshair
+if ( abs( px.x - w / 2 ) <= 0 || abs( px.y - h / 2 ) <= 0 ) {
+imageStore( outImg, px, vec4( 0.25, 0.20, 0.38, 1.0 ) );
+return;
+}
+if ( quadIdx == 3 ) {
+imageStore( outImg, px, vec4( 0.045, 0.036, 0.078, 1.0 ) );
+return;
+}
+
+float ar = ( float( w ) * 0.5 ) / max( 1.0, float( h ) * 0.5 );
+vec2 ndc = qUV * 2.0 - 1.0;
+vec3 ro = vec3( 0.0, 0.0, -1.65 );
+vec3 rd = normalize( vec3( ndc.x * ar * 0.62, ndc.y * 0.62, 1.0 ) );
+vec3 invRd = 1.0 / vec3( abs(rd.x)>1e-7?rd.x:1e-7, abs(rd.y)>1e-7?rd.y:1e-7, abs(rd.z)>1e-7?rd.z:1e-7 );
+
+float bestT = 1e20; vec3 bestN = vec3( 0, 1, 0 ), bestCol = vec3( 0.0 );
+uint bestType = 0u, steps = 0u;
+if ( pc.nodeCount > 0u ) {
+uint stk[ 64 ]; int sp = 0; uint ni = 0u;
+while ( true ) {
+steps++;
+bvhGpuNode_t nd = nodes[ ni ];
+if ( nd.triCount > 0u ) {
+for ( uint i = 0u; i < nd.triCount; ++i ) {
+steps++;
+bvhPrimitive_t pr = prims[ nd.leftFirst + i ];
+uint meta = floatBitsToUint( pr.color.w );
+uint pType = meta & 0xFu, texId = ( meta >> 16u ) & 0xFFFFu;
+vec3 nrm = vec3( 0.0 ); vec2 qUv = vec2( 0.0 ); float t = -1.0;
+if ( pType == 0u ) t = iSphere( ro, rd, pr.p0.xyz, pr.p0.w, nrm );
+else if ( pType == 1u ) t = iSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, nrm );
+else if ( pType == 2u || pType == 3u ) t = iRoundCone( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, pr.p1.w, nrm );
+else if ( pType == 4u ) t = iTexQuad( ro, rd, pr, texId, nrm, qUv );
+if ( t > 1e-4 && t < bestT ) {
+bestT = t; bestN = nrm; bestType = pType;
+bestCol = pr.color.rgb;
+if ( pType == 4u && texId != 0xFFFFu ) bestCol *= sampleBindless( texId, SAMPLER_LINEAR_CLAMP, qUv ).rgb;
+}
+}
+if ( sp <= 0 ) break; ni = stk[ --sp ]; continue;
+}
+uint l = nd.leftFirst, r = l + 1u;
+float dL = iAABB( ro, invRd, nodes[ l ].aabbMin, nodes[ l ].aabbMax, bestT );
+float dR = iAABB( ro, invRd, nodes[ r ].aabbMin, nodes[ r ].aabbMax, bestT );
+if ( dL < 1e29 && dR < 1e29 ) { if ( sp < 63 ) stk[ sp++ ] = ( dL <= dR ) ? r : l; ni = ( dL <= dR ) ? l : r; }
+else if ( dL < 1e29 ) ni = l; else if ( dR < 1e29 ) ni = r;
+else { if ( sp <= 0 ) break; ni = stk[ --sp ]; }
+}
+}
+
+vec3 bg = vec3( 0.032, 0.024, 0.056 );
+if ( bestT >= 1e19 ) { imageStore( outImg, px, vec4( bg, 1.0 ) ); return; }
+float diff = 0.35 + 0.65 * max( dot( bestN, normalize( vec3( -0.45, -0.65, -0.60 ) ) ), 0.0 );
+vec3 outRgb = bestCol * diff;
+if ( quadIdx == 0 ) {
+float dNorm = clamp( 1.0 - ( bestT - 1.0 ) * 0.55, 0.12, 1.0 );
+outRgb = vec3( dNorm ) * diff;
+} else if ( quadIdx == 1 ) {
+outRgb = bestN * 0.5 + 0.5;
+}
+imageStore( outImg, px, vec4( outRgb, 1.0 ) );
+}

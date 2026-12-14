@@ -1,4 +1,4 @@
-﻿#ifndef DYNAPAINT_H
+#ifndef DYNAPAINT_H
 #define DYNAPAINT_H
 
 #include "consoleUI.h"
@@ -278,7 +278,7 @@ struct dynaPaintApp_t {
 
 		computeConfig_t cfg{};
 		cfg.name	= "Demo_PaintStroke";
-		cfg.shaderPath	= PROJECT_ROOT_DIR "/projects/Demo/shaders/paintStroke.comp";
+		cfg.shaderPath	= PROJECT_ROOT_DIR "/projects/Demos/DynaDrawPaint/shaders/paintStroke.comp";
 		cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &canvasImg ); } },
 				    { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &baseCanvasImg ); } },
 				    { 2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &strokeCovImg ); } },
@@ -291,8 +291,8 @@ struct dynaPaintApp_t {
 		pw.title	 = "Violet // DynaDraw Paint (1024x768)";
 		pw.x		 = 32;
 		pw.y		 = 28;
-		pw.w		 = 840;
-		pw.h		 = 600;
+		pw.w             = 1300;
+		pw.h             = 900;
 		pw.minW		 = 520;
 		pw.minH		 = 380;
 		pw.visible	 = false;
@@ -366,10 +366,12 @@ struct dynaPaintApp_t {
 		w->visible = true;
 		if ( lyr ) lyr->visible = true;
 
-		w->x = std::clamp( w->x, 0, std::max( 0, int( ext.width ) - w->minW ) );
-		w->y = std::clamp( w->y, 0, std::max( 0, int( ext.height ) - w->minH ) );
-		w->w = std::clamp( w->w, std::min( w->minW, int( ext.width ) ), std::max( 64, int( ext.width ) - w->x ) );
-		w->h = std::clamp( w->h, std::min( w->minH, int( ext.height ) ), std::max( 64, int( ext.height ) - w->y ) );
+		if ( ext.width > 0 && ext.height > 0 ) {
+w->x = std::clamp( w->x, 0, std::max( 0, int( ext.width ) - w->minW ) );
+w->y = std::clamp( w->y, 0, std::max( 0, int( ext.height ) - w->minH ) );
+w->w = std::clamp( w->w, std::min( w->minW, int( ext.width ) ), std::max( 64, int( ext.width ) - w->x ) );
+w->h = std::clamp( w->h, std::min( w->minH, int( ext.height ) ), std::max( 64, int( ext.height ) - w->y ) );
+}
 
 		constexpr int TOP_H    = 32;
 		constexpr int SIDE_W   = 116;
