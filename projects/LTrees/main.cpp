@@ -1,15 +1,16 @@
+#include "projectRegistry.h"
 #include "creatures.h"
 #include "engine.h"
 #include "hydrology.h"
 #include "mpmSoil.h"
 #include "trees.h"
 #include "worldGen.h"
-#include <SDL3/SDL_main.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <glm/gtc/matrix_transform.hpp>
+namespace {
 
 struct gpuVertex_t {
 	glm::vec4 pos;
@@ -488,11 +489,5 @@ struct ltreesApp_t : public engineBase_t {
 	}
 };
 
-int main( int argc, char* argv[] ) {
-	std::filesystem::current_path( PROJECT_ROOT_DIR );
-	ltreesApp_t app;
-	if ( !app.init( "LTrees" ) ) return ( 1 );
-	app.mainLoop();
-	app.shutdown();
-	return ( 0 );
-}
+} // namespace
+VIOLET_REGISTER_PROJECT( "LTrees", "L-System Trees, Hydrology & MPM Soil Simulation", "folderIcon.png", ltreesApp_t, "projects/LTrees/main.cpp", "projects/LTrees/trees.h", "projects/LTrees/hydrology.h", "projects/LTrees/mpmSoil.h", "projects/LTrees/creatures.h", "projects/LTrees/worldGen.h", "projects/LTrees/shaders/mesh.vert", "projects/LTrees/shaders/mesh.frag" );

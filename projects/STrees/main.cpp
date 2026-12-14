@@ -1,6 +1,6 @@
+#include "projectRegistry.h"
 #include "engine.h"
 #include "treeSystem.h"
-#include <SDL3/SDL_main.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -8,6 +8,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <random>
 #include <vector>
+namespace {
 
 struct gpuParticle_t {
 	glm::vec4 posInvMass, prevRadius, velMat, color;
@@ -1168,11 +1169,5 @@ struct sTreesApp_t : public engineBase_t {
 	}
 };
 
-int main( int argc, char* argv[] ) {
-	std::filesystem::current_path( PROJECT_ROOT_DIR );
-	sTreesApp_t app;
-	if ( !app.init( "STrees" ) ) return ( 1 );
-	app.mainLoop();
-	app.shutdown();
-	return ( 0 );
-}
+} // namespace
+VIOLET_REGISTER_PROJECT( "STrees", "XPBD Soft-Body Trees, Canopy & Grass Physics", "folderIcon.png", sTreesApp_t, "projects/STrees/main.cpp", "projects/STrees/treeSystem.h", "projects/STrees/shaders/sim_tree.comp", "projects/STrees/shaders/sim_xpbd.comp", "projects/STrees/shaders/tree_capsule.vert", "projects/STrees/shaders/tree_capsule.frag" );
