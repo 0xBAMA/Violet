@@ -1,23 +1,27 @@
 // =============================================================================
-// mnistLeaderboard.h - YAML Network & Hyperparameter Leaderboard
+// mnistLeaderboard.h - Objective YAML Network & Hyperparameter Leaderboard
 // =============================================================================
 #ifndef MNISTLEADERBOARD_H
 #define MNISTLEADERBOARD_H
 
 #include "cpuNeuralNet.h"
 #include <algorithm>
+#include <charconv>
 #include <ctime>
 #include <filesystem>
 #include <fmt/format.h>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 struct savedModelEntry_t {
 	std::string name;
 	std::string timestamp;
 	float accuracy		    = 0.0f;
+	float loss		    = 0.0f;
 	uint32_t correct	    = 0;
 	uint32_t total		    = 0;
 	uint32_t epoch		    = 0;
@@ -54,7 +58,9 @@ struct mnistLeaderboard_t {
 
 	void sortEntries() {
 		std::sort( entries.begin(), entries.end(), []( const savedModelEntry_t& a, const savedModelEntry_t& b ) {
-			return ( a.accuracy != b.accuracy ) ? ( a.accuracy > b.accuracy ) : ( a.correct > b.correct );
+			if ( a.accuracy != b.accuracy ) return ( a.accuracy > b.accuracy );
+			if ( a.loss != b.loss ) return ( a.loss < b.loss );
+			return ( a.paramCount < b.paramCount );
 		} );
 		if ( entries.size() > 50 ) entries.resize( 50 );
 		if ( entries.empty() )
@@ -63,42 +69,52 @@ struct mnistLeaderboard_t {
 			selectedIdx = std::clamp( selectedIdx, 0, int( entries.size() ) - 1 );
 	}
 
-	bool saveToYaml( const std::filesystem::path& path ) const {
-		std::ofstream out( path, std::ios::binary );
-		if ( !out.is_open() ) return false;
-		out << "# Violet MNIST Neural Network Leaderboard\nmodels:\n";
-		for ( const auto& e : entries ) {
-			out << "  - name: \"" << e.name << "\"\n";
-			out << "    timestamp: \"" << e.timestamp << "\"\n";
-			out << fmt::format( "    accuracy: {:.4f}\n", e.accuracy );
-			out << "    correct: " << e.correct << "\n";
-			out << "    total: " << e.total << "\n";
-			out << "    epoch: " << e.epoch << "\n";
-			out << "    params: " << e.paramCount << "\n";
-			out << fmt::format( "    lr: {:.6f}\n", e.learningRate );
-			out << fmt::format( "    momentum: {:.6f}\n", e.momentum );
-			out << fmt::format( "    weightDecay: {:.6f}\n", e.weightDecay );
-			out << "    activation: " << int( e.activation ) << "\n";
-			out << "    topology: [";
+	mutable std::mutex saveMtx;
+	mutable std::jthread saveWorker;
+
+	static void writeYamlSnapshot( std::vector< savedModelEntry_t > snapshot, std::filesystem::path path ) {
+		std::string buf;
+		buf.reserve( snapshot.size() * 65536 );
+		buf += "# Violet MNIST Neural Network Leaderboard\nmodels:\n";
+		char numBuf[ 64 ];
+		for ( const auto& e : snapshot ) {
+			buf += "  - name: \"" + e.name + "\"\n";
+			buf += "    timestamp: \"" + e.timestamp + "\"\n";
+			buf += fmt::format( "    accuracy: {:.4f}\n    loss: {:.6f}\n", e.accuracy, e.loss );
+			buf += fmt::format( "    correct: {}\n    total: {}\n    epoch: {}\n    params: {}\n", e.correct, e.total, e.epoch,
+					    e.paramCount );
+			buf += fmt::format( "    lr: {:.6f}\n    momentum: {:.6f}\n    weightDecay: {:.6f}\n    activation: {}\n", e.learningRate,
+					    e.momentum, e.weightDecay, int( e.activation ) );
+			buf += "    topology: [";
 			for ( size_t i = 0; i < e.topology.size(); ++i ) {
-				if ( i > 0 ) out << ", ";
-				out << e.topology[ i ];
+				if ( i > 0 ) buf += ", ";
+				buf += std::to_string( e.topology[ i ] );
 			}
-			out << "]\n    layers:\n";
+			buf += "]\n    layers:\n";
 			for ( size_t l = 0; l < e.layerWeights.size(); ++l ) {
-				out << "      - weights: [";
+				buf += "      - weights: [";
 				for ( size_t i = 0; i < e.layerWeights[ l ].size(); ++i ) {
-					if ( i > 0 ) out << ", ";
-					out << e.layerWeights[ l ][ i ];
+					if ( i > 0 ) buf += ", ";
+					auto res = std::to_chars( numBuf, numBuf + sizeof( numBuf ), e.layerWeights[ l ][ i ] );
+					buf.append( numBuf, res.ptr );
 				}
-				out << "]\n        biases: [";
+				buf += "]\n        biases: [";
 				for ( size_t i = 0; i < e.layerBiases[ l ].size(); ++i ) {
-					if ( i > 0 ) out << ", ";
-					out << e.layerBiases[ l ][ i ];
+					if ( i > 0 ) buf += ", ";
+					auto res = std::to_chars( numBuf, numBuf + sizeof( numBuf ), e.layerBiases[ l ][ i ] );
+					buf.append( numBuf, res.ptr );
 				}
-				out << "]\n";
+				buf += "]\n";
 			}
 		}
+		std::ofstream out( path, std::ios::binary );
+		if ( out.is_open() ) out.write( buf.data(), std::streamsize( buf.size() ) );
+	}
+
+	bool saveToYaml( const std::filesystem::path& path ) const {
+		std::lock_guard lk( saveMtx );
+		if ( saveWorker.joinable() ) saveWorker.join();
+		saveWorker = std::jthread( &mnistLeaderboard_t::writeYamlSnapshot, entries, path );
 		return true;
 	}
 
@@ -114,7 +130,6 @@ struct mnistLeaderboard_t {
 			size_t b = s.find_last_not_of( " \t\r\n\"" );
 			return ( a == std::string::npos ) ? std::string() : s.substr( a, b - a + 1 );
 		};
-
 		auto finalizeModel = [ & ]() {
 			if ( cur.paramCount == 0 ) {
 				for ( size_t i = 0; i + 1 < cur.topology.size(); ++i )
@@ -122,7 +137,6 @@ struct mnistLeaderboard_t {
 			}
 			entries.push_back( std::move( cur ) );
 		};
-
 		while ( std::getline( in, line ) ) {
 			size_t ind = line.find_first_not_of( " \t\r\n" );
 			if ( ind == std::string::npos || line[ ind ] == '#' ) continue;
@@ -138,6 +152,8 @@ struct mnistLeaderboard_t {
 				cur.timestamp = trimStr( s.substr( 10 ) );
 			} else if ( s.rfind( "accuracy:", 0 ) == 0 ) {
 				cur.accuracy = std::stof( trimStr( s.substr( 9 ) ) );
+			} else if ( s.rfind( "loss:", 0 ) == 0 ) {
+				cur.loss = std::stof( trimStr( s.substr( 5 ) ) );
 			} else if ( s.rfind( "correct:", 0 ) == 0 ) {
 				cur.correct = uint32_t( std::stoul( trimStr( s.substr( 8 ) ) ) );
 			} else if ( s.rfind( "total:", 0 ) == 0 ) {
@@ -167,11 +183,26 @@ struct mnistLeaderboard_t {
 		return true;
 	}
 
-	void recordModel( const cpuNeuralNet_t& net, const std::string& runTimestamp, float accuracy, uint32_t correct, uint32_t total,
-			  uint32_t epoch, const std::filesystem::path& yamlPath ) {
+	bool qualifiesForLeaderboard( float accuracy, float lossVal, size_t paramCount ) const {
+		if ( entries.size() < 50 ) return true;
+		const auto& worst = entries.back();
+		if ( accuracy != worst.accuracy ) return ( accuracy > worst.accuracy );
+		if ( lossVal != worst.loss ) return ( lossVal < worst.loss );
+		return ( paramCount <= worst.paramCount );
+	}
+
+	bool recordModel( const cpuNeuralNet_t& net, const std::string& runTimestamp, float accuracy, float lossVal, uint32_t correct, uint32_t total,
+			  uint32_t epoch, const std::filesystem::path& yamlPath, bool allowDuplicate = false ) {
+		size_t pCount = 0;
+		for ( const auto& layer : net.layers )
+			pCount += layer.weights.size() + layer.biases.size();
+
+		if ( !qualifiesForLeaderboard( accuracy, lossVal, pCount ) ) return false;
+
 		savedModelEntry_t e{};
 		e.timestamp    = runTimestamp;
 		e.accuracy     = accuracy;
+		e.loss	       = lossVal;
 		e.correct      = correct;
 		e.total	       = total;
 		e.epoch	       = epoch;
@@ -181,25 +212,29 @@ struct mnistLeaderboard_t {
 		e.activation   = net.hiddenAct;
 		e.topology     = net.topology;
 		e.name	       = fmt::format( "{:.2f}% | {} [Ep{}]", accuracy, activationName( net.hiddenAct ), epoch );
-		e.paramCount   = 0;
+		e.paramCount   = pCount;
 		e.layerWeights.resize( net.layers.size() );
 		e.layerBiases.resize( net.layers.size() );
 		for ( size_t l = 0; l < net.layers.size(); ++l ) {
-			e.paramCount += net.layers[ l ].weights.size() + net.layers[ l ].biases.size();
 			e.layerWeights[ l ] = net.layers[ l ].weights;
 			e.layerBiases[ l ]  = net.layers[ l ].biases;
 		}
 		bool replaced = false;
-		for ( auto& existing : entries ) {
-			if ( !runTimestamp.empty() && existing.timestamp == runTimestamp ) {
-				existing = std::move( e );
-				replaced = true;
-				break;
+		if ( !allowDuplicate ) {
+			for ( auto& existing : entries ) {
+				if ( !runTimestamp.empty() && existing.timestamp == runTimestamp ) {
+					if ( e.accuracy > existing.accuracy || ( e.accuracy == existing.accuracy && e.loss < existing.loss ) ) {
+						existing = std::move( e );
+					}
+					replaced = true;
+					break;
+				}
 			}
 		}
 		if ( !replaced ) entries.push_back( std::move( e ) );
 		sortEntries();
 		saveToYaml( yamlPath );
+		return true;
 	}
 
 	bool applyEntryToNet( int idx, cpuNeuralNet_t& net ) const {

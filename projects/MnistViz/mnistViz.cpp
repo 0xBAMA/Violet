@@ -52,6 +52,7 @@ struct mnistVizApp_t : public engineBase_t {
 	}
 
 	std::vector< uint32_t > activeTopology = { 784u, 256u, 10u };
+	std::vector< uint32_t > trainIndices;
 
 	size_t trainCursor	 = 0;
 	size_t samplesSinceGraph = 0;
@@ -270,21 +271,25 @@ struct mnistVizApp_t : public engineBase_t {
 
 	void evaluateTestSet( const std::string& tag ) {
 		if ( !dataset.loaded || dataset.test.empty() ) return;
-		uint32_t correct = net.evaluateParallel( dataset.test );
-		lastCorrect	 = correct;
-		testAccuracy	 = 100.0f * float( correct ) / float( dataset.test.size() );
+		auto [ correct, fullTestLoss ] = net.evaluateParallel( dataset.test );
+		lastCorrect		       = correct;
+		testAccuracy		       = 100.0f * float( correct ) / float( dataset.test.size() );
 		accHistory.push_back( testAccuracy );
 		if ( accHistory.size() > MAX_HISTORY ) accHistory.erase( accHistory.begin() );
-		pushLog(
-		    fmt::format( "[EVAL] {:<8} | Correct: {}/{} ({:.2f}%) | Loss: {:.4f}", tag, correct, dataset.test.size(), testAccuracy, avgLoss ),
-		    { 115, 235, 165 } );
+		pushLog( fmt::format( "[EVAL] {:<8} | Correct: {}/{} ({:.2f}%) | Test Loss: {:.5f}", tag, correct, dataset.test.size(), testAccuracy,
+				      fullTestLoss ),
+			 { 115, 235, 165 } );
 
-		if ( tag != "Initial" && tag != "SaveRank" && tag != "Loaded" && tag != "Perturb" ) {
+		if ( tag == "SaveRank" ) {
+			leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, fullTestLoss, lastCorrect, uint32_t( dataset.test.size() ),
+						 epoch, leaderboardPath(), true );
+		} else if ( tag != "Initial" && tag != "Loaded" && tag != "Perturb" ) {
 			if ( testAccuracy >= 98.0f && testAccuracy > bestRunAccuracy ) {
 				bestRunAccuracy = testAccuracy;
-				leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, lastCorrect, uint32_t( dataset.test.size() ), epoch,
-							 leaderboardPath() );
-				pushLog( fmt::format( "[BEST] Auto-saved {:.2f}% to leaderboard.yaml!", testAccuracy ), { 245, 215, 110 } );
+				leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, fullTestLoss, lastCorrect,
+							 uint32_t( dataset.test.size() ), epoch, leaderboardPath(), false );
+				pushLog( fmt::format( "[BEST] Auto-saved {:.2f}% (Loss {:.5f}) to leaderboard.yaml!", testAccuracy, fullTestLoss ),
+					 { 245, 215, 110 } );
 			} else if ( testAccuracy > bestRunAccuracy ) {
 				bestRunAccuracy = testAccuracy;
 			}
@@ -492,8 +497,8 @@ struct mnistVizApp_t : public engineBase_t {
 	void saveCurrentToLeaderboard() {
 		if ( !dataset.loaded ) return;
 		evaluateTestSet( "SaveRank" );
-		leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, lastCorrect, uint32_t( dataset.test.size() ), epoch,
-					 leaderboardPath() );
+		leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, avgLoss, lastCorrect, uint32_t( dataset.test.size() ), epoch,
+					 leaderboardPath(), true );
 		pushLog( fmt::format( "[SAVE] Saved model to leaderboard (#1 is {:.2f}%)", leaderboard.entries.front().accuracy ),
 			 { 125, 235, 170 } );
 	}
@@ -645,16 +650,17 @@ struct mnistVizApp_t : public engineBase_t {
 					  { 12, 12, 12 } );
 
 			uint32_t maxCols = uint32_t( std::max( 16, ( listW - 10 ) / 8 ) );
-			std::string hdr	 = fmt::format( "{:<3} {:>6} {:>7} {:<9} {:>7} {:>6} {:>7} {:<14} {}", "RK", "ACC%", "PARAMS", "ACT", "LR",
-							"MOM", "L2", "RUN TIME", "TOPOLOGY" );
+			std::string hdr =
+			    fmt::format( "{:<3} {:>6} {:>8} {:>7} {:<9} {:<14} {}", "RK", "ACC%", "LOSS", "PARAMS", "ACT", "RUN TIME", "TOPOLOGY" );
 			lyr->writeString( { 1, 3 }, hdr.substr( 0, maxCols ), { 215, 190, 255 } );
 
 			if ( leaderboard.entries.empty() ) {
 				lyr->writeString( { 1, 5 }, "No saved networks yet (>=98% auto-saves, or click Save Current).", { 150, 150, 175 } );
 			} else {
 				for ( int r = 0; r < visRows && ( leaderboardScrollRow + r ) < totalRows; ++r ) {
-					int entryIdx	 = leaderboardScrollRow + r;
-					const auto& e	 = leaderboard.entries[ size_t( entryIdx ) ];
+					int entryIdx	    = leaderboardScrollRow + r;
+					const auto& e	    = leaderboard.entries[ size_t( entryIdx ) ];
+					std::string lossStr = ( e.loss > 0.0f ) ? fmt::format( "{:>8.5f}", e.loss ) : " -.-----";
 					std::string pStr = ( e.paramCount >= 1000000 ) ? fmt::format( "{:.2f}M", double( e.paramCount ) / 1000000.0 )
 										       : fmt::format( "{:.1f}k", double( e.paramCount ) / 1000.0 );
 					std::string topoStr;
@@ -662,9 +668,8 @@ struct mnistVizApp_t : public engineBase_t {
 						if ( ti > 0 ) topoStr += "-";
 						topoStr += std::to_string( e.topology[ ti ] );
 					}
-					std::string row = fmt::format( "#{:<2} {:>5.2f}% {:>7} {:<9} {:>7.5f} {:>6.4f} {:>7.5f} {:<14} {}",
-								       entryIdx + 1, e.accuracy, pStr, activationName( e.activation ), e.learningRate,
-								       e.momentum, e.weightDecay, e.timestamp, topoStr );
+					std::string row = fmt::format( "#{:<2} {:>5.2f}% {} {:>7} {:<9} {:<14} {}", entryIdx + 1, e.accuracy, lossStr,
+								       pStr, activationName( e.activation ), e.timestamp, topoStr );
 					glm::ivec3 col =
 					    ( entryIdx == leaderboard.selectedIdx ) ? glm::ivec3{ 255, 255, 255 } : glm::ivec3{ 165, 238, 228 };
 					lyr->writeString( { 1, uint32_t( 4 + r ) }, row.substr( 0, maxCols ), col );
@@ -1139,7 +1144,7 @@ struct mnistVizApp_t : public engineBase_t {
 			net.workerCount = uint32_t( std::max( 1, gui.getInt( "mnistControls", "sldThreads" ) ) );
 			if ( isTraining ) {
 				size_t prevStep = trainCursor / 15000;
-				avgLoss		= net.trainBatch( dataset.train, trainCursor, size_t( batchSize ) );
+				avgLoss		= net.trainBatch( dataset.train, trainCursor, size_t( batchSize ), trainIndices );
 				trainCursor += size_t( batchSize );
 				totalSeen += uint64_t( batchSize );
 				samplesPerSec = ( dt > 1e-5f ) ? ( float( batchSize ) / dt ) : 0.0f;

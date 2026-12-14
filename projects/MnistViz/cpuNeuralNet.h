@@ -129,6 +129,7 @@ struct cpuNeuralNet_t {
 	uint32_t activeJobWorkers	= 0;
 	uint32_t completedJobWorkers	= 0;
 	const mnistSample_t* jobSamples = nullptr;
+	const uint32_t* jobIndices	= nullptr;
 	size_t jobDatasetSize		= 0;
 	size_t jobStartCursor		= 0;
 	size_t jobBatchCount		= 0;
@@ -384,6 +385,7 @@ struct cpuNeuralNet_t {
 			ts.zeroGrads();
 		} else {
 			ts.correctAccum = 0u;
+			ts.lossAccum	= 0.0f;
 		}
 
 		size_t start = ( jobBatchCount * size_t( tid ) ) / size_t( numWorkers );
@@ -391,7 +393,8 @@ struct cpuNeuralNet_t {
 		size_t lastL = layers.size() - 1;
 
 		for ( size_t k = start; k < end; ++k ) {
-			const mnistSample_t& sample = jobSamples[ ( jobStartCursor + k ) % jobDatasetSize ];
+			size_t rawIdx		    = ( jobStartCursor + k ) % jobDatasetSize;
+			const mnistSample_t& sample = jobSamples[ jobIndices ? jobIndices[ rawIdx ] : rawIdx ];
 
 			for ( size_t l = 0; l < layers.size(); ++l ) {
 				std::span< const float > in =
@@ -405,6 +408,7 @@ struct cpuNeuralNet_t {
 			if ( jobEvalMode ) {
 				uint8_t pred = uint8_t( std::distance( outProb.begin(), std::max_element( outProb.begin(), outProb.end() ) ) );
 				if ( pred == sample.label ) ts.correctAccum++;
+				ts.lossAccum += -std::log( std::max( 1e-10f, outProb[ sample.label ] ) );
 				continue;
 			}
 
@@ -430,14 +434,15 @@ struct cpuNeuralNet_t {
 		}
 	}
 
-	uint32_t evaluateParallel( std::span< const mnistSample_t > testSet ) {
-		if ( testSet.empty() || layers.empty() ) return 0u;
+	std::pair< uint32_t, float > evaluateParallel( std::span< const mnistSample_t > testSet ) {
+		if ( testSet.empty() || layers.empty() ) return { 0u, 0.0f };
 		uint32_t activeThreads = std::min< uint32_t >( workerCount, uint32_t( testSet.size() ) );
 		ensurePoolSize( workerCount );
 
 		{
 			std::lock_guard lk( poolMtx );
 			jobSamples	    = testSet.data();
+			jobIndices	    = nullptr;
 			jobDatasetSize	    = testSet.size();
 			jobStartCursor	    = 0;
 			jobBatchCount	    = testSet.size();
@@ -461,13 +466,16 @@ struct cpuNeuralNet_t {
 		}
 
 		uint32_t totalCorrect = 0u;
+		float totalLoss	      = 0.0f;
 		for ( uint32_t t = 0; t < activeThreads; ++t ) {
 			totalCorrect += threadScratch[ t ].correctAccum;
+			totalLoss += threadScratch[ t ].lossAccum;
 		}
-		return ( totalCorrect );
+		return { totalCorrect, totalLoss / float( testSet.size() ) };
 	}
 
-	float trainBatch( std::span< const mnistSample_t > trainSet, size_t startCursor, size_t batchSize ) {
+	float trainBatch( std::span< const mnistSample_t > trainSet, size_t startCursor, size_t batchSize,
+			  std::span< const uint32_t > indices = {} ) {
 		if ( trainSet.empty() || batchSize == 0 || layers.empty() ) return 0.0f;
 		uint32_t activeThreads = std::min< uint32_t >( workerCount, uint32_t( batchSize ) );
 		ensurePoolSize( workerCount );
