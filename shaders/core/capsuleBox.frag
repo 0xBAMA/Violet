@@ -140,7 +140,7 @@ void main() {
 
 	vec3 nrm    = vec3( 0.0 );
 	float rA    = p.aRadius.w;
-	float rB    = ( p.colorAlpha.a > 0.0 ) ? p.colorAlpha.a : rA;
+	float rB    = max( 0.0, p.colorAlpha.a );
 	float alpha = clamp( p.colorB.a, 0.0, 1.0 );
 	if ( alpha <= 0.001 ) discard;
 	if ( alpha < 0.999 ) {
