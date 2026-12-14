@@ -17,6 +17,13 @@
 
 namespace {
 
+struct lossCandle_t {
+	float open  = 0.0f;
+	float high  = 0.0f;
+	float low   = 0.0f;
+	float close = 0.0f;
+};
+
 struct logLine_t {
 	std::string text;
 	glm::ivec3 color{ 225, 225, 235 };
@@ -67,6 +74,10 @@ struct mnistVizApp_t : public engineBase_t {
 	std::array< float, 28 * 28 > blendedPixels{};
 
 	std::vector< float > lossHistory;
+	std::vector< lossCandle_t > lossCandles;
+	float candleOpen = -1.0f;
+	float candleHigh = 0.0f;
+	float candleLow	 = 1e9f;
 	std::vector< float > accHistory;
 	static constexpr size_t MAX_HISTORY = 240;
 
@@ -135,6 +146,10 @@ struct mnistVizApp_t : public engineBase_t {
 		bestRunAccuracy	  = 0.0f;
 		logScrollOffset	  = 0;
 		lossHistory.clear();
+		lossCandles.clear();
+		candleOpen = -1.0f;
+		candleHigh = 0.0f;
+		candleLow  = 1e9f;
 		accHistory.clear();
 		epochStartTime	    = std::chrono::high_resolution_clock::now();
 		currentRunTimestamp = makeNowTimestamp();
@@ -179,86 +194,17 @@ struct mnistVizApp_t : public engineBase_t {
 	void randomizeRunAndHyperparams() {
 		std::mt19937 rng( genSeed() );
 		std::uniform_real_distribution< float > unitDist( 0.0f, 1.0f );
-		std::uniform_int_distribution< int > actDist( 0, 4 );
-		std::uniform_real_distribution< float > momDist( 0.65f, 0.96f );
 
-		// If leaderboard has saved models, pick randomly from the top 10 and mutate 1-2 hidden layers!
-		int topCount = std::min< int >( 10, int( leaderboard.entries.size() ) );
-		if ( topCount > 0 ) {
-			std::uniform_int_distribution< int > topDist( 0, topCount - 1 );
-			int parentIdx	   = topDist( rng );
-			const auto& parent = leaderboard.entries[ size_t( parentIdx ) ];
-			leaderboard.applyEntryToNet( parentIdx, net );
-
-			std::string mutSummary;
-			if ( net.layers.size() >= 2 ) {
-				size_t numHidden = net.layers.size() - 1;
-				int layersToEdit = ( numHidden > 1 && unitDist( rng ) < 0.55f ) ? 2 : 1;
-				std::uniform_int_distribution< size_t > hDist( 0, numHidden - 1 );
-				for ( int m = 0; m < layersToEdit; ++m ) {
-					size_t hIdx = hDist( rng );
-					int count   = std::uniform_int_distribution< int >( 1, 6 )( rng );
-					bool add    = ( unitDist( rng ) < 0.55f );
-					int changed = 0;
-					for ( int c = 0; c < count; ++c ) {
-						if ( add ? net.addNeuronToLayer( hIdx, rng ) : net.removeNeuronFromLayer( hIdx, rng ) ) changed++;
-					}
-					if ( changed > 0 ) {
-						mutSummary += fmt::format( " L{}{}{}", hIdx + 1, add ? "+" : "-", changed );
-					}
-				}
-			}
-
-			// Optionally mutate activation function (35% chance)
-			if ( unitDist( rng ) < 0.35f ) {
-				net.hiddenAct = activationType_e( actDist( rng ) );
-				net.perturbWeights( 0.015f, genSeed() );
-				mutSummary += fmt::format( " Act->{}", activationName( net.hiddenAct ) );
-			} else {
-				net.perturbWeights( 0.006f, genSeed() );
-			}
-
-			// Jiggle hyperparameters around the parent's values
-			float newLr    = std::clamp( parent.learningRate * std::pow( 1.6f, unitDist( rng ) * 2.0f - 1.0f ), 0.0005f, 0.05f );
-			float newMom   = std::clamp( parent.momentum + ( unitDist( rng ) * 0.08f - 0.04f ), 0.50f, 0.97f );
-			float newDecay = std::clamp( parent.weightDecay * std::pow( 2.0f, unitDist( rng ) * 2.0f - 1.0f ), 0.0f, 0.003f );
-
-			net.learningRate = newLr;
-			net.momentum	 = newMom;
-			net.weightDecay	 = newDecay;
-			activeTopology	 = net.topology;
-
-			trainCursor	    = 0;
-			samplesSinceGraph   = 0;
-			epoch		    = 0;
-			totalSeen	    = 0;
-			avgLoss		    = 0.0f;
-			testAccuracy	    = 0.0f;
-			bestRunAccuracy	    = 0.0f;
-			plateauRefAcc	    = 0.0f;
-			stallEpochs	    = 0;
-			rescueStage	    = 0;
-			epochStartTime	    = std::chrono::high_resolution_clock::now();
-			currentRunTimestamp = makeNowTimestamp();
-			shuffleTrainingData();
-
-			gui.setString( "mnistControls", "txtTopo", net.topologyString() );
-			gui.setInt( "mnistControls", "drpActivation", int( net.hiddenAct ) );
-			gui.setFloat( "mnistControls", "sldLr", newLr );
-			gui.setFloat( "mnistControls", "sldMomentum", newMom );
-			gui.setFloat( "mnistControls", "sldDecay", newDecay );
-
-			pushLog( fmt::format( "[MUT ] Child of #{} ({:.2f}%) -> [{}]{}", parentIdx + 1, parent.accuracy, net.topologyString(),
-					      mutSummary ),
-				 { 195, 165, 255 } );
-			pushLog( fmt::format( "[HPRM] Act: {} | LR: {:.5f} | Mom: {:.4f} | L2: {:.5f}", activationName( net.hiddenAct ), newLr,
-					      newMom, newDecay ),
-				 { 145, 215, 255 } );
-			if ( dataset.loaded ) evaluateTestSet( "Initial" );
+		int totalSaved = int( leaderboard.entries.size() );
+		if ( totalSaved > 0 ) {
+			float skewedRank = std::pow( unitDist( rng ), 3.2f );
+			int parentIdx	 = std::clamp( int( std::floor( skewedRank * float( totalSaved ) ) ), 0, totalSaved - 1 );
+			spawnMutantFromLeaderboardEntry( parentIdx );
 			return;
 		}
 
-		// Fallback if leaderboard is empty: generate fresh compact random topology & hyperparams
+		std::uniform_int_distribution< int > actDist( 0, 4 );
+		std::uniform_real_distribution< float > momDist( 0.65f, 0.96f );
 		float newLr    = 0.001f * std::pow( 60.0f, unitDist( rng ) );
 		float newMom   = momDist( rng );
 		float newDecay = ( unitDist( rng ) < 0.20f ) ? 0.0f : ( 0.00001f * std::pow( 200.0f, unitDist( rng ) ) );
@@ -334,7 +280,7 @@ struct mnistVizApp_t : public engineBase_t {
 		    { 115, 235, 165 } );
 
 		if ( tag != "Initial" && tag != "SaveRank" && tag != "Loaded" && tag != "Perturb" ) {
-			if ( testAccuracy > 97.0f && testAccuracy > bestRunAccuracy ) {
+			if ( testAccuracy >= 98.0f && testAccuracy > bestRunAccuracy ) {
 				bestRunAccuracy = testAccuracy;
 				leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, lastCorrect, uint32_t( dataset.test.size() ), epoch,
 							 leaderboardPath() );
@@ -552,25 +498,82 @@ struct mnistVizApp_t : public engineBase_t {
 			 { 125, 235, 170 } );
 	}
 
-	void loadSelectedFromLeaderboard() {
+	void spawnMutantFromLeaderboardEntry( int parentIdx ) {
 		if ( leaderboard.entries.empty() ) return;
-		int idx = std::clamp( leaderboard.selectedIdx, 0, int( leaderboard.entries.size() ) - 1 );
-		if ( leaderboard.applyEntryToNet( idx, net ) ) {
-			activeTopology	    = net.topology;
-			epoch		    = leaderboard.entries[ size_t( idx ) ].epoch;
-			currentRunTimestamp = leaderboard.entries[ size_t( idx ) ].timestamp;
-			gui.setString( "mnistControls", "txtTopo", net.topologyString() );
-			gui.setInt( "mnistControls", "drpActivation", int( net.hiddenAct ) );
-			gui.setFloat( "mnistControls", "sldLr", net.learningRate );
-			gui.setFloat( "mnistControls", "sldMomentum", net.momentum );
-			gui.setFloat( "mnistControls", "sldDecay", net.weightDecay );
-			bestRunAccuracy	  = testAccuracy;
-			uploadedSampleIdx = -1;
-			evaluateTestSet( "Loaded" );
-			pushLog( fmt::format( "[LOAD] Activated rank #{} ({})", idx + 1, leaderboard.entries[ size_t( idx ) ].name ),
-				 { 130, 225, 245 } );
+		parentIdx	   = std::clamp( parentIdx, 0, int( leaderboard.entries.size() ) - 1 );
+		const auto& parent = leaderboard.entries[ size_t( parentIdx ) ];
+		if ( !leaderboard.applyEntryToNet( parentIdx, net ) ) return;
+
+		std::mt19937 rng( genSeed() );
+		std::uniform_real_distribution< float > unitDist( 0.0f, 1.0f );
+		std::uniform_int_distribution< int > actDist( 0, 4 );
+
+		std::string mutSummary;
+		if ( net.layers.size() >= 2 ) {
+			size_t numHidden = net.layers.size() - 1;
+			int layersToEdit = ( numHidden > 1 && unitDist( rng ) < 0.55f ) ? 2 : 1;
+			std::uniform_int_distribution< size_t > hDist( 0, numHidden - 1 );
+			for ( int m = 0; m < layersToEdit; ++m ) {
+				size_t hIdx = hDist( rng );
+				int count   = std::uniform_int_distribution< int >( 1, 6 )( rng );
+				bool add    = ( unitDist( rng ) < 0.32f ); // 68% prune bias for compactness
+				int changed = 0;
+				for ( int c = 0; c < count; ++c ) {
+					if ( add ? net.addNeuronToLayer( hIdx, rng ) : net.removeNeuronFromLayer( hIdx, rng ) ) changed++;
+				}
+				if ( changed > 0 ) {
+					mutSummary += fmt::format( " L{}{}{}", hIdx + 1, add ? "+" : "-", changed );
+				}
+			}
 		}
+
+		if ( unitDist( rng ) < 0.35f ) {
+			net.hiddenAct = activationType_e( actDist( rng ) );
+			net.perturbWeights( 0.015f, genSeed() );
+			mutSummary += fmt::format( " Act->{}", activationName( net.hiddenAct ) );
+		} else {
+			net.perturbWeights( 0.006f, genSeed() );
+		}
+
+		float newLr    = std::clamp( parent.learningRate * std::pow( 1.6f, unitDist( rng ) * 2.0f - 1.0f ), 0.0005f, 0.05f );
+		float newMom   = std::clamp( parent.momentum + ( unitDist( rng ) * 0.08f - 0.04f ), 0.50f, 0.97f );
+		float newDecay = std::clamp( parent.weightDecay * std::pow( 2.0f, unitDist( rng ) * 2.0f - 1.0f ), 0.0f, 0.003f );
+
+		net.learningRate = newLr;
+		net.momentum	 = newMom;
+		net.weightDecay	 = newDecay;
+		activeTopology	 = net.topology;
+
+		trainCursor	    = 0;
+		samplesSinceGraph   = 0;
+		epoch		    = 0;
+		totalSeen	    = 0;
+		avgLoss		    = 0.0f;
+		testAccuracy	    = 0.0f;
+		bestRunAccuracy	    = 0.0f;
+		plateauRefAcc	    = 0.0f;
+		stallEpochs	    = 0;
+		rescueStage	    = 0;
+		uploadedSampleIdx   = -1;
+		epochStartTime	    = std::chrono::high_resolution_clock::now();
+		currentRunTimestamp = makeNowTimestamp();
+		shuffleTrainingData();
+
+		gui.setString( "mnistControls", "txtTopo", net.topologyString() );
+		gui.setInt( "mnistControls", "drpActivation", int( net.hiddenAct ) );
+		gui.setFloat( "mnistControls", "sldLr", newLr );
+		gui.setFloat( "mnistControls", "sldMomentum", newMom );
+		gui.setFloat( "mnistControls", "sldDecay", newDecay );
+
+		pushLog( fmt::format( "[MUT ] Child of #{} ({:.2f}%) -> [{}]{}", parentIdx + 1, parent.accuracy, net.topologyString(), mutSummary ),
+			 { 195, 165, 255 } );
+		pushLog(
+		    fmt::format( "[HPRM] Act: {} | LR: {:.5f} | Mom: {:.4f} | L2: {:.5f}", activationName( net.hiddenAct ), newLr, newMom, newDecay ),
+		    { 145, 215, 255 } );
+		if ( dataset.loaded ) evaluateTestSet( "Initial" );
 	}
+
+	void loadSelectedFromLeaderboard() { spawnMutantFromLeaderboardEntry( leaderboard.selectedIdx ); }
 
 	void deleteSelectedFromLeaderboard() {
 		if ( leaderboard.entries.empty() ) return;
@@ -638,7 +641,7 @@ struct mnistVizApp_t : public engineBase_t {
 			lyr->offsetPx	= { w->x + 8, w->y + 8 };
 			lyr->clipRectPx = { w->x + 2, w->y + 2, w->x + w->w - 2, w->y + w->h - 2 };
 			lyr->writeString( { 1, 1 },
-					  fmt::format( "Leaderboard ({} models | Auto-save > 97.0%) [Wheel: Scroll | Click: Select]", totalRows ),
+					  fmt::format( "Leaderboard ({} models | Auto-save >= 98.0%) [Wheel: Scroll | Click: Select]", totalRows ),
 					  { 12, 12, 12 } );
 
 			uint32_t maxCols = uint32_t( std::max( 16, ( listW - 10 ) / 8 ) );
@@ -647,7 +650,7 @@ struct mnistVizApp_t : public engineBase_t {
 			lyr->writeString( { 1, 3 }, hdr.substr( 0, maxCols ), { 215, 190, 255 } );
 
 			if ( leaderboard.entries.empty() ) {
-				lyr->writeString( { 1, 5 }, "No saved networks yet (>97% auto-saves, or click Save Current).", { 150, 150, 175 } );
+				lyr->writeString( { 1, 5 }, "No saved networks yet (>=98% auto-saves, or click Save Current).", { 150, 150, 175 } );
 			} else {
 				for ( int r = 0; r < visRows && ( leaderboardScrollRow + r ) < totalRows; ++r ) {
 					int entryIdx	 = leaderboardScrollRow + r;
@@ -670,7 +673,7 @@ struct mnistVizApp_t : public engineBase_t {
 
 			uint32_t btnRow = uint32_t( std::max( 1, ( btnY + 4 - ( w->y + 8 ) ) / 16 ) );
 			lyr->writeString( { 1, btnRow }, "Save Current", { 12, 12, 12 } );
-			lyr->writeString( { uint32_t( 1 + ( bW + 6 ) / 8 ), btnRow }, "Load Selected", { 12, 12, 12 } );
+			lyr->writeString( { uint32_t( 1 + ( bW + 6 ) / 8 ), btnRow }, "Mutant Clone", { 12, 12, 12 } );
 			lyr->writeString( { uint32_t( 1 + ( ( bW + 6 ) * 2 ) / 8 ), btnRow }, "Delete", { 12, 12, 12 } );
 		}
 	}
@@ -759,9 +762,11 @@ struct mnistVizApp_t : public engineBase_t {
 		int plotY1 = graphY + graphH - 6;
 		int plotH  = std::max( 16, plotY1 - plotY0 );
 
-		float maxLoss = 0.15f;
+		float maxLoss = 0.0005f;
+		for ( const auto& c : lossCandles )
+			maxLoss = std::max( maxLoss, c.high * 1.12f );
 		for ( float v : lossHistory )
-			maxLoss = std::max( maxLoss, v * 1.15f );
+			maxLoss = std::max( maxLoss, v * 1.12f );
 
 		auto plotSegment = [ & ]( int x0, int y0, int x1, int y1, glm::vec4 col, float thickness ) {
 			int steps = std::max( 1, std::max( std::abs( x1 - x0 ), std::abs( y1 - y0 ) ) );
@@ -773,8 +778,25 @@ struct mnistVizApp_t : public engineBase_t {
 			}
 		};
 
+		const glm::vec4 bullQuad{ 0.12f, 0.88f, 0.42f, 0.78f }; // Saturated green: loss dropped (y1 >= y0 in screen Y)
+		const glm::vec4 bearQuad{ 0.96f, 0.20f, 0.34f, 0.78f }; // Saturated red: loss rose (y1 < y0 in screen Y)
+
 		if ( lossHistory.size() >= 2 ) {
 			size_t n = lossHistory.size();
+			// 1. Background layer: Saturated red/green vertical-delta quads for each step
+			for ( size_t i = 0; i + 1 < n; ++i ) {
+				int x0	    = plotX0 + int( ( float( i ) / float( n - 1 ) ) * float( plotW ) );
+				int x1	    = plotX0 + int( ( float( i + 1 ) / float( n - 1 ) ) * float( plotW ) );
+				int y0	    = plotY1 - int( std::clamp( lossHistory[ i ] / maxLoss, 0.0f, 1.0f ) * float( plotH ) );
+				int y1	    = plotY1 - int( std::clamp( lossHistory[ i + 1 ] / maxLoss, 0.0f, 1.0f ) * float( plotH ) );
+				bool better = ( lossHistory[ i + 1 ] <= lossHistory[ i ] );
+				int qW	    = std::max( 2, std::min( plotX1 - x0, x1 - x0 ) );
+				int topY    = std::clamp( std::min( y0, y1 ), plotY0, plotY1 - 4 );
+				int qH	    = std::max( 4, std::abs( y1 - y0 ) );
+				gm.pushQuad( float( x0 ), float( topY ), float( qW ), float( qH ), better ? bullQuad : bearQuad, 0u,
+					     w->basePickId + 50u );
+			}
+			// 2. Foreground layer: Purple line drawn across the diagonal of each quad
 			for ( size_t i = 0; i + 1 < n; ++i ) {
 				int x0 = plotX0 + int( ( float( i ) / float( n - 1 ) ) * float( plotW ) );
 				int x1 = plotX0 + int( ( float( i + 1 ) / float( n - 1 ) ) * float( plotW ) );
@@ -826,7 +848,7 @@ struct mnistVizApp_t : public engineBase_t {
 			    { 1, 2 },
 			    fmt::format( "Correct: {}/{} ({:.2f}%) | Loss: {:.4f}", lastCorrect, dataset.test.size(), testAccuracy, avgLoss ),
 			    { 12, 12, 12 } );
-			lyr->writeString( { 2, 3 }, fmt::format( "{:.2f} [Loss]", maxLoss ), { 205, 130, 255 } );
+			lyr->writeString( { 2, 3 }, fmt::format( "{:.4f} [Loss]", maxLoss ), { 205, 130, 255 } );
 			std::string accLbl = fmt::format( "[Acc] {:.2f}%", testAccuracy );
 			uint32_t rightCol  = uint32_t( std::max( 16, ( padX + graphW - int( accLbl.size() ) * 8 - 4 - ( w->x + 8 ) ) / 8 ) );
 			lyr->writeString( { rightCol, 3 }, accLbl, { 75, 235, 225 } );

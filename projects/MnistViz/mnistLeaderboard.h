@@ -56,6 +56,7 @@ struct mnistLeaderboard_t {
 		std::sort( entries.begin(), entries.end(), []( const savedModelEntry_t& a, const savedModelEntry_t& b ) {
 			return ( a.accuracy != b.accuracy ) ? ( a.accuracy > b.accuracy ) : ( a.correct > b.correct );
 		} );
+		if ( entries.size() > 50 ) entries.resize( 50 );
 		if ( entries.empty() )
 			selectedIdx = 0;
 		else
