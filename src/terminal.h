@@ -532,12 +532,32 @@ struct terminal_t {
 			VIOLET_ERR( "sourcedump: failed to open {}", outName );
 			return;
 		}
-		auto isIgnored = [ & ]( const fs::path& p ) -> bool {
+		std::string activeDirName{ activeProject };
+		bool activeIsDemo = false;
+		for ( const auto& entry : projectRegistry_t::instance().entries ) {
+			if ( entry.name == activeProject ) {
+				activeIsDemo = ( entry.kind == projectKind_e::DEMO );
+				if ( !entry.sourceFiles.empty() )
+					activeDirName = fs::path( entry.sourceFiles[ 0 ] ).parent_path().filename().string();
+				break;
+			}
+		}
+		auto isTreeIgnored = []( const fs::path& p ) -> bool {
 			std::string n = p.filename().string();
-			std::error_code ec;
-			if ( fs::is_directory( p, ec ) && p.parent_path() == ( root / "projects" ) )
-				return ( !dumpAllProjects && n != "Demo" && n != activeProject );
-			return ( n == ".git" || n == "build" || n == "captures" || n == "third_party" );
+			return ( n == ".git" || n == "build" || n == "captures" || n == "third_party" || n == ".cache" );
+		};
+		auto isFileDirIgnored = [ & ]( const fs::path& p ) -> bool {
+			if ( isTreeIgnored( p ) ) return ( true );
+			std::string n = p.filename().string();
+			if ( n == "thumbnails" ) return ( true );
+			if ( !dumpAllProjects ) {
+				if ( activeIsDemo ) {
+					if ( p.parent_path() == ( root / "projects" ) && n != "Demos" ) return ( true );
+				} else {
+					if ( p.parent_path() == ( root / "projects" ) && n != activeDirName ) return ( true );
+				}
+			}
+			return ( false );
 		};
 		auto isSourceExt = []( const fs::path& p ) -> bool {
 			std::string e = p.extension().string();
