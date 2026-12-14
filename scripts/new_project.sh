@@ -1,38 +1,51 @@
-#!/usr/bin/env bash
+﻿#!/usr/bin/env bash
 set -e
 
 if [ -z "$1" ]; then
-echo "Usage: ./scripts/new_project.sh <ProjectName>"
-exit 1
+    echo "Usage: ./scripts/new_project.sh <ProjectName> [--demo]"
+    exit 1
 fi
 
 NAME="$1"
+IS_DEMO="${2:-}"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-PROJECT_DIR="$ROOT_DIR/projects/$NAME"
 
+if [ "$IS_DEMO" = "--demo" ]; then
+    SUBFOLDER="projects/Demos/$NAME"
+    SUFFIX="Demo"
+    MACRO="VIOLET_REGISTER_DEMO"
+else
+    SUBFOLDER="projects/$NAME"
+    SUFFIX="App"
+    MACRO="VIOLET_REGISTER_PROJECT"
+fi
+
+PROJECT_DIR="$ROOT_DIR/$SUBFOLDER"
 if [ -d "$PROJECT_DIR" ]; then
-echo "Error: Project '$NAME' already exists at $PROJECT_DIR"
-exit 1
+    echo "Error: Target '$NAME' already exists at $PROJECT_DIR"
+    exit 1
 fi
 
 mkdir -p "$PROJECT_DIR/shaders"
-CAMEL_NAME="$(echo "${NAME:0:1}" | tr '[:upper:]' '[:lower:]')${NAME:1}App_t"
+CAMEL_BASE="$(echo "${NAME:0:1}" | tr '[:upper:]' '[:lower:]')${NAME:1}"
+APP_TYPE="${CAMEL_BASE}${SUFFIX}_t"
+FILE_NAME="${CAMEL_BASE}${SUFFIX}.cpp"
 
-cat <<EOF > "$PROJECT_DIR/main.cpp"
+cat <<EOF > "$PROJECT_DIR/$FILE_NAME"
 // =============================================================================
-// main.cpp - $NAME Application Entry Point
+// $FILE_NAME - $NAME Application Implementation
 // =============================================================================
 #include "engine.h"
-#include <SDL3/SDL_main.h>
-#include <filesystem>
 
-struct $CAMEL_NAME : public engineBase_t {
+namespace {
+
+struct $APP_TYPE : public engineBase_t {
     void onInit() override {}
 
     void onUpdate( float dt ) override {}
 
     void onRecord( VkCommandBuffer cmd ) override {
-        VkClearColorValue clearBlack  = { { 0.0f, 0.0f, 0.0f, 1.0f } };
+        VkClearColorValue clearBlack  = { { 0.032f, 0.024f, 0.056f, 1.0f } };
         VkImageSubresourceRange range = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
         vkCmdClearColorImage( cmd, drawImage.image, VK_IMAGE_LAYOUT_GENERAL, &clearBlack, 1, &range );
     }
@@ -40,15 +53,10 @@ struct $CAMEL_NAME : public engineBase_t {
     void onShutdown() override {}
 };
 
-int main( int argc, char* argv[] ) {
-    std::filesystem::current_path( PROJECT_ROOT_DIR );
-    $CAMEL_NAME app;
-    if ( !app.init( "$NAME" ) ) return ( 1 );
-    app.mainLoop();
-    app.shutdown();
-    return ( 0 );
-}
+} // namespace
+
+$MACRO( "$NAME", "$NAME description", "assets/folderIcon.png", $APP_TYPE, "$SUBFOLDER/$FILE_NAME" );
 EOF
 
-echo "Created project '$NAME' at projects/$NAME"
-echo "Run it with: ./scripts/build.sh $NAME"
+echo "Created $SUBFOLDER/$FILE_NAME"
+echo "Build and run with: ./scripts/build.sh $NAME"

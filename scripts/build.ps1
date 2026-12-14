@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Project = "Demo"
+    [string]$Project = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,4 +12,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 cmake --build build --config Debug --parallel $jobs -- /m:$jobs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-& ".\$Project.exe"
+if ($Project -ne "") {
+    & ".\Violet.exe" $Project
+} else {
+    & ".\Violet.exe"
+}

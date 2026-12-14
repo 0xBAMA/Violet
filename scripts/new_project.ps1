@@ -1,54 +1,55 @@
 ﻿param(
     [Parameter(Mandatory = $true)]
-    [string]$Name
+    [string]$Name,
+    [switch]$Demo
 )
 
 $ErrorActionPreference = "Stop"
 $RootDir    = Resolve-Path (Join-Path $PSScriptRoot "..")
-$ProjectDir = Join-Path $RootDir "projects\$Name"
+$SubFolder  = if ($Demo) { "projects\Demos\$Name" } else { "projects\$Name" }
+$ProjectDir = Join-Path $RootDir $SubFolder
 $ShadersDir = Join-Path $ProjectDir "shaders"
 
 if (Test-Path $ProjectDir) {
-    Write-Error "Project '$Name' already exists at $ProjectDir"
+    Write-Error "Target '$Name' already exists at $ProjectDir"
     exit 1
 }
 
 New-Item -ItemType Directory -Force -Path $ShadersDir | Out-Null
 
-$CamelName = $Name.Substring(0, 1).ToLower() + $Name.Substring(1) + "App_t"
+$CamelBase = $Name.Substring(0, 1).ToLower() + $Name.Substring(1)
+$AppType   = if ($Demo) { "${CamelBase}Demo_t" } else { "${CamelBase}App_t" }
+$FileName  = if ($Demo) { "${CamelBase}Demo.cpp" } else { "${CamelBase}.cpp" }
+$RegMacro  = if ($Demo) { "VIOLET_REGISTER_DEMO" } else { "VIOLET_REGISTER_PROJECT" }
+$RelSource = ($SubFolder -replace '\\', '/') + "/$FileName"
 
-$MainCpp = @"
+$CppCode = @"
 // =============================================================================
-// main.cpp - $Name Application Entry Point
+// $FileName - $Name Application Implementation
 // =============================================================================
 #include "engine.h"
-#include <SDL3/SDL_main.h>
-#include <filesystem>
 
-struct $CamelName : public engineBase_t {
-	void onInit() override {}
+namespace {
 
-	void onUpdate( float dt ) override {}
+struct $AppType : public engineBase_t {
+void onInit() override {}
 
-	void onRecord( VkCommandBuffer cmd ) override {
-		VkClearColorValue clearBlack  = { { 0.0f, 0.0f, 0.0f, 1.0f } };
-		VkImageSubresourceRange range = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
-		vkCmdClearColorImage( cmd, drawImage.image, VK_IMAGE_LAYOUT_GENERAL, &clearBlack, 1, &range );
-	}
+void onUpdate( float dt ) override {}
 
-	void onShutdown() override {}
+void onRecord( VkCommandBuffer cmd ) override {
+VkClearColorValue clearBlack  = { { 0.032f, 0.024f, 0.056f, 1.0f } };
+VkImageSubresourceRange range = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
+vkCmdClearColorImage( cmd, drawImage.image, VK_IMAGE_LAYOUT_GENERAL, &clearBlack, 1, &range );
+}
+
+void onShutdown() override {}
 };
 
-int main( int argc, char* argv[] ) {
-	std::filesystem::current_path( PROJECT_ROOT_DIR );
-	$CamelName app;
-	if ( !app.init( "$Name" ) ) return ( 1 );
-	app.mainLoop();
-	app.shutdown();
-	return ( 0 );
-}
+} // namespace
+
+$RegMacro( "$Name", "$Name description", "assets/folderIcon.png", $AppType, "$RelSource" );
 "@
 
-$MainCpp | Set-Content -Path (Join-Path $ProjectDir "main.cpp") -Encoding UTF8
-Write-Host "Created project '$Name' at projects\$Name"
-Write-Host "Run it with: .\scripts\build.ps1 $Name"
+$CppCode | Set-Content -Path (Join-Path $ProjectDir $FileName) -Encoding UTF8
+Write-Host "Created $SubFolder/$FileName"
+Write-Host "Build and run with: .\scripts\build.ps1 $Name"
