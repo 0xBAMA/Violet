@@ -8,9 +8,12 @@
 #ifndef ENGINE_H
 #define ENGINE_H
 
+#include "adamUpsampler.h"
 #include "capsuleRenderer.h"
+#include "codeInspector.h"
 #include "consoleUI.h"
 #include "gpuProfiler.h"
+#include "projectRegistry.h"
 #include "hyperbolicGraph.h"
 #include "inputHandler.h"
 #include "lineRenderer.h"
@@ -46,11 +49,18 @@ struct engineBase_t {
 	capsuleRenderer_t capsules;
 	prismRenderer_t prisms;
 	sphereRenderer_t spheres;
+	adamUpsampler_t adam;
 	terminal_t terminal;
 	gpuProfiler_t profiler;
 	bool profileFramePending  = false;
 	bool profileFrameActive	  = false;
 	bool screenshotPending	  = false;
+	bool showGuiInThumb	  = false;
+	bool oneshotMode		  = false;
+	std::string autoThumbOutPath;
+	uint32_t autoThumbFrames  = 18;
+	int thumbCaptureW = 1024;
+	int thumbCaptureH = 576;
 	uint64_t lastScreenshotMs = 0;
 	allocatedImage_t drawImage;
 	allocatedImage_t accumImage;
@@ -66,6 +76,7 @@ struct engineBase_t {
 	bool pickPending = false;
 	ivec2 pickPixel{ 0, 0 };
 	walrusView_t walrus;
+	codeInspector_t codeInspector;
 	win98Manager_t gui;
 	VkExtent2D drawExtent = { 0, 0 };
 	float renderScale     = 1.0f;
@@ -86,7 +97,7 @@ struct engineBase_t {
 	void createRenderTargets( uint32_t w, uint32_t h ) {
 		pickImage = vkCtx.createImage(
 		    { w, h, 1 }, VK_FORMAT_R32G32_UINT,
-		    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "Pick Image" );
+		    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Pick Image" );
 		if ( pickStage.buffer == VK_NULL_HANDLE )
 			pickStage = vkCtx.createBuffer( 128, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "PickStage" );
 		drawImage  = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -226,10 +237,9 @@ struct engineBase_t {
 				addColCvar( "colNumber_walrus", { 130, 225, 245 }, "Syntax highlight numeric literal RGB" );
 				addColCvar( "colPreproc_walrus", { 245, 200, 110 }, "Syntax highlight preprocessor RGB" );
 				terminal.loadYaml( PROJECT_ROOT_DIR "/violet.yaml" );
-				width  = uint32_t( terminal.cvars[ "r_width" ].data.x );
-				height = uint32_t( terminal.cvars[ "r_height" ].data.x );
+				if ( width <= 0 ) width = int( terminal.cvars[ "r_width" ].data.x ); if ( height <= 0 ) height = int( terminal.cvars[ "r_height" ].data.x );
 				PROFILE_SCOPE( "SDL_Init & Window" );
-				if ( !SDL_Init( SDL_INIT_VIDEO ) || !window.init( title, width, height ) ) return ( false );
+				if ( !SDL_Init( SDL_INIT_VIDEO ) || !window.init( title, width, height, 50, !autoThumbOutPath.empty() ) ) return ( false );
 			}
 			input.window = window.handle;
 			cui::initConsole();
@@ -273,6 +283,7 @@ struct engineBase_t {
 				capsules.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
 				prisms.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
 				spheres.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
+				adam.init( &vkCtx, &pipelines, &bindless, &drawImage );
 				gui.init( &vkCtx, &pipelines, &text, &drawImage, &pickImage, &depthImage );
 				{
 					computeConfig_t dofCfg{};
@@ -303,6 +314,8 @@ struct engineBase_t {
 			text.addLayer( "toastShadow", "term", { 2, 2 }, 101 );
 			text.addLayer( "toastFg", "term", { 0, 0 }, 102 );
 			text.addLayer( "toastBody", bodyFont, { 0, 0 }, 103 );
+			text.addLayer( "demoCodeBg", "term", { 0, 0 }, 30 );
+			text.addLayer( "demoCodeFg", "term", { 0, 0 }, 31 );
 			text.addLayer( "toastHi", "term", { 0, 0 }, 104 );
 			text.addLayer( "profBg", "term", { 0, 0 }, 110 );
 			text.addLayer( "profFg", "term", { 0, 0 }, 111 );
@@ -343,6 +356,40 @@ struct engineBase_t {
 		    },
 		    true );
 		bindKey( KEY_ESCAPE, "Shift+Esc", "quit", "Exit the application", [ this ]() { running = false; }, true );
+bindKey(
+    KEY_M, "Shift+M", "launcher", "Return to the Violet Project Launcher",
+    [ this ]() {
+    projectRegistry_t::instance().requestSwitch( "Launcher" );
+    running = false;
+    },
+    true );
+terminal.addCommand(
+    { "launcher" }, {},
+    [ this ]( args_t ) {
+    projectRegistry_t::instance().requestSwitch( "Launcher" );
+    running = false;
+    },
+    "Return to the Violet Project Launcher menu." );
+terminal.addCommand(
+    { "project" }, { { "name", cvarType_e::STRING, "Target project name." } },
+    [ this ]( args_t args ) {
+    std::string targetName = args[ "name" ].stringData;
+    if ( projectRegistry_t::instance().findEntry( targetName ) ) {
+    projectRegistry_t::instance().requestSwitch( targetName );
+    running = false;
+    } else {
+    VIOLET_ERR( "Unknown project: {}", targetName );
+    }
+    },
+    "Switch to another registered project." );
+terminal.addCommand(
+    { "projects" }, {},
+    []( args_t ) {
+    for ( const auto& entry : projectRegistry_t::instance().entries ) {
+    VIOLET_LOG( "  {} - {}", entry.name, entry.description );
+    }
+    },
+    "List all registered projects in Violet.exe." );
 
 		terminal.addCommand(
 		    { "walrus" }, {},
@@ -583,10 +630,12 @@ struct engineBase_t {
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
-		gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
+		if ( autoThumbOutPath.empty() || showGuiInThumb ) gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
+		codeInspector.update( input, terminal.active );
+		if ( autoThumbOutPath.empty() ) codeInspector.draw( text, walrus );
 		if ( profiler.visible && !terminal.active && input.getState4( KEY_P ) == KEYSTATE_RISING ) profiler.paused = !profiler.paused;
 		profiler.draw( text );
-		terminal.draw( text );
+		if ( autoThumbOutPath.empty() ) terminal.draw( text );
 		if ( walrus.active && !terminal.active ) walrus.drawOverlayHUD( text );
 		text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 
@@ -640,12 +689,36 @@ struct engineBase_t {
 			}
 		}
 
-		if ( screenshotPending && shotW > 0 ) {
-			vkQueueWaitIdle( vkCtx.graphicsQueue );
-			saveDrawImagePng( shotStage, shotW, shotH );
-			vkCtx.destroyBuffer( shotStage );
-			screenshotPending = false;
-		}
+		if ( !autoThumbOutPath.empty() && vkCtx.frameNumber == autoThumbFrames ) {
+screenshotPending = true;
+}
+if ( screenshotPending && shotW > 0 ) {
+vkQueueWaitIdle( vkCtx.graphicsQueue );
+if ( !autoThumbOutPath.empty() ) {
+void* mapped = shotStage.info.pMappedData;
+bool didMap  = false;
+if ( !mapped ) { vmaMapMemory( vkCtx.allocator, shotStage.allocation, &mapped ); didMap = true; }
+const auto* src = reinterpret_cast< const uint16_t* >( mapped );
+image4u_t fullImg{ shotW, shotH };
+for ( uint32_t y = 0; y < shotH; ++y ) {
+for ( uint32_t x = 0; x < shotW; ++x ) {
+size_t base = ( size_t( y ) * shotW + x ) * 4;
+uint8_t r = uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 0 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
+uint8_t g = uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 1 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
+uint8_t b = uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 2 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
+fullImg.setAt( x, y, { { r, g, b, 255 } } );
+}
+}
+if ( didMap ) vmaUnmapMemory( vkCtx.allocator, shotStage.allocation );
+fullImg.resize( 400, 225 );
+fullImg.savePNG( autoThumbOutPath );
+running = false;
+} else {
+saveDrawImagePng( shotStage, shotW, shotH );
+}
+vkCtx.destroyBuffer( shotStage );
+screenshotPending = false;
+}
 
 		VkPresentInfoKHR presentInfo{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
 		presentInfo.swapchainCount = 1;
@@ -663,11 +736,11 @@ struct engineBase_t {
 			auto now = std::chrono::high_resolution_clock::now();
 			float dt = std::chrono::duration< float >( now - lastTime ).count();
 			lastTime = now;
-			if ( profileFramePending ) {
-				profileFramePending = false;
-				profileFrameActive  = true;
-				cui::profiler_t::instance().reset();
-			}
+			if ( profileFramePending || oneshotMode ) {
+profileFramePending = false;
+profileFrameActive  = true;
+cui::profiler_t::instance().reset();
+}
 			int frameProfId = profileFrameActive ? cui::profiler_t::instance().begin( "Frame Total" ) : -1;
 			auto frameT0	= cui::profiler_t::clock_t::now();
 			processEvents();
@@ -703,19 +776,23 @@ struct engineBase_t {
 			onUpdate( dt );
 			if ( !resizePending && !window.isMinimized() && window.getSize().x > 0 && window.getSize().y > 0 ) drawFrame();
 			if ( frameProfId >= 0 ) {
-				double ms = std::chrono::duration< double, std::milli >( cui::profiler_t::clock_t::now() - frameT0 ).count();
-				cui::profiler_t::instance().end( frameProfId, ms );
-				cui::profiler_t::instance().dumpTree( "Frame Call Hierarchy" );
-				terminal.logProfilerTree( cui::profiler_t::instance() );
-				VIOLET_LOG( "Captured 1-frame profile ({:.2f} ms) - press F10 to inspect", ms );
-				profileFrameActive = false;
-			}
+double ms = std::chrono::duration< double, std::milli >( cui::profiler_t::clock_t::now() - frameT0 ).count();
+cui::profiler_t::instance().end( frameProfId, ms );
+cui::profiler_t::instance().dumpTree( oneshotMode ? "Oneshot Frame Call Hierarchy" : "Frame Call Hierarchy" );
+terminal.logProfilerTree( cui::profiler_t::instance() );
+VIOLET_LOG( "Captured 1-frame profile ({:.2f} ms) - press F10 to inspect", ms );
+profileFrameActive = false;
+}
+if ( oneshotMode ) {
+running = false;
+}
 		}
 	}
 
 	void shutdown() {
 		vkDeviceWaitIdle( vkCtx.device );
 		onShutdown();
+		adam.shutdown();
 		gui.shutdown();
 		spheres.shutdown();
 		capsules.shutdown();

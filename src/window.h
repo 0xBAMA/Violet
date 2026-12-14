@@ -16,7 +16,7 @@ struct window_t {
 	bool fullscreen	   = false;
 	bool borderless	   = false;
 
-	bool init( const char* title = "Violet", int width = 0, int height = 0, int margin = 50 ) {
+	bool init( const char* title = "Violet", int width = 0, int height = 0, int margin = 50, bool startHidden = false ) {
 		SDL_Rect bounds = { 0, 0, 1280, 720 };
 		SDL_GetDisplayUsableBounds( SDL_GetPrimaryDisplay(), &bounds );
 		if ( width <= 0 || height <= 0 ) {
@@ -32,7 +32,7 @@ struct window_t {
 			return ( false );
 		}
 		SDL_SetWindowPosition( handle, posX, posY );
-		SDL_ShowWindow( handle );
+		if ( !startHidden ) SDL_ShowWindow( handle );
 		size = ivec2( width, height );
 		return ( true );
 	}
