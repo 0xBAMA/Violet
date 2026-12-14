@@ -595,7 +595,8 @@ struct terminal_t {
 				if ( isFileDirIgnored( it->path() ) ) it.disable_recursion_pending();
 				continue;
 			}
-			if ( fs::is_regular_file( it->path() ) && isSourceExt( it->path() ) ) files.push_back( it->path() );
+			if ( fs::is_regular_file( it->path() ) && isSourceExt( it->path() ) && it->path().filename() != "leaderboard.yaml" )
+				files.push_back( it->path() );
 		}
 		std::sort( files.begin(), files.end() );
 		std::string sep( 80, '=' );
