@@ -613,7 +613,7 @@ struct win98Manager_t {
 				} else if ( e.type == win98ElemType_e::SLIDER_FLOAT || e.type == win98ElemType_e::SLIDER_INT ) {
 					putCell( 1, curRow,
 						 ( e.type == win98ElemType_e::SLIDER_INT ) ? fmt::format( "{}: {}", e.label, e.iVal )
-											   : fmt::format( "{}: {:.2f}", e.label, e.fVal ),
+											   : fmt::format( "{}: {:.5f}", e.label, e.fVal ),
 						 { 10, 10, 10 } );
 					int trackY = textY + GH + 2;
 					e.bounds   = { boxX, trackY, boxW, 18 };
