@@ -4,6 +4,7 @@
 #include "autocomplete.h"
 #include "consoleUI.h"
 #include "inputHandler.h"
+#include "projectRegistry.h"
 #include "textRenderer.h"
 #include "util/systemCompat.h"
 #include "vk/vulkanContext.h"
@@ -555,7 +556,7 @@ struct terminal_t {
 		writeTree = [ & ]( const fs::path& dir, const std::string& pfx ) {
 			std::vector< fs::directory_entry > entries;
 			for ( const auto& e : fs::directory_iterator( dir ) )
-				if ( !isIgnored( e.path() ) ) entries.push_back( e );
+				if ( !isTreeIgnored( e.path() ) ) entries.push_back( e );
 			std::sort( entries.begin(), entries.end(),
 				   []( const auto& a, const auto& b ) { return ( a.path().filename() < b.path().filename() ); } );
 			for ( size_t i = 0; i < entries.size(); ++i ) {
@@ -571,7 +572,7 @@ struct terminal_t {
 		std::vector< fs::path > files;
 		for ( auto it = fs::recursive_directory_iterator( root ); it != fs::recursive_directory_iterator(); ++it ) {
 			if ( fs::is_directory( it->path() ) ) {
-				if ( isIgnored( it->path() ) ) it.disable_recursion_pending();
+				if ( isFileDirIgnored( it->path() ) ) it.disable_recursion_pending();
 				continue;
 			}
 			if ( fs::is_regular_file( it->path() ) && isSourceExt( it->path() ) ) files.push_back( it->path() );

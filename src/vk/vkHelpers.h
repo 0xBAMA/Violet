@@ -137,6 +137,7 @@ inline void transitionImage( VkCommandBuffer cmd, allocatedImage_t& img, VkImage
 }
 
 inline void syncImage( VkCommandBuffer cmd, allocatedImage_t& img, VkImageLayout newLayout, bool isDepth = false ) {
+	if ( img.image == VK_NULL_HANDLE ) return;
 	if ( img.layout != newLayout ) {
 		transitionImage( cmd, img.image, img.layout, newLayout, isDepth );
 		img.layout = newLayout;

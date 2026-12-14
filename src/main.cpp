@@ -221,6 +221,7 @@ int main( int argc, char* argv[] ) {
 		int initW		      = thumbOut.empty() ? 0 : appInstance->thumbCaptureW;
 		int initH		      = thumbOut.empty() ? 0 : appInstance->thumbCaptureH;
 		if ( !appInstance->init( title.c_str(), initW, initH ) ) return ( 1 );
+		appInstance->terminal.activeProjectName = entry->name;
 		appInstance->codeInspector.loadFiles( entry->name, entry->sourceFiles );
 		appInstance->codeInspector.visible = false;
 		appInstance->mainLoop();

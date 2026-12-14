@@ -160,7 +160,7 @@ struct bvhAccel_t {
 	void ingestCapsules( std::span< const capsuleParam_t > caps, uint32_t baseGeomId = 200u ) {
 		for ( size_t i = 0; i < caps.size(); ++i ) {
 			float rA = caps[ i ].aRadius.w;
-			float rB = ( caps[ i ].colorAlpha.a > 0.0f ) ? caps[ i ].colorAlpha.a : rA;
+			float rB = std::max( 0.0f, caps[ i ].colorAlpha.a );
 			if ( std::abs( rA - rB ) < 1e-5f ) {
 				stagedPrims.push_back( bvhPrimitive_t::makeCapsule( glm::vec3( caps[ i ].aRadius ), glm::vec3( caps[ i ].bPick ), rA,
 										    glm::vec3( caps[ i ].colorAlpha ), baseGeomId + uint32_t( i ) ) );
