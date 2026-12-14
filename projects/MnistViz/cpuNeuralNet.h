@@ -1,0 +1,527 @@
+// =============================================================================
+// cpuNeuralNet.h - Multi-Threaded Mini-Batch MLP, Activations & Momentum Backprop
+// =============================================================================
+#ifndef CPUNEURALNET_H
+#define CPUNEURALNET_H
+
+#include "mnistDataset.h"
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <condition_variable>
+#include <cstdint>
+#include <mutex>
+#include <random>
+#include <span>
+#include <sstream>
+#include <stop_token>
+#include <string>
+#include <thread>
+#include <vector>
+
+enum class activationType_e : int { RELU = 0, LEAKY_RELU = 1, TANH = 2, SIGMOID = 3, GELU = 4 };
+
+inline const char* activationName( activationType_e act ) {
+	switch ( act ) {
+		case activationType_e::RELU:
+			return "ReLU";
+		case activationType_e::LEAKY_RELU:
+			return "LeakyReLU";
+		case activationType_e::TANH:
+			return "Tanh";
+		case activationType_e::SIGMOID:
+			return "Sigmoid";
+		case activationType_e::GELU:
+			return "GELU";
+		default:
+			return "ReLU";
+	}
+}
+
+struct nnLayer_t {
+	uint32_t inputSize  = 0;
+	uint32_t outputSize = 0;
+	std::vector< float > weights;
+	std::vector< float > weightMomentum;
+	std::vector< float > biases;
+	std::vector< float > biasMomentum;
+
+	void init( uint32_t inSize, uint32_t outSize, uint32_t seed = 1337u, bool useXavier = false ) {
+		inputSize  = inSize;
+		outputSize = outSize;
+		size_t n   = size_t( inSize ) * size_t( outSize );
+		weights.resize( n );
+		weightMomentum.assign( n, 0.0f );
+		biases.assign( outSize, 0.0f );
+		biasMomentum.assign( outSize, 0.0f );
+
+		float denom = useXavier ? float( std::max( 1u, inSize + outSize ) ) : float( std::max( 1u, inSize ) );
+		float scale = std::sqrt( 2.0f / denom );
+		std::mt19937 rng( seed );
+		std::normal_distribution< float > dist( 0.0f, scale );
+		for ( size_t i = 0; i < n; ++i ) {
+			weights[ i ] = dist( rng );
+		}
+	}
+};
+
+struct threadScratch_t {
+	std::vector< std::vector< float > > preActivations;
+	std::vector< std::vector< float > > activations;
+	std::vector< std::vector< float > > gradients;
+	std::vector< std::vector< float > > gradWeights;
+	std::vector< std::vector< float > > gradBiases;
+	float lossAccum = 0.0f;
+
+	uint32_t correctAccum = 0u;
+
+	void configure( const std::vector< uint32_t >& topology ) {
+		size_t count = ( topology.size() >= 2 ) ? ( topology.size() - 1 ) : 0;
+		preActivations.resize( count );
+		activations.resize( count );
+		gradients.resize( count );
+		gradWeights.resize( count );
+		gradBiases.resize( count );
+		for ( size_t i = 0; i < count; ++i ) {
+			uint32_t inDim	= topology[ i ];
+			uint32_t outDim = topology[ i + 1 ];
+			preActivations[ i ].assign( outDim, 0.0f );
+			activations[ i ].assign( outDim, 0.0f );
+			gradients[ i ].assign( outDim, 0.0f );
+			gradWeights[ i ].assign( size_t( inDim ) * size_t( outDim ), 0.0f );
+			gradBiases[ i ].assign( outDim, 0.0f );
+		}
+		lossAccum    = 0.0f;
+		correctAccum = 0u;
+	}
+
+	void zeroGrads() {
+		for ( auto& gw : gradWeights )
+			std::fill( gw.begin(), gw.end(), 0.0f );
+		for ( auto& gb : gradBiases )
+			std::fill( gb.begin(), gb.end(), 0.0f );
+		lossAccum    = 0.0f;
+		correctAccum = 0u;
+	}
+};
+
+struct cpuNeuralNet_t {
+	float learningRate	   = 0.005f;
+	float momentum		   = 0.90f;
+	float weightDecay	   = 0.0001f;
+	activationType_e hiddenAct = activationType_e::RELU;
+	uint32_t workerCount	   = 4u;
+
+	std::vector< uint32_t > topology = { 784u, 256u, 10u };
+	std::vector< nnLayer_t > layers;
+	std::vector< std::vector< float > > preActivations;
+	std::vector< std::vector< float > > activations;
+
+	std::vector< threadScratch_t > threadScratch;
+	std::vector< std::jthread > workers;
+	std::mutex poolMtx;
+	std::condition_variable cvStart;
+	std::condition_variable cvDone;
+	uint64_t jobGeneration		= 0;
+	uint32_t activeJobWorkers	= 0;
+	uint32_t completedJobWorkers	= 0;
+	const mnistSample_t* jobSamples = nullptr;
+	size_t jobDatasetSize		= 0;
+	size_t jobStartCursor		= 0;
+	size_t jobBatchCount		= 0;
+	bool jobEvalMode		= false;
+
+	cpuNeuralNet_t() {
+		uint32_t hw = std::thread::hardware_concurrency();
+		workerCount = ( hw > 1u ) ? std::min( 16u, hw ) : 1u;
+	}
+
+	~cpuNeuralNet_t() { shutdownPool(); }
+
+	void shutdownPool() {
+		for ( auto& w : workers )
+			w.request_stop();
+		{
+			std::lock_guard lk( poolMtx );
+			jobGeneration++;
+		}
+		cvStart.notify_all();
+		workers.clear();
+	}
+
+	void ensurePoolSize( uint32_t desiredThreads ) {
+		uint32_t maxHw = std::max( 1u, std::thread::hardware_concurrency() );
+		desiredThreads = std::clamp( desiredThreads, 1u, maxHw );
+		if ( desiredThreads == workerCount && threadScratch.size() == desiredThreads &&
+		     workers.size() == size_t( desiredThreads > 1 ? desiredThreads - 1 : 0 ) ) {
+			return;
+		}
+
+		shutdownPool();
+		workerCount = desiredThreads;
+		threadScratch.resize( workerCount );
+		for ( auto& ts : threadScratch )
+			ts.configure( topology );
+
+		uint32_t bgCount = ( workerCount > 1u ) ? ( workerCount - 1u ) : 0u;
+		workers.reserve( bgCount );
+		for ( uint32_t t = 1; t <= bgCount; ++t ) {
+			workers.emplace_back( [ this, t ]( std::stop_token st ) {
+				uint64_t seenGen = 0;
+				while ( !st.stop_requested() ) {
+					std::unique_lock lk( poolMtx );
+					cvStart.wait( lk, [ & ]() { return st.stop_requested() || jobGeneration != seenGen; } );
+					if ( st.stop_requested() ) break;
+					seenGen = jobGeneration;
+					if ( t >= activeJobWorkers ) continue;
+					lk.unlock();
+
+					runWorkerSlice( t, activeJobWorkers );
+
+					lk.lock();
+					completedJobWorkers++;
+					if ( completedJobWorkers >= activeJobWorkers ) {
+						cvDone.notify_one();
+					}
+				}
+			} );
+		}
+	}
+
+	static std::vector< uint32_t > parseTopology( const std::string& raw ) {
+		std::string cleaned = raw;
+		for ( char& c : cleaned ) {
+			if ( c == ',' || c == '-' || c == '>' || c == ';' || c == ':' || c == '[' || c == ']' ) c = ' ';
+		}
+		std::stringstream ss( cleaned );
+		std::vector< uint32_t > dims;
+		int val = 0;
+		while ( ss >> val ) {
+			if ( val > 0 && val <= 8192 ) dims.push_back( uint32_t( val ) );
+		}
+		if ( dims.size() < 2 || dims.front() != 784u || dims.back() != 10u ) {
+			return {};
+		}
+		return ( dims );
+	}
+
+	std::string topologyString() const {
+		std::string out;
+		for ( size_t i = 0; i < topology.size(); ++i ) {
+			if ( i > 0 ) out += ", ";
+			out += std::to_string( topology[ i ] );
+		}
+		return ( out );
+	}
+
+	void init( std::vector< uint32_t > dims = { 784u, 256u, 10u } ) {
+		if ( dims.size() < 2 ) dims = { 784u, 256u, 10u };
+		topology     = std::move( dims );
+		size_t count = topology.size() - 1;
+		layers.resize( count );
+		preActivations.resize( count );
+		activations.resize( count );
+
+		bool xavier = ( hiddenAct == activationType_e::TANH || hiddenAct == activationType_e::SIGMOID );
+		for ( size_t i = 0; i < count; ++i ) {
+			layers[ i ].init( topology[ i ], topology[ i + 1 ], uint32_t( 42u + i * 1337u ), xavier );
+			preActivations[ i ].assign( topology[ i + 1 ], 0.0f );
+			activations[ i ].assign( topology[ i + 1 ], 0.0f );
+		}
+		for ( auto& ts : threadScratch )
+			ts.configure( topology );
+		ensurePoolSize( workerCount );
+	}
+
+	static float evalActivation( float z, activationType_e type ) {
+		switch ( type ) {
+			case activationType_e::RELU:
+				return std::max( 0.0f, z );
+			case activationType_e::LEAKY_RELU:
+				return ( z > 0.0f ) ? z : ( 0.05f * z );
+			case activationType_e::TANH:
+				return std::tanh( z );
+			case activationType_e::SIGMOID:
+				return 1.0f / ( 1.0f + std::exp( -std::clamp( z, -20.0f, 20.0f ) ) );
+			case activationType_e::GELU: {
+				float c = 0.7978845608f * ( z + 0.044715f * z * z * z );
+				return 0.5f * z * ( 1.0f + std::tanh( std::clamp( c, -20.0f, 20.0f ) ) );
+			}
+			default:
+				return std::max( 0.0f, z );
+		}
+	}
+
+	static float evalActivationDeriv( float z, float a, activationType_e type ) {
+		switch ( type ) {
+			case activationType_e::RELU:
+				return ( z > 0.0f ) ? 1.0f : 0.0f;
+			case activationType_e::LEAKY_RELU:
+				return ( z > 0.0f ) ? 1.0f : 0.05f;
+			case activationType_e::TANH:
+				return 1.0f - a * a;
+			case activationType_e::SIGMOID:
+				return a * ( 1.0f - a );
+			case activationType_e::GELU: {
+				float z2    = z * z;
+				float u	    = std::clamp( 0.7978845608f * ( z + 0.044715f * z * z2 ), -20.0f, 20.0f );
+				float th    = std::tanh( u );
+				float sech2 = 1.0f - th * th;
+				float du    = 0.7978845608f * ( 1.0f + 0.134145f * z2 );
+				return 0.5f * ( 1.0f + th ) + 0.5f * z * sech2 * du;
+			}
+			default:
+				return ( z > 0.0f ) ? 1.0f : 0.0f;
+		}
+	}
+
+	static void forwardLinear( const nnLayer_t& layer, std::span< const float > input, std::span< float > preOut, std::span< float > actOut,
+				   bool isHidden, activationType_e actType ) {
+		std::copy( layer.biases.begin(), layer.biases.end(), preOut.begin() );
+		for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
+			const float x = input[ j ];
+			if ( x == 0.0f ) continue;
+			const float* wRow = &layer.weights[ size_t( j ) * layer.outputSize ];
+			for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
+				preOut[ i ] += x * wRow[ i ];
+			}
+		}
+		if ( isHidden ) {
+			for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
+				actOut[ i ] = evalActivation( preOut[ i ], actType );
+			}
+		} else {
+			std::copy( preOut.begin(), preOut.end(), actOut.begin() );
+		}
+	}
+
+	static void softmax( std::span< float > logits ) {
+		float maxVal = *std::max_element( logits.begin(), logits.end() );
+		float sum    = 0.0f;
+		for ( float& v : logits ) {
+			v = std::exp( v - maxVal );
+			sum += v;
+		}
+		float invSum = 1.0f / std::max( 1e-12f, sum );
+		for ( float& v : logits ) {
+			v *= invSum;
+		}
+	}
+
+	static void accumulateBackward( const nnLayer_t& layer, std::span< const float > input, std::span< const float > outGrad,
+					std::span< float > inGrad, std::span< float > gradW, std::span< float > gradB ) {
+		if ( !inGrad.empty() ) {
+			for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
+				float acc	  = 0.0f;
+				const float* wRow = &layer.weights[ size_t( j ) * layer.outputSize ];
+				for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
+					acc += outGrad[ i ] * wRow[ i ];
+				}
+				inGrad[ j ] = acc;
+			}
+		}
+
+		for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
+			const float x = input[ j ];
+			if ( x == 0.0f ) continue;
+			float* gwRow = &gradW[ size_t( j ) * layer.outputSize ];
+			for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
+				gwRow[ i ] += outGrad[ i ] * x;
+			}
+		}
+		for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
+			gradB[ i ] += outGrad[ i ];
+		}
+	}
+	void runWorkerSlice( uint32_t tid, uint32_t numWorkers ) {
+		auto& ts = threadScratch[ tid ];
+		if ( !jobEvalMode ) {
+			ts.zeroGrads();
+		} else {
+			ts.correctAccum = 0u;
+		}
+
+		size_t start = ( jobBatchCount * size_t( tid ) ) / size_t( numWorkers );
+		size_t end   = ( jobBatchCount * size_t( tid + 1 ) ) / size_t( numWorkers );
+		size_t lastL = layers.size() - 1;
+
+		for ( size_t k = start; k < end; ++k ) {
+			const mnistSample_t& sample = jobSamples[ ( jobStartCursor + k ) % jobDatasetSize ];
+
+			for ( size_t l = 0; l < layers.size(); ++l ) {
+				std::span< const float > in =
+				    ( l == 0 ) ? std::span< const float >( sample.pixels ) : std::span< const float >( ts.activations[ l - 1 ] );
+				bool isHidden = ( l < lastL );
+				forwardLinear( layers[ l ], in, ts.preActivations[ l ], ts.activations[ l ], isHidden, hiddenAct );
+			}
+			softmax( ts.activations[ lastL ] );
+
+			auto& outProb = ts.activations[ lastL ];
+			if ( jobEvalMode ) {
+				uint8_t pred = uint8_t( std::distance( outProb.begin(), std::max_element( outProb.begin(), outProb.end() ) ) );
+				if ( pred == sample.label ) ts.correctAccum++;
+				continue;
+			}
+
+			auto& outGrad = ts.gradients[ lastL ];
+			for ( uint32_t i = 0; i < layers[ lastL ].outputSize; ++i ) {
+				outGrad[ i ] = outProb[ i ] - ( i == sample.label ? 1.0f : 0.0f );
+			}
+			ts.lossAccum += -std::log( std::max( 1e-10f, outProb[ sample.label ] ) );
+
+			for ( int l = int( lastL ); l >= 0; --l ) {
+				std::span< const float > in =
+				    ( l == 0 ) ? std::span< const float >( sample.pixels ) : std::span< const float >( ts.activations[ l - 1 ] );
+				std::span< float > prevGrad = ( l > 0 ) ? std::span< float >( ts.gradients[ l - 1 ] ) : std::span< float >{};
+				accumulateBackward( layers[ l ], in, ts.gradients[ l ], prevGrad, ts.gradWeights[ l ], ts.gradBiases[ l ] );
+				if ( l > 0 ) {
+					const auto& prevPre = ts.preActivations[ l - 1 ];
+					const auto& prevAct = ts.activations[ l - 1 ];
+					for ( uint32_t i = 0; i < prevGrad.size(); ++i ) {
+						prevGrad[ i ] *= evalActivationDeriv( prevPre[ i ], prevAct[ i ], hiddenAct );
+					}
+				}
+			}
+		}
+	}
+
+	uint32_t evaluateParallel( std::span< const mnistSample_t > testSet ) {
+		if ( testSet.empty() || layers.empty() ) return 0u;
+		uint32_t activeThreads = std::min< uint32_t >( workerCount, uint32_t( testSet.size() ) );
+		ensurePoolSize( workerCount );
+
+		{
+			std::lock_guard lk( poolMtx );
+			jobSamples	    = testSet.data();
+			jobDatasetSize	    = testSet.size();
+			jobStartCursor	    = 0;
+			jobBatchCount	    = testSet.size();
+			jobEvalMode	    = true;
+			activeJobWorkers    = activeThreads;
+			completedJobWorkers = 0;
+			jobGeneration++;
+		}
+		if ( activeThreads > 1 ) {
+			cvStart.notify_all();
+		}
+
+		runWorkerSlice( 0u, activeThreads );
+
+		if ( activeThreads > 1 ) {
+			std::unique_lock lk( poolMtx );
+			completedJobWorkers++;
+			while ( completedJobWorkers < activeThreads ) {
+				cvDone.wait( lk );
+			}
+		}
+
+		uint32_t totalCorrect = 0u;
+		for ( uint32_t t = 0; t < activeThreads; ++t ) {
+			totalCorrect += threadScratch[ t ].correctAccum;
+		}
+		return ( totalCorrect );
+	}
+
+	float trainBatch( std::span< const mnistSample_t > trainSet, size_t startCursor, size_t batchSize ) {
+		if ( trainSet.empty() || batchSize == 0 || layers.empty() ) return 0.0f;
+		uint32_t activeThreads = std::min< uint32_t >( workerCount, uint32_t( batchSize ) );
+		ensurePoolSize( workerCount );
+		{
+			std::lock_guard lk( poolMtx );
+			jobSamples	    = trainSet.data();
+			jobDatasetSize	    = trainSet.size();
+			jobStartCursor	    = startCursor;
+			jobBatchCount	    = batchSize;
+			jobEvalMode	    = false;
+			activeJobWorkers    = activeThreads;
+			completedJobWorkers = 0;
+			jobGeneration++;
+		}
+		if ( activeThreads > 1 ) {
+			cvStart.notify_all();
+		}
+		runWorkerSlice( 0u, activeThreads );
+		if ( activeThreads > 1 ) {
+			std::unique_lock lk( poolMtx );
+			completedJobWorkers++;
+			while ( completedJobWorkers < activeThreads ) {
+				cvDone.wait( lk );
+			}
+		}
+		// Reduce gradients across workers & apply momentum + weight decay update
+		float invBatch	= 1.0f / float( batchSize );
+		float totalLoss = 0.0f;
+		for ( uint32_t t = 0; t < activeThreads; ++t ) {
+			totalLoss += threadScratch[ t ].lossAccum;
+		}
+		for ( size_t l = 0; l < layers.size(); ++l ) {
+			auto& layer	= layers[ l ];
+			size_t wCount	= layer.weights.size();
+			uint32_t outDim = layer.outputSize;
+			for ( size_t idx = 0; idx < wCount; ++idx ) {
+				float gSum = 0.0f;
+				for ( uint32_t t = 0; t < activeThreads; ++t ) {
+					gSum += threadScratch[ t ].gradWeights[ l ][ idx ];
+				}
+				float grad		    = gSum * invBatch + weightDecay * layer.weights[ idx ];
+				layer.weightMomentum[ idx ] = momentum * layer.weightMomentum[ idx ] + learningRate * grad;
+				layer.weights[ idx ] -= layer.weightMomentum[ idx ];
+			}
+			for ( uint32_t i = 0; i < outDim; ++i ) {
+				float bSum = 0.0f;
+				for ( uint32_t t = 0; t < activeThreads; ++t ) {
+					bSum += threadScratch[ t ].gradBiases[ l ][ i ];
+				}
+				float grad		= bSum * invBatch;
+				layer.biasMomentum[ i ] = momentum * layer.biasMomentum[ i ] + learningRate * grad;
+				layer.biases[ i ] -= layer.biasMomentum[ i ];
+			}
+		}
+		return ( totalLoss * invBatch );
+	}
+	std::span< const float > outputProbs() const { return ( activations.back() ); }
+	uint8_t predict( std::span< const float > pixels ) {
+		for ( size_t l = 0; l < layers.size(); ++l ) {
+			std::span< const float > in = ( l == 0 ) ? pixels : std::span< const float >( activations[ l - 1 ] );
+			bool isHidden		    = ( l + 1 < layers.size() );
+			forwardLinear( layers[ l ], in, preActivations[ l ], activations[ l ], isHidden, hiddenAct );
+		}
+		softmax( activations.back() );
+		const auto& probs = activations.back();
+		return uint8_t( std::distance( probs.begin(), std::max_element( probs.begin(), probs.end() ) ) );
+	}
+	void perturbWeights( float noiseStdDev, uint32_t seed = 0u ) {
+		if ( noiseStdDev <= 0.0f ) return;
+		if ( seed == 0u ) seed = std::random_device{}();
+		std::mt19937 rng( seed );
+		std::normal_distribution< float > dist( 0.0f, noiseStdDev );
+		for ( auto& layer : layers ) {
+			for ( float& w : layer.weights )
+				w += dist( rng );
+			for ( float& b : layer.biases )
+				b += dist( rng ) * 0.25f;
+			std::fill( layer.weightMomentum.begin(), layer.weightMomentum.end(), 0.0f );
+			std::fill( layer.biasMomentum.begin(), layer.biasMomentum.end(), 0.0f );
+		}
+	}
+
+	void appendYamlWeights( std::string& out, const std::string& indent ) const {
+		out += indent + "topology: [" + topologyString() + "]\n";
+		out += indent + "activation: " + std::to_string( int( hiddenAct ) ) + "\n";
+		out += indent + "layers:\n";
+		for ( size_t l = 0; l < layers.size(); ++l ) {
+			out += indent + "  - weights: [";
+			for ( size_t i = 0; i < layers[ l ].weights.size(); ++i ) {
+				if ( i > 0 ) out += ", ";
+				out += std::to_string( layers[ l ].weights[ i ] );
+			}
+			out += "]\n" + indent + "    biases: [";
+			for ( size_t i = 0; i < layers[ l ].biases.size(); ++i ) {
+				if ( i > 0 ) out += ", ";
+				out += std::to_string( layers[ l ].biases[ i ] );
+			}
+			out += "]\n";
+		}
+	}
+};
+#endif
