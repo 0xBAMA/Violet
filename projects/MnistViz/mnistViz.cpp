@@ -23,6 +23,9 @@ struct logLine_t {
 };
 
 struct mnistVizApp_t : public engineBase_t {
+	float plateauRefAcc  = 0.0f;
+	uint32_t stallEpochs = 0;
+	uint32_t rescueStage = 0;
 	mnistDataset_t dataset;
 	cpuNeuralNet_t net;
 	mnistLeaderboard_t leaderboard;
@@ -135,7 +138,6 @@ struct mnistVizApp_t : public engineBase_t {
 		accHistory.clear();
 		epochStartTime	    = std::chrono::high_resolution_clock::now();
 		currentRunTimestamp = makeNowTimestamp();
-		terminalLog.clear();
 		pushLog( fmt::format( "[INIT] Topology: [{}] | Act: {} ({} FC layer{})", net.topologyString(), activationName( net.hiddenAct ),
 				      net.layers.size(), net.layers.size() == 1 ? "" : "s" ),
 			 { 195, 165, 255 } );
@@ -178,9 +180,85 @@ struct mnistVizApp_t : public engineBase_t {
 		std::mt19937 rng( genSeed() );
 		std::uniform_real_distribution< float > unitDist( 0.0f, 1.0f );
 		std::uniform_int_distribution< int > actDist( 0, 4 );
-		std::uniform_real_distribution< float > momDist( 0.50f, 0.96f );
+		std::uniform_real_distribution< float > momDist( 0.65f, 0.96f );
 
-		// Log-uniform learning rate in [0.001, 0.06] and weight decay in [0.0, 0.002]
+		// If leaderboard has saved models, pick randomly from the top 10 and mutate 1-2 hidden layers!
+		int topCount = std::min< int >( 10, int( leaderboard.entries.size() ) );
+		if ( topCount > 0 ) {
+			std::uniform_int_distribution< int > topDist( 0, topCount - 1 );
+			int parentIdx	   = topDist( rng );
+			const auto& parent = leaderboard.entries[ size_t( parentIdx ) ];
+			leaderboard.applyEntryToNet( parentIdx, net );
+
+			std::string mutSummary;
+			if ( net.layers.size() >= 2 ) {
+				size_t numHidden = net.layers.size() - 1;
+				int layersToEdit = ( numHidden > 1 && unitDist( rng ) < 0.55f ) ? 2 : 1;
+				std::uniform_int_distribution< size_t > hDist( 0, numHidden - 1 );
+				for ( int m = 0; m < layersToEdit; ++m ) {
+					size_t hIdx = hDist( rng );
+					int count   = std::uniform_int_distribution< int >( 1, 6 )( rng );
+					bool add    = ( unitDist( rng ) < 0.55f );
+					int changed = 0;
+					for ( int c = 0; c < count; ++c ) {
+						if ( add ? net.addNeuronToLayer( hIdx, rng ) : net.removeNeuronFromLayer( hIdx, rng ) ) changed++;
+					}
+					if ( changed > 0 ) {
+						mutSummary += fmt::format( " L{}{}{}", hIdx + 1, add ? "+" : "-", changed );
+					}
+				}
+			}
+
+			// Optionally mutate activation function (35% chance)
+			if ( unitDist( rng ) < 0.35f ) {
+				net.hiddenAct = activationType_e( actDist( rng ) );
+				net.perturbWeights( 0.015f, genSeed() );
+				mutSummary += fmt::format( " Act->{}", activationName( net.hiddenAct ) );
+			} else {
+				net.perturbWeights( 0.006f, genSeed() );
+			}
+
+			// Jiggle hyperparameters around the parent's values
+			float newLr    = std::clamp( parent.learningRate * std::pow( 1.6f, unitDist( rng ) * 2.0f - 1.0f ), 0.0005f, 0.05f );
+			float newMom   = std::clamp( parent.momentum + ( unitDist( rng ) * 0.08f - 0.04f ), 0.50f, 0.97f );
+			float newDecay = std::clamp( parent.weightDecay * std::pow( 2.0f, unitDist( rng ) * 2.0f - 1.0f ), 0.0f, 0.003f );
+
+			net.learningRate = newLr;
+			net.momentum	 = newMom;
+			net.weightDecay	 = newDecay;
+			activeTopology	 = net.topology;
+
+			trainCursor	    = 0;
+			samplesSinceGraph   = 0;
+			epoch		    = 0;
+			totalSeen	    = 0;
+			avgLoss		    = 0.0f;
+			testAccuracy	    = 0.0f;
+			bestRunAccuracy	    = 0.0f;
+			plateauRefAcc	    = 0.0f;
+			stallEpochs	    = 0;
+			rescueStage	    = 0;
+			epochStartTime	    = std::chrono::high_resolution_clock::now();
+			currentRunTimestamp = makeNowTimestamp();
+			shuffleTrainingData();
+
+			gui.setString( "mnistControls", "txtTopo", net.topologyString() );
+			gui.setInt( "mnistControls", "drpActivation", int( net.hiddenAct ) );
+			gui.setFloat( "mnistControls", "sldLr", newLr );
+			gui.setFloat( "mnistControls", "sldMomentum", newMom );
+			gui.setFloat( "mnistControls", "sldDecay", newDecay );
+
+			pushLog( fmt::format( "[MUT ] Child of #{} ({:.2f}%) -> [{}]{}", parentIdx + 1, parent.accuracy, net.topologyString(),
+					      mutSummary ),
+				 { 195, 165, 255 } );
+			pushLog( fmt::format( "[HPRM] Act: {} | LR: {:.5f} | Mom: {:.4f} | L2: {:.5f}", activationName( net.hiddenAct ), newLr,
+					      newMom, newDecay ),
+				 { 145, 215, 255 } );
+			if ( dataset.loaded ) evaluateTestSet( "Initial" );
+			return;
+		}
+
+		// Fallback if leaderboard is empty: generate fresh compact random topology & hyperparams
 		float newLr    = 0.001f * std::pow( 60.0f, unitDist( rng ) );
 		float newMom   = momDist( rng );
 		float newDecay = ( unitDist( rng ) < 0.20f ) ? 0.0f : ( 0.00001f * std::pow( 200.0f, unitDist( rng ) ) );
@@ -197,9 +275,51 @@ struct mnistVizApp_t : public engineBase_t {
 		gui.setFloat( "mnistControls", "sldDecay", newDecay );
 
 		randomizeTopology();
-		pushLog( fmt::format( "[AUTO] New Run -> Act: {} | LR: {:.5f} | Mom: {:.5f} | L2: {:.5f}", activationName( newAct ), newLr, newMom,
+		pushLog( fmt::format( "[AUTO] New Run -> Act: {} | LR: {:.5f} | Mom: {:.4f} | L2: {:.5f}", activationName( newAct ), newLr, newMom,
 				      newDecay ),
 			 { 195, 165, 255 } );
+	}
+
+	void applyConvergenceAssist() {
+		if ( gui.getInt( "mnistControls", "chkAutoAssist" ) == 0 ) return;
+
+		// Check if test accuracy moved meaningfully (+0.05% = at least 5 more test digits)
+		if ( testAccuracy > plateauRefAcc + 0.05f ) {
+			plateauRefAcc = testAccuracy;
+			stallEpochs   = 0;
+			rescueStage   = 0;
+			return;
+		}
+
+		stallEpochs++;
+		float lr    = gui.getFloat( "mnistControls", "sldLr" );
+		float mom   = gui.getFloat( "mnistControls", "sldMomentum" );
+		float decay = gui.getFloat( "mnistControls", "sldDecay" );
+
+		if ( stallEpochs >= 3 ) {
+			stallEpochs = 0;
+			rescueStage++;
+			if ( rescueStage % 3 == 1 ) {
+				// Stage 1: ReduceLROnPlateau - cut LR so weights settle into the basin
+				lr  = std::max( 0.0002f, lr * 0.55f );
+				mom = std::min( 0.96f, mom + 0.015f );
+				gui.setFloat( "mnistControls", "sldLr", lr );
+				gui.setFloat( "mnistControls", "sldMomentum", mom );
+				pushLog( fmt::format( "[CONV] Plateau -> LR decay {:.5f}, Mom {:.4f}", lr, mom ), { 130, 225, 245 } );
+			} else if ( rescueStage % 3 == 2 ) {
+				// Stage 2: Micro-jiggle weights + adjust L2 decay to escape saddle point
+				float jitter = std::clamp( 0.018f / std::sqrt( float( std::max( 1u, rescueStage ) ) ), 0.004f, 0.02f );
+				net.perturbWeights( jitter );
+				decay = std::clamp( decay * 0.7f + 0.00005f, 0.0f, 0.005f );
+				gui.setFloat( "mnistControls", "sldDecay", decay );
+				pushLog( fmt::format( "[CONV] Saddle escape -> micro-jiggle {:.4f}, L2 {:.5f}", jitter, decay ), { 195, 165, 255 } );
+			} else {
+				// Stage 3: Warm restart LR pulse to hop out of local minimum
+				lr = std::clamp( lr * 2.4f, 0.002f, 0.035f );
+				gui.setFloat( "mnistControls", "sldLr", lr );
+				pushLog( fmt::format( "[CONV] Warm restart -> LR pulse {:.5f}", lr ), { 245, 200, 110 } );
+			}
+		}
 	}
 
 	void evaluateTestSet( const std::string& tag ) {
@@ -873,7 +993,8 @@ struct mnistVizApp_t : public engineBase_t {
 		ctrlWin.elements = {
 		    { "chkTrain", "Run CPU Training", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false },
 		    { "chkAutoCycle", "Cycle Preview Digit (2.5s)", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false },
-		    { "sldMaxEpochs", "Max Epochs / Run", "", win98ElemType_e::SLIDER_INT, 0, 0, 10.0f, 10.0f, 100.0f, 10 },
+		    { "chkAutoAssist", "Auto-Converge LR & Jiggle", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, true },
+		    { "sldMaxEpochs", "Max Epochs / Run", "", win98ElemType_e::SLIDER_INT, 0, 0, 10.0f, 10.0f, 1000.0f, 10 },
 		    { "sldBatch", "Samples / Frame", "", win98ElemType_e::SLIDER_INT, 0, 0, 512.0f, 1.0f, 4096.0f, 512 },
 		    { "sldThreads", "Worker Threads", "", win98ElemType_e::SLIDER_INT, 0, 0,
 		      float( std::max( 1u, std::min( 16u, std::thread::hardware_concurrency() ) ) ), 1.0f,
@@ -1010,6 +1131,7 @@ struct mnistVizApp_t : public engineBase_t {
 					pushLog( fmt::format( "[DONE] Epoch {:02d} finished in {:.2f}s ({}T)", epoch, elapsed, net.workerCount ),
 						 { 245, 200, 110 } );
 					evaluateTestSet( fmt::format( "Epoch {:02d}", epoch ) );
+					applyConvergenceAssist();
 					uint32_t maxEp = uint32_t( std::max( 10, gui.getInt( "mnistControls", "sldMaxEpochs" ) ) );
 					if ( epoch >= maxEp ) {
 						pushLog( fmt::format( "[MAX ] Reached {} epochs - randomizing architecture & hyperparams...", maxEp ),

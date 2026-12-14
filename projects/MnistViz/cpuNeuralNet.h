@@ -599,6 +599,88 @@ struct cpuNeuralNet_t {
 			out += "]\n";
 		}
 	}
+	bool addNeuronToLayer( size_t hiddenIdx, std::mt19937& rng ) {
+		// hiddenIdx is in [0 .. layers.size() - 2] (between layers[hiddenIdx] and layers[hiddenIdx + 1])
+		if ( hiddenIdx + 1 >= layers.size() || topology[ hiddenIdx + 1 ] >= 512u ) return false;
+		auto& inL	= layers[ hiddenIdx ];
+		auto& outL	= layers[ hiddenIdx + 1 ];
+		uint32_t oldDim = inL.outputSize;
+		uint32_t newDim = oldDim + 1u;
+		bool xavier	= ( hiddenAct == activationType_e::TANH || hiddenAct == activationType_e::SIGMOID );
+		float scaleIn	= std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( inL.inputSize + newDim ) : inL.inputSize ) ) );
+		float scaleOut	= std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( newDim + outL.outputSize ) : newDim ) ) );
+		std::normal_distribution< float > distIn( 0.0f, scaleIn * 0.5f );
+		std::normal_distribution< float > distOut( 0.0f, scaleOut * 0.5f );
+
+		std::vector< float > nextInW( size_t( inL.inputSize ) * newDim );
+		for ( uint32_t j = 0; j < inL.inputSize; ++j ) {
+			std::copy_n( &inL.weights[ size_t( j ) * oldDim ], oldDim, &nextInW[ size_t( j ) * newDim ] );
+			nextInW[ size_t( j ) * newDim + oldDim ] = distIn( rng );
+		}
+		inL.weights    = std::move( nextInW );
+		inL.outputSize = newDim;
+		inL.biases.push_back( 0.0f );
+		inL.weightMomentum.assign( inL.weights.size(), 0.0f );
+		inL.biasMomentum.assign( newDim, 0.0f );
+
+		std::vector< float > nextOutW( size_t( newDim ) * outL.outputSize );
+		std::copy( outL.weights.begin(), outL.weights.end(), nextOutW.begin() );
+		for ( uint32_t k = 0; k < outL.outputSize; ++k ) {
+			nextOutW[ size_t( oldDim ) * outL.outputSize + k ] = distOut( rng );
+		}
+		outL.weights   = std::move( nextOutW );
+		outL.inputSize = newDim;
+		outL.weightMomentum.assign( outL.weights.size(), 0.0f );
+		outL.biasMomentum.assign( outL.outputSize, 0.0f );
+
+		topology[ hiddenIdx + 1 ] = newDim;
+		preActivations[ hiddenIdx ].assign( newDim, 0.0f );
+		activations[ hiddenIdx ].assign( newDim, 0.0f );
+		for ( auto& ts : threadScratch )
+			ts.configure( topology );
+		return true;
+	}
+
+	bool removeNeuronFromLayer( size_t hiddenIdx, std::mt19937& rng ) {
+		if ( hiddenIdx + 1 >= layers.size() || topology[ hiddenIdx + 1 ] <= 4u ) return false;
+		auto& inL	= layers[ hiddenIdx ];
+		auto& outL	= layers[ hiddenIdx + 1 ];
+		uint32_t oldDim = inL.outputSize;
+		uint32_t newDim = oldDim - 1u;
+		std::uniform_int_distribution< uint32_t > pickDist( 0u, oldDim - 1u );
+		uint32_t drop = pickDist( rng );
+
+		std::vector< float > nextInW( size_t( inL.inputSize ) * newDim );
+		for ( uint32_t j = 0; j < inL.inputSize; ++j ) {
+			const float* srcRow = &inL.weights[ size_t( j ) * oldDim ];
+			float* dstRow	    = &nextInW[ size_t( j ) * newDim ];
+			if ( drop > 0u ) std::copy_n( srcRow, drop, dstRow );
+			if ( drop + 1u < oldDim ) std::copy_n( srcRow + drop + 1u, oldDim - drop - 1u, dstRow + drop );
+		}
+		inL.weights    = std::move( nextInW );
+		inL.outputSize = newDim;
+		inL.biases.erase( inL.biases.begin() + drop );
+		inL.weightMomentum.assign( inL.weights.size(), 0.0f );
+		inL.biasMomentum.assign( newDim, 0.0f );
+
+		std::vector< float > nextOutW( size_t( newDim ) * outL.outputSize );
+		if ( drop > 0u ) std::copy_n( outL.weights.data(), size_t( drop ) * outL.outputSize, nextOutW.data() );
+		if ( drop + 1u < oldDim ) {
+			std::copy_n( outL.weights.data() + size_t( drop + 1u ) * outL.outputSize, size_t( oldDim - drop - 1u ) * outL.outputSize,
+				     nextOutW.data() + size_t( drop ) * outL.outputSize );
+		}
+		outL.weights   = std::move( nextOutW );
+		outL.inputSize = newDim;
+		outL.weightMomentum.assign( outL.weights.size(), 0.0f );
+		outL.biasMomentum.assign( outL.outputSize, 0.0f );
+
+		topology[ hiddenIdx + 1 ] = newDim;
+		preActivations[ hiddenIdx ].assign( newDim, 0.0f );
+		activations[ hiddenIdx ].assign( newDim, 0.0f );
+		for ( auto& ts : threadScratch )
+			ts.configure( topology );
+		return true;
+	}
 };
 
 #endif
