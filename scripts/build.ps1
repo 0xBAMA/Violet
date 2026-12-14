@@ -1,5 +1,6 @@
 ﻿param(
-    [string]$Project = ""
+    [string]$Project = "",
+    [string]$Config = "Release"
 )
 
 $ErrorActionPreference = "Stop"
@@ -9,7 +10,7 @@ $jobs = [Environment]::ProcessorCount
 cmake -B build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-cmake --build build --config Debug --parallel $jobs -- /m:$jobs
+cmake --build build --config $Config --parallel $jobs -- /m:$jobs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if ($Project -ne "") {

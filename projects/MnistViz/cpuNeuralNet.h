@@ -8,6 +8,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#if defined( __AVX2__ ) || defined( _MSC_VER )
+#include <immintrin.h>
+#endif
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -278,16 +281,28 @@ struct cpuNeuralNet_t {
 	static void forwardLinear( const nnLayer_t& layer, std::span< const float > input, std::span< float > preOut, std::span< float > actOut,
 				   bool isHidden, activationType_e actType ) {
 		std::copy( layer.biases.begin(), layer.biases.end(), preOut.begin() );
+		const uint32_t outDim = layer.outputSize;
+		float* dst	      = preOut.data();
 		for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
 			const float x = input[ j ];
 			if ( x == 0.0f ) continue;
-			const float* wRow = &layer.weights[ size_t( j ) * layer.outputSize ];
-			for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
-				preOut[ i ] += x * wRow[ i ];
+			const float* wRow = &layer.weights[ size_t( j ) * outDim ];
+			uint32_t i	  = 0;
+#if defined( __AVX2__ )
+			const __m256 vx = _mm256_set1_ps( x );
+			for ( ; i + 8u <= outDim; i += 8u ) {
+				__m256 acc = _mm256_loadu_ps( dst + i );
+				__m256 wv  = _mm256_loadu_ps( wRow + i );
+				acc	   = _mm256_fmadd_ps( vx, wv, acc );
+				_mm256_storeu_ps( dst + i, acc );
+			}
+#endif
+			for ( ; i < outDim; ++i ) {
+				dst[ i ] += x * wRow[ i ];
 			}
 		}
 		if ( isHidden ) {
-			for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
+			for ( uint32_t i = 0; i < outDim; ++i ) {
 				actOut[ i ] = evalActivation( preOut[ i ], actType );
 			}
 		} else {
@@ -310,12 +325,30 @@ struct cpuNeuralNet_t {
 
 	static void accumulateBackward( const nnLayer_t& layer, std::span< const float > input, std::span< const float > outGrad,
 					std::span< float > inGrad, std::span< float > gradW, std::span< float > gradB ) {
+		const uint32_t outDim = layer.outputSize;
+		const float* ogPtr    = outGrad.data();
+
 		if ( !inGrad.empty() ) {
 			for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
+				const float* wRow = &layer.weights[ size_t( j ) * outDim ];
 				float acc	  = 0.0f;
-				const float* wRow = &layer.weights[ size_t( j ) * layer.outputSize ];
-				for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
-					acc += outGrad[ i ] * wRow[ i ];
+				uint32_t i	  = 0;
+#if defined( __AVX2__ )
+				__m256 vsum = _mm256_setzero_ps();
+				for ( ; i + 8u <= outDim; i += 8u ) {
+					__m256 gv = _mm256_loadu_ps( ogPtr + i );
+					__m256 wv = _mm256_loadu_ps( wRow + i );
+					vsum	  = _mm256_fmadd_ps( gv, wv, vsum );
+				}
+				__m128 hi = _mm256_extractf128_ps( vsum, 1 );
+				__m128 lo = _mm256_castps256_ps128( vsum );
+				__m128 s4 = _mm_add_ps( lo, hi );
+				__m128 s2 = _mm_add_ps( s4, _mm_movehl_ps( s4, s4 ) );
+				__m128 s1 = _mm_add_ss( s2, _mm_shuffle_ps( s2, s2, 1 ) );
+				acc	  = _mm_cvtss_f32( s1 );
+#endif
+				for ( ; i < outDim; ++i ) {
+					acc += ogPtr[ i ] * wRow[ i ];
 				}
 				inGrad[ j ] = acc;
 			}
@@ -324,15 +357,27 @@ struct cpuNeuralNet_t {
 		for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
 			const float x = input[ j ];
 			if ( x == 0.0f ) continue;
-			float* gwRow = &gradW[ size_t( j ) * layer.outputSize ];
-			for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
-				gwRow[ i ] += outGrad[ i ] * x;
+			float* gwRow = &gradW[ size_t( j ) * outDim ];
+			uint32_t i   = 0;
+#if defined( __AVX2__ )
+			const __m256 vx = _mm256_set1_ps( x );
+			for ( ; i + 8u <= outDim; i += 8u ) {
+				__m256 gwv = _mm256_loadu_ps( gwRow + i );
+				__m256 gv  = _mm256_loadu_ps( ogPtr + i );
+				gwv	   = _mm256_fmadd_ps( gv, vx, gwv );
+				_mm256_storeu_ps( gwRow + i, gwv );
+			}
+#endif
+			for ( ; i < outDim; ++i ) {
+				gwRow[ i ] += ogPtr[ i ] * x;
 			}
 		}
-		for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
-			gradB[ i ] += outGrad[ i ];
+
+		for ( uint32_t i = 0; i < outDim; ++i ) {
+			gradB[ i ] += ogPtr[ i ];
 		}
 	}
+
 	void runWorkerSlice( uint32_t tid, uint32_t numWorkers ) {
 		auto& ts = threadScratch[ tid ];
 		if ( !jobEvalMode ) {
@@ -426,6 +471,7 @@ struct cpuNeuralNet_t {
 		if ( trainSet.empty() || batchSize == 0 || layers.empty() ) return 0.0f;
 		uint32_t activeThreads = std::min< uint32_t >( workerCount, uint32_t( batchSize ) );
 		ensurePoolSize( workerCount );
+
 		{
 			std::lock_guard lk( poolMtx );
 			jobSamples	    = trainSet.data();
@@ -440,7 +486,9 @@ struct cpuNeuralNet_t {
 		if ( activeThreads > 1 ) {
 			cvStart.notify_all();
 		}
+
 		runWorkerSlice( 0u, activeThreads );
+
 		if ( activeThreads > 1 ) {
 			std::unique_lock lk( poolMtx );
 			completedJobWorkers++;
@@ -448,25 +496,51 @@ struct cpuNeuralNet_t {
 				cvDone.wait( lk );
 			}
 		}
-		// Reduce gradients across workers & apply momentum + weight decay update
+
 		float invBatch	= 1.0f / float( batchSize );
 		float totalLoss = 0.0f;
 		for ( uint32_t t = 0; t < activeThreads; ++t ) {
 			totalLoss += threadScratch[ t ].lossAccum;
 		}
+
 		for ( size_t l = 0; l < layers.size(); ++l ) {
 			auto& layer	= layers[ l ];
 			size_t wCount	= layer.weights.size();
 			uint32_t outDim = layer.outputSize;
-			for ( size_t idx = 0; idx < wCount; ++idx ) {
+			float* wPtr	= layer.weights.data();
+			float* wmPtr	= layer.weightMomentum.data();
+
+			size_t idx = 0;
+#if defined( __AVX2__ )
+			const __m256 vInvBatch = _mm256_set1_ps( invBatch );
+			const __m256 vDecay    = _mm256_set1_ps( weightDecay );
+			const __m256 vMom      = _mm256_set1_ps( momentum );
+			const __m256 vLr       = _mm256_set1_ps( learningRate );
+
+			for ( ; idx + 8 <= wCount; idx += 8 ) {
+				__m256 vgSum = _mm256_setzero_ps();
+				for ( uint32_t t = 0; t < activeThreads; ++t ) {
+					vgSum = _mm256_add_ps( vgSum, _mm256_loadu_ps( threadScratch[ t ].gradWeights[ l ].data() + idx ) );
+				}
+				__m256 vw    = _mm256_loadu_ps( wPtr + idx );
+				__m256 vwm   = _mm256_loadu_ps( wmPtr + idx );
+				__m256 vgrad = _mm256_fmadd_ps( vgSum, vInvBatch, _mm256_mul_ps( vDecay, vw ) );
+				vwm	     = _mm256_fmadd_ps( vMom, vwm, _mm256_mul_ps( vLr, vgrad ) );
+				vw	     = _mm256_sub_ps( vw, vwm );
+				_mm256_storeu_ps( wmPtr + idx, vwm );
+				_mm256_storeu_ps( wPtr + idx, vw );
+			}
+#endif
+			for ( ; idx < wCount; ++idx ) {
 				float gSum = 0.0f;
 				for ( uint32_t t = 0; t < activeThreads; ++t ) {
 					gSum += threadScratch[ t ].gradWeights[ l ][ idx ];
 				}
-				float grad		    = gSum * invBatch + weightDecay * layer.weights[ idx ];
-				layer.weightMomentum[ idx ] = momentum * layer.weightMomentum[ idx ] + learningRate * grad;
-				layer.weights[ idx ] -= layer.weightMomentum[ idx ];
+				float grad   = gSum * invBatch + weightDecay * wPtr[ idx ];
+				wmPtr[ idx ] = momentum * wmPtr[ idx ] + learningRate * grad;
+				wPtr[ idx ] -= wmPtr[ idx ];
 			}
+
 			for ( uint32_t i = 0; i < outDim; ++i ) {
 				float bSum = 0.0f;
 				for ( uint32_t t = 0; t < activeThreads; ++t ) {
@@ -477,8 +551,10 @@ struct cpuNeuralNet_t {
 				layer.biases[ i ] -= layer.biasMomentum[ i ];
 			}
 		}
+
 		return ( totalLoss * invBatch );
 	}
+
 	std::span< const float > outputProbs() const { return ( activations.back() ); }
 	uint8_t predict( std::span< const float > pixels ) {
 		for ( size_t l = 0; l < layers.size(); ++l ) {
@@ -524,4 +600,5 @@ struct cpuNeuralNet_t {
 		}
 	}
 };
+
 #endif

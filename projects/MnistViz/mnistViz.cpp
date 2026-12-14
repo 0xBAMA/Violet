@@ -874,7 +874,7 @@ struct mnistVizApp_t : public engineBase_t {
 		    { "chkTrain", "Run CPU Training", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false },
 		    { "chkAutoCycle", "Cycle Preview Digit (2.5s)", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false },
 		    { "sldMaxEpochs", "Max Epochs / Run", "", win98ElemType_e::SLIDER_INT, 0, 0, 10.0f, 10.0f, 100.0f, 10 },
-		    { "sldBatch", "Samples / Frame", "", win98ElemType_e::SLIDER_INT, 0, 0, 128.0f, 1.0f, 512.0f, 128 },
+		    { "sldBatch", "Samples / Frame", "", win98ElemType_e::SLIDER_INT, 0, 0, 512.0f, 1.0f, 4096.0f, 512 },
 		    { "sldThreads", "Worker Threads", "", win98ElemType_e::SLIDER_INT, 0, 0,
 		      float( std::max( 1u, std::min( 16u, std::thread::hardware_concurrency() ) ) ), 1.0f,
 		      float( std::max( 1u, std::thread::hardware_concurrency() ) ),
