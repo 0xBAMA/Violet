@@ -291,8 +291,8 @@ struct dynaPaintApp_t {
 		pw.title	 = "Violet // DynaDraw Paint (1024x768)";
 		pw.x		 = 32;
 		pw.y		 = 28;
-		pw.w             = 1300;
-		pw.h             = 900;
+		pw.w		 = 1300;
+		pw.h		 = 900;
 		pw.minW		 = 520;
 		pw.minH		 = 380;
 		pw.visible	 = false;
@@ -367,11 +367,11 @@ struct dynaPaintApp_t {
 		if ( lyr ) lyr->visible = true;
 
 		if ( ext.width > 0 && ext.height > 0 ) {
-w->x = std::clamp( w->x, 0, std::max( 0, int( ext.width ) - w->minW ) );
-w->y = std::clamp( w->y, 0, std::max( 0, int( ext.height ) - w->minH ) );
-w->w = std::clamp( w->w, std::min( w->minW, int( ext.width ) ), std::max( 64, int( ext.width ) - w->x ) );
-w->h = std::clamp( w->h, std::min( w->minH, int( ext.height ) ), std::max( 64, int( ext.height ) - w->y ) );
-}
+			w->x = std::clamp( w->x, 0, std::max( 0, int( ext.width ) - w->minW ) );
+			w->y = std::clamp( w->y, 0, std::max( 0, int( ext.height ) - w->minH ) );
+			w->w = std::clamp( w->w, std::min( w->minW, int( ext.width ) ), std::max( 64, int( ext.width ) - w->x ) );
+			w->h = std::clamp( w->h, std::min( w->minH, int( ext.height ) ), std::max( 64, int( ext.height ) - w->y ) );
+		}
 
 		constexpr int TOP_H    = 32;
 		constexpr int SIDE_W   = 116;

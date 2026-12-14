@@ -52,7 +52,7 @@ bool intersectPrismBounds( vec3 ro, vec3 rd, vec3 b0, vec3 b1, vec3 b2, vec3 nrm
 	planesN[ 1 ] = nrm;
 	planesD[ 1 ] = dot( nrm, b0 + nrm * height );
 
-	vec3 geoNrm = cross( b1 - b0, b2 - b0 );
+	vec3 geoNrm	= cross( b1 - b0, b2 - b0 );
 	vec3 verts[ 3 ] = vec3[ 3 ]( b0, b1, b2 );
 	for ( int i = 0; i < 3; ++i ) {
 		vec3 e		 = verts[ ( i + 1 ) % 3 ] - verts[ i ];
@@ -134,7 +134,7 @@ void main() {
 	vec3 nrm     = normalize( cross( b1 - b0, b2 - b0 ) ) * flip;
 
 	vec2 ndc = ( gl_FragCoord.xy / vec2( max( 1.0, w ), h ) ) * 2.0 - 1.0;
-	vec3 ro = vec3( 0.0, 0.0, -1.35 / 0.55 );
+	vec3 ro	 = vec3( 0.0, 0.0, -1.35 / 0.55 );
 	vec3 rd	 = normalize( vec3( ndc.x * ar * 0.55, ndc.y * 0.55, 1.0 ) );
 
 	float tEnter, tExit;
@@ -241,18 +241,18 @@ void main() {
 	if ( hitT < 0.0 ) discard;
 
 	vec3 dp1   = b1 - b0;
-vec3 dp2   = b2 - b0;
-vec2 duv1  = pr.uv01.zw - pr.uv01.xy;
-vec2 duv2  = pr.uv2Scale.xy - pr.uv01.xy;
-float det  = duv1.x * duv2.y - duv1.y * duv2.x;
-float invD = ( abs( det ) > 1e-7 ) ? ( 1.0 / det ) : 0.0;
-vec3 tU    = ( abs( det ) > 1e-7 ) ? normalize( ( dp1 * duv2.y - dp2 * duv1.y ) * invD ) : normalize( dp1 );
-vec3 tV    = ( abs( det ) > 1e-7 ) ? normalize( ( dp2 * duv1.x - dp1 * duv2.x ) * invD ) : normalize( cross( nrm, tU ) );
-if ( !sideHit ) {
-if ( norTexId != 0xFFFFu ) {
-vec3 mapN = sampleBindless( norTexId, SAMPLER_LINEAR_REPEAT, hitUV ).xyz * 2.0 - 1.0;
-mapN.xy *= 1.65;
-hitNrm = normalize( tU * mapN.x + tV * mapN.y + nrm * max( 0.12, mapN.z ) );
+	vec3 dp2   = b2 - b0;
+	vec2 duv1  = pr.uv01.zw - pr.uv01.xy;
+	vec2 duv2  = pr.uv2Scale.xy - pr.uv01.xy;
+	float det  = duv1.x * duv2.y - duv1.y * duv2.x;
+	float invD = ( abs( det ) > 1e-7 ) ? ( 1.0 / det ) : 0.0;
+	vec3 tU	   = ( abs( det ) > 1e-7 ) ? normalize( ( dp1 * duv2.y - dp2 * duv1.y ) * invD ) : normalize( dp1 );
+	vec3 tV	   = ( abs( det ) > 1e-7 ) ? normalize( ( dp2 * duv1.x - dp1 * duv2.x ) * invD ) : normalize( cross( nrm, tU ) );
+	if ( !sideHit ) {
+		if ( norTexId != 0xFFFFu ) {
+			vec3 mapN = sampleBindless( norTexId, SAMPLER_LINEAR_REPEAT, hitUV ).xyz * 2.0 - 1.0;
+			mapN.xy *= 1.65;
+			hitNrm = normalize( tU * mapN.x + tV * mapN.y + nrm * max( 0.12, mapN.z ) );
 		} else {
 			float eps = 0.0035 * pr.uv2Scale.z;
 			float hL  = sampleHeight( dispTexId, hitUV - vec2( eps, 0.0 ) ) * amp * height;
@@ -285,7 +285,7 @@ hitNrm = normalize( tU * mapN.x + tV * mapN.y + nrm * max( 0.12, mapN.z ) );
 	vec3 F0	     = mix( vec3( 0.05 ), albedo, metallic );
 	vec3 fresnel = F0 + ( 1.0 - F0 ) * pow( 1.0 - ndotv, 4.0 );
 
-	vec3 areaCtr = vec3( -0.35, -1.55, -1.15 );
+	vec3 areaCtr  = vec3( -0.35, -1.55, -1.15 );
 	vec3 areaN    = vec3( 0.0, 1.0, 0.0 );
 	vec2 areaHalf = vec2( 1.55, 1.35 );
 	float rDenom  = dot( reflDir, areaN );

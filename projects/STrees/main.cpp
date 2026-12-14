@@ -1,5 +1,5 @@
-#include "projectRegistry.h"
 #include "engine.h"
+#include "projectRegistry.h"
 #include "treeSystem.h"
 #include <algorithm>
 #include <cmath>
@@ -1170,4 +1170,6 @@ struct sTreesApp_t : public engineBase_t {
 };
 
 } // namespace
-VIOLET_REGISTER_PROJECT( "STrees", "XPBD Soft-Body Trees, Canopy & Grass Physics", "folderIcon.png", sTreesApp_t, "projects/STrees/main.cpp", "projects/STrees/treeSystem.h", "projects/STrees/shaders/sim_tree.comp", "projects/STrees/shaders/sim_xpbd.comp", "projects/STrees/shaders/tree_capsule.vert", "projects/STrees/shaders/tree_capsule.frag" );
+VIOLET_REGISTER_PROJECT( "STrees", "XPBD Soft-Body Trees, Canopy & Grass Physics", "folderIcon.png", sTreesApp_t, "projects/STrees/main.cpp",
+			 "projects/STrees/treeSystem.h", "projects/STrees/shaders/sim_tree.comp", "projects/STrees/shaders/sim_xpbd.comp",
+			 "projects/STrees/shaders/tree_capsule.vert", "projects/STrees/shaders/tree_capsule.frag" );

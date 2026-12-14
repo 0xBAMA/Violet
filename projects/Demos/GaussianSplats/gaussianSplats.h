@@ -54,18 +54,18 @@ struct gaussianSplatApp_t {
 	win98Manager_t* gui	     = nullptr;
 	textRenderer_t* text	     = nullptr;
 	allocatedBuffer_t splatsBuffer{};
-allocatedBuffer_t indicesBuffer{};
-allocatedBuffer_t configBuffer{};
-allocatedBuffer_t bvhNodeBuffer{};
-allocatedBuffer_t sortedSplatsBuffer{};
-tinybvh::BVH cpuBvh;
-allocatedImage_t* targetDrawImg = nullptr;
-adamUpsampler_t* adamRef        = nullptr;
-uint32_t bvhNodeCount           = 0;
-glm::mat4 prevCamView{ 0.0f };
-uint32_t prevRenderMode         = 99u;
-int prevRayBudget               = 0;
-std::vector< gaussianSplatPacked_t > splats;
+	allocatedBuffer_t indicesBuffer{};
+	allocatedBuffer_t configBuffer{};
+	allocatedBuffer_t bvhNodeBuffer{};
+	allocatedBuffer_t sortedSplatsBuffer{};
+	tinybvh::BVH cpuBvh;
+	allocatedImage_t* targetDrawImg = nullptr;
+	adamUpsampler_t* adamRef	= nullptr;
+	uint32_t bvhNodeCount		= 0;
+	glm::mat4 prevCamView{ 0.0f };
+	uint32_t prevRenderMode = 99u;
+	int prevRayBudget	= 0;
+	std::vector< gaussianSplatPacked_t > splats;
 	std::vector< uint32_t > indices;
 	std::vector< splatEntry_t > entries;
 	int selectedIdx = 0, loadedIdx = -1, shDegree = 0;
@@ -126,7 +126,7 @@ std::vector< gaussianSplatPacked_t > splats;
 		}
 		splats.clear();
 		indices.clear();
-		loadedIdx	= -1;
+		loadedIdx = -1;
 		if ( adamRef ) adamRef->accumulatedRays = 0;
 		customFocusDist = -1.0f;
 	}
@@ -344,7 +344,8 @@ std::vector< gaussianSplatPacked_t > splats;
 				     [ this ]() { return resource_t( configBuffer.buffer ); } } };
 		pipelines->add( cfg );
 
-		targetDrawImg = drawImg; adamRef = adamPtr;
+		targetDrawImg = drawImg;
+		adamRef	      = adamPtr;
 		computeConfig_t rtCfg{};
 		rtCfg.name	  = "Demo_GaussianSplatsRT";
 		rtCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/Demos/GaussianSplats/shaders/splatRaytrace.comp";
@@ -619,32 +620,43 @@ std::vector< gaussianSplatPacked_t > splats;
 		if ( mode == 3u || mode == 4u ) {
 			auto* rtPipe = pipelines->get( "Demo_GaussianSplatsRT" );
 			if ( rtPipe && bvhNodeBuffer.buffer && sortedSplatsBuffer.buffer ) {
-int budget      = std::max( 256, gui->getInt( "splatBrowserWin", "sldRays" ) );
-bool resized    = ( mode == 4u && adamRef ) ? adamRef->ensureSize( ext.width, ext.height ) : false;
-bool needReset  = ( resized || view != prevCamView || focusResetPending || mode != prevRenderMode || budget != prevRayBudget || apertureRadius != prevAperture );
-vk::transitionImage( cmd, *targetDrawImg, VK_IMAGE_LAYOUT_GENERAL );
-rtPipe->descriptors[ 1 ].size = size_t( bvhNodeCount ) * sizeof( tinybvh::BVH::BVHNode );
-rtPipe->descriptors[ 2 ].size = splats.size() * sizeof( gaussianSplatPacked_t );
-if ( mode == 4u && adamRef ) {
-if ( needReset ) {
-prevCamView = view; focusResetPending = false; prevRenderMode = mode; prevRayBudget = budget; prevAperture = apertureRadius;
-adamRef->reset( cmd, alloc, seed, frame );
-}
-rtPipe->computeCfg.dispatch  = [ rayCount = uint32_t( budget ) ]( VkCommandBuffer c ) { vkCmdDispatch( c, ( rayCount + 255u ) / 256u, 1u, 1u ); };
-rtPipe->pushConstants.param0 = uint32_t( gui->getInt( "splatBrowserWin", "chkBvhCost" ) ) | ( uint32_t( budget ) << 1u );
-rtPipe->pushConstants.param1 = uint32_t( std::max( 1, gui->getInt( "splatBrowserWin", "sldMaxSteps" ) ) );
-rtPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
-adamRef->resolve( cmd, alloc, seed, frame, uint32_t( budget ), gui->getInt( "splatBrowserWin", "sldAdamDenoise" ),
-  gui->getInt( "splatBrowserWin", "chkAdamBilinear" ) != 0 );
-} else {
-rtPipe->computeCfg.dispatch  = [ ext ]( VkCommandBuffer c ) { vkCmdDispatch( c, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u ); };
-rtPipe->pushConstants.param0 = uint32_t( gui->getInt( "splatBrowserWin", "chkBvhCost" ) );
-rtPipe->pushConstants.param1 = uint32_t( std::max( 1, gui->getInt( "splatBrowserWin", "sldMaxSteps" ) ) );
-rtPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
-}
-}
-return;
-}
+				int budget     = std::max( 256, gui->getInt( "splatBrowserWin", "sldRays" ) );
+				bool resized   = ( mode == 4u && adamRef ) ? adamRef->ensureSize( ext.width, ext.height ) : false;
+				bool needReset = ( resized || view != prevCamView || focusResetPending || mode != prevRenderMode ||
+						   budget != prevRayBudget || apertureRadius != prevAperture );
+				vk::transitionImage( cmd, *targetDrawImg, VK_IMAGE_LAYOUT_GENERAL );
+				rtPipe->descriptors[ 1 ].size = size_t( bvhNodeCount ) * sizeof( tinybvh::BVH::BVHNode );
+				rtPipe->descriptors[ 2 ].size = splats.size() * sizeof( gaussianSplatPacked_t );
+				if ( mode == 4u && adamRef ) {
+					if ( needReset ) {
+						prevCamView	  = view;
+						focusResetPending = false;
+						prevRenderMode	  = mode;
+						prevRayBudget	  = budget;
+						prevAperture	  = apertureRadius;
+						adamRef->reset( cmd, alloc, seed, frame );
+					}
+					rtPipe->computeCfg.dispatch = [ rayCount = uint32_t( budget ) ]( VkCommandBuffer c ) {
+						vkCmdDispatch( c, ( rayCount + 255u ) / 256u, 1u, 1u );
+					};
+					rtPipe->pushConstants.param0 =
+					    uint32_t( gui->getInt( "splatBrowserWin", "chkBvhCost" ) ) | ( uint32_t( budget ) << 1u );
+					rtPipe->pushConstants.param1 = uint32_t( std::max( 1, gui->getInt( "splatBrowserWin", "sldMaxSteps" ) ) );
+					rtPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
+					adamRef->resolve( cmd, alloc, seed, frame, uint32_t( budget ),
+							  gui->getInt( "splatBrowserWin", "sldAdamDenoise" ),
+							  gui->getInt( "splatBrowserWin", "chkAdamBilinear" ) != 0 );
+				} else {
+					rtPipe->computeCfg.dispatch = [ ext ]( VkCommandBuffer c ) {
+						vkCmdDispatch( c, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u );
+					};
+					rtPipe->pushConstants.param0 = uint32_t( gui->getInt( "splatBrowserWin", "chkBvhCost" ) );
+					rtPipe->pushConstants.param1 = uint32_t( std::max( 1, gui->getInt( "splatBrowserWin", "sldMaxSteps" ) ) );
+					rtPipe->invoke( cmd, vkCtx->device, alloc, seed, frame );
+				}
+			}
+			return;
+		}
 		pipe->descriptors[ 0 ].size = indices.size() * sizeof( uint32_t );
 		pipe->descriptors[ 1 ].size = splats.size() * sizeof( gaussianSplatPacked_t );
 		pipe->rasterCfg.dispatch    = [ n = uint32_t( splats.size() ) * 6u ]( VkCommandBuffer c ) { vkCmdDraw( c, n, 1, 0, 0 ); };
@@ -652,7 +664,7 @@ return;
 	}
 	void shutdown() {
 		unloadScene();
-		
+
 		if ( vkCtx && configBuffer.buffer ) {
 			vkCtx->destroyBuffer( configBuffer );
 			configBuffer = {};

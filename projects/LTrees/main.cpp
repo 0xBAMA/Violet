@@ -1,8 +1,8 @@
-#include "projectRegistry.h"
 #include "creatures.h"
 #include "engine.h"
 #include "hydrology.h"
 #include "mpmSoil.h"
+#include "projectRegistry.h"
 #include "trees.h"
 #include "worldGen.h"
 #include <algorithm>
@@ -490,4 +490,6 @@ struct ltreesApp_t : public engineBase_t {
 };
 
 } // namespace
-VIOLET_REGISTER_PROJECT( "LTrees", "L-System Trees, Hydrology & MPM Soil Simulation", "folderIcon.png", ltreesApp_t, "projects/LTrees/main.cpp", "projects/LTrees/trees.h", "projects/LTrees/hydrology.h", "projects/LTrees/mpmSoil.h", "projects/LTrees/creatures.h", "projects/LTrees/worldGen.h", "projects/LTrees/shaders/mesh.vert", "projects/LTrees/shaders/mesh.frag" );
+VIOLET_REGISTER_PROJECT( "LTrees", "L-System Trees, Hydrology & MPM Soil Simulation", "folderIcon.png", ltreesApp_t, "projects/LTrees/main.cpp",
+			 "projects/LTrees/trees.h", "projects/LTrees/hydrology.h", "projects/LTrees/mpmSoil.h", "projects/LTrees/creatures.h",
+			 "projects/LTrees/worldGen.h", "projects/LTrees/shaders/mesh.vert", "projects/LTrees/shaders/mesh.frag" );
