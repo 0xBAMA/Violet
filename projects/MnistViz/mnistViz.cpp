@@ -1304,6 +1304,12 @@ struct mnistVizApp_t : public engineBase_t {
 		texCfg.depthTest = texCfg.depthWrite = false;
 		texCfg.dispatch			     = &mnistVizApp_t::drawNearestSubrect;
 		pipelines.add( texCfg );
+		computeConfig_t relaxCfg{};
+		relaxCfg.name	     = "Mnist_GpuRelaxLayers";
+		relaxCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/MnistViz/shaders/mlpRelax.comp";
+		relaxCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, []() { return resource_t(); } } };
+		pipelines.add( relaxCfg );
+
 		rasterConfig_t lineCfg{};
 		lineCfg.name	       = "Mnist_AdditiveLines";
 		lineCfg.shaderPathVert = PROJECT_ROOT_DIR "/shaders/core/lineList.vert";
@@ -1653,6 +1659,20 @@ struct mnistVizApp_t : public engineBase_t {
 	}
 	void onRecord( VkCommandBuffer cmd ) override {
 		gpuNet.recordBatch( cmd );
+		if ( auto* rp = pipelines.get( "Mnist_GpuRelaxLayers" ) ) {
+			for ( size_t l = 1; l + 1 < layerNodeBufs.size() && l < net.topology.size(); ++l ) {
+				uint32_t cnt = net.topology[ l ];
+				if ( cnt <= 1u || layerNodeBufs[ l ].buffer == VK_NULL_HANDLE ) continue;
+				rp->descriptors[ 0 ].get  = [ buf = layerNodeBufs[ l ].buffer ]() { return resource_t( buf ); };
+				rp->descriptors[ 0 ].size = size_t( cnt ) * sizeof( glm::vec4 );
+				uint32_t discBits	  = 0u;
+				float discR		  = ( l < layerDiscRadii.size() ) ? layerDiscRadii[ l ] : 0.15f;
+				std::memcpy( &discBits, &discR, sizeof( uint32_t ) );
+				rp->pushConstants.param0 = discBits;
+				rp->computeCfg.dispatch	 = []( VkCommandBuffer c ) { vkCmdDispatch( c, 1, 1, 1 ); };
+				rp->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, cnt, uint32_t( vkCtx.frameNumber ) );
+			}
+		}
 		VkClearColorValue bg{ { 0.018f, 0.036f, 0.048f, 1.0f } };
 		VkClearDepthStencilValue clearDepth{ 0.0f, 0 };
 		auto colorRange = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
@@ -1686,4 +1706,4 @@ VIOLET_REGISTER_PROJECT( "MNIST Visualizer", "CPU MLP training & digit classific
 			 "projects/MnistViz/mnistViz.cpp", "projects/MnistViz/cpuNeuralNet.h", "projects/MnistViz/mnistDataset.h",
 			 "projects/MnistViz/shaders/mnistTex.vert", "projects/MnistViz/shaders/mnistTex.frag",
 			 "projects/MnistViz/shaders/mlpTrain.comp", "projects/MnistViz/shaders/mlpReduce.comp",
-			 "projects/MnistViz/shaders/mlpEsEval.comp" );
+			 "projects/MnistViz/shaders/mlpEsEval.comp", "projects/MnistViz/shaders/mlpRelax.comp" );

@@ -445,8 +445,8 @@ struct cpuNeuralNet_t {
 					sx += tmpDx[ iy * 28 + x ] * kW[ k + 3 ];
 					sy += tmpDy[ iy * 28 + x ] * kW[ k + 3 ];
 				}
-				fieldX[ y * 28 + x ] = sx * 4.8f; // Elastic amplitude alpha
-				fieldY[ y * 28 + x ] = sy * 4.8f;
+				fieldX[ y * 28 + x ] = sx * 2.8f; // Calibrated elastic amplitude
+				fieldY[ y * 28 + x ] = sy * 2.8f;
 			}
 		}
 

@@ -1,0 +1,61 @@
+#version 450
+layout( local_size_x = 128, local_size_y = 1, local_size_z = 1 ) in;
+
+layout( set = 1, binding = 0, std430 ) buffer NodeState {
+	// xy = 2D position on layer plane, z = normalized saliency [0..1], w = visual radius
+	vec4 nodes[];
+};
+
+layout( push_constant ) uniform PushConstants {
+	uint nodeCount;
+	uint frame;
+	uint param0; // floatBits(discRadius)
+	uint param1;
+}
+pc;
+
+shared vec4 sNodes[ 1024 ];
+
+void main() {
+	uint tid = gl_LocalInvocationID.x;
+	uint n	 = min( pc.nodeCount, 1024u );
+	if ( n <= 1u ) return;
+
+	float discR = max( 0.04, uintBitsToFloat( pc.param0 ) );
+	for ( uint i = tid; i < n; i += 128u ) {
+		sNodes[ i ] = nodes[ i ];
+	}
+	barrier();
+
+	// 4 relaxation iterations per frame so variable saliency radii settle smoothly without jitter
+	for ( int iter = 0; iter < 4; ++iter ) {
+		for ( uint i = tid; i < n; i += 128u ) {
+			vec2 p_i   = sNodes[ i ].xy;
+			float r_i  = sNodes[ i ].w;
+			vec2 force = vec2( 0.0 );
+
+			for ( uint j = 0u; j < n; ++j ) {
+				if ( i == j ) continue;
+				vec2 diff    = p_i - sNodes[ j ].xy;
+				float dist   = length( diff );
+				float target = ( r_i + sNodes[ j ].w ) * 1.95;
+				if ( dist < target ) {
+					vec2 dir = ( dist > 1e-5 ) ? ( diff / dist ) : vec2( cos( float( i + j ) ), sin( float( i + j ) ) );
+					force += dir * ( target - dist ) * 0.16;
+				}
+			}
+
+			// Gentle centering pull + bounding disc constraint
+			p_i += force - p_i * 0.012;
+			float rLen = length( p_i );
+			float maxR = max( 0.01, discR - r_i );
+			if ( rLen > maxR ) p_i *= ( maxR / rLen );
+			sNodes[ i ].xy = p_i;
+		}
+		barrier();
+	}
+
+	for ( uint i = tid; i < n; i += 128u ) {
+		nodes[ i ].xy = sNodes[ i ].xy;
+	}
+}
