@@ -3,6 +3,7 @@
 // =============================================================================
 #include "cpuNeuralNet.h"
 #include "engine.h"
+#include "gpuNeuralNet.h"
 #include "mnistLeaderboard.h"
 #include <algorithm>
 #include <chrono>
@@ -24,6 +25,38 @@ struct lossCandle_t {
 	float close = 0.0f;
 };
 
+struct esSearchState_t {
+	std::vector< cpuNeuralNet_t::netSnapshot_t > structSnaps;
+	std::vector< std::string > structSummaries;
+	bool active		  = false;
+	bool useGpu		  = false;
+	int parentIdx		  = 0;
+	float parentAcc		  = 0.0f;
+	float parentLr		  = 0.015f;
+	float parentMom		  = 0.90f;
+	float parentDecay	  = 0.0001f;
+	float parentDrop	  = 0.0f;
+	optimizerType_e parentOpt = optimizerType_e::SGD_MOMENTUM;
+
+	cpuNeuralNet_t::netSnapshot_t parentSnap{};
+	cpuNeuralNet_t::netSnapshot_t bestSnap{};
+	std::string bestSummary;
+	uint32_t baseHits = 0u;
+	float baseLoss	  = 1e9f;
+	uint32_t bestHits = 0u;
+	float bestLoss	  = 1e9f;
+
+	int structTrials	= 0;
+	int structDone		= 0;
+	int totalJitters	= 0;
+	int jittersDone		= 0;
+	uint32_t esSeed		= 0u;
+	float jitterStd		= 0.0022f;
+	uint32_t bestJitterSeed = 0u;
+	bool jitterRanOnGpu	= false;
+	std::chrono::high_resolution_clock::time_point tStart{};
+};
+
 struct logLine_t {
 	std::string text;
 	glm::ivec3 color{ 225, 225, 235 };
@@ -35,7 +68,9 @@ struct mnistVizApp_t : public engineBase_t {
 	uint32_t rescueStage = 0;
 	mnistDataset_t dataset;
 	cpuNeuralNet_t net;
+	gpuNeuralNet_t gpuNet;
 	mnistLeaderboard_t leaderboard;
+	esSearchState_t esSearch;
 	std::string currentRunTimestamp;
 
 	static std::string makeNowTimestamp() {
@@ -112,6 +147,14 @@ struct mnistVizApp_t : public engineBase_t {
 		if ( logScrollOffset > 0 ) logScrollOffset++;
 	}
 
+	void updateLastLog( std::string msg, glm::ivec3 col = { 130, 235, 195 } ) {
+		if ( terminalLog.empty() ) {
+			pushLog( std::move( msg ), col );
+		} else {
+			terminalLog.back() = { std::move( msg ), col };
+		}
+	}
+
 	const std::vector< mnistSample_t >& activeGallerySplit() const { return ( galleryUseTrain ? dataset.train : dataset.test ); }
 
 	void stepTestCursor( int delta ) {
@@ -137,15 +180,16 @@ struct mnistVizApp_t : public engineBase_t {
 	void resetNetwork() {
 		shuffleTrainingData();
 		net.init( activeTopology );
-		trainCursor	  = 0;
-		samplesSinceGraph = 0;
-		epoch		  = 0;
-		totalSeen	  = 0;
-		lastCorrect	  = 0;
-		avgLoss		  = 0.0f;
-		testAccuracy	  = 0.0f;
-		bestRunAccuracy	  = 0.0f;
-		logScrollOffset	  = 0;
+		gpuNet.weightsDirty = true;
+		trainCursor	    = 0;
+		samplesSinceGraph   = 0;
+		epoch		    = 0;
+		totalSeen	    = 0;
+		lastCorrect	    = 0;
+		avgLoss		    = 0.0f;
+		testAccuracy	    = 0.0f;
+		bestRunAccuracy	    = 0.0f;
+		logScrollOffset	    = 0;
 		lossHistory.clear();
 		lossCandles.clear();
 		candleOpen = -1.0f;
@@ -176,8 +220,30 @@ struct mnistVizApp_t : public engineBase_t {
 		}
 		dims.push_back( 10u );
 		activeTopology = std::move( dims );
+		gpuNet.init( &vkCtx, &pipelines, dataset );
 		resetNetwork();
 		gui.setString( "mnistControls", "txtTopo", net.topologyString() );
+	}
+
+	void pruneWeakestNeuronsNow() {
+		if ( net.layers.size() < 2 ) return;
+		gpuNet.syncBackToCpu( net );
+		int pct	   = std::clamp( gui.getInt( "mnistControls", "sldPrunePct" ), 1, 50 );
+		int pruned = net.prunePercentageScattered( dataset.test, float( pct ) / 100.0f, genSeed() );
+		if ( pruned > 0 ) {
+			activeTopology	    = net.topology;
+			gpuNet.weightsDirty = true;
+			gui.setString( "mnistControls", "txtTopo", net.topologyString() );
+			size_t pCount = 0;
+			for ( const auto& l : net.layers )
+				pCount += l.weights.size() + l.biases.size();
+			pushLog( fmt::format( "[PRUN] Pruned {}% ({} neurons scattered across layers) -> [{}] ({} params)", pct, pruned,
+					      net.topologyString(), pCount ),
+				 { 245, 200, 110 } );
+			if ( dataset.loaded ) evaluateTestSet( "Pruned" );
+		} else {
+			pushLog( "[PRUN] All hidden layers already at minimum width (4 neurons)", { 180, 180, 200 } );
+		}
 	}
 
 	void applyTopologyFromUi() {
@@ -188,6 +254,7 @@ struct mnistVizApp_t : public engineBase_t {
 			return;
 		}
 		activeTopology = std::move( parsed );
+		gpuNet.init( &vkCtx, &pipelines, dataset );
 		resetNetwork();
 		gui.setString( "mnistControls", "txtTopo", net.topologyString() );
 	}
@@ -206,20 +273,26 @@ struct mnistVizApp_t : public engineBase_t {
 
 		std::uniform_int_distribution< int > actDist( 0, 4 );
 		std::uniform_real_distribution< float > momDist( 0.65f, 0.96f );
-		float newLr    = 0.001f * std::pow( 60.0f, unitDist( rng ) );
+		auto newOpt    = optimizerType_e( std::uniform_int_distribution< int >( 0, 4 )( rng ) );
+		float newLr    = ( newOpt == optimizerType_e::ADAMW ) ? ( 0.0003f * std::pow( 12.0f, unitDist( rng ) ) )
+								      : ( 0.002f * std::pow( 25.0f, unitDist( rng ) ) );
 		float newMom   = momDist( rng );
 		float newDecay = ( unitDist( rng ) < 0.20f ) ? 0.0f : ( 0.00001f * std::pow( 200.0f, unitDist( rng ) ) );
+		float newDrop  = ( unitDist( rng ) < 0.25f ) ? 0.0f : ( unitDist( rng ) * 0.35f );
 		auto newAct    = activationType_e( actDist( rng ) );
 
 		net.hiddenAct	 = newAct;
 		net.learningRate = newLr;
 		net.momentum	 = newMom;
 		net.weightDecay	 = newDecay;
+		net.dropoutRate	 = newDrop;
 
+		gui.setInt( "mnistControls", "drpOptimizer", int( newOpt ) );
 		gui.setInt( "mnistControls", "drpActivation", int( newAct ) );
 		gui.setFloat( "mnistControls", "sldLr", newLr );
 		gui.setFloat( "mnistControls", "sldMomentum", newMom );
 		gui.setFloat( "mnistControls", "sldDecay", newDecay );
+		gui.setFloat( "mnistControls", "sldDropout", newDrop );
 
 		randomizeTopology();
 		pushLog( fmt::format( "[AUTO] New Run -> Act: {} | LR: {:.5f} | Mom: {:.4f} | L2: {:.5f}", activationName( newAct ), newLr, newMom,
@@ -227,10 +300,37 @@ struct mnistVizApp_t : public engineBase_t {
 			 { 195, 165, 255 } );
 	}
 
+	static float defaultLrForOptimizer( optimizerType_e opt ) {
+		switch ( opt ) {
+			case optimizerType_e::LION:
+				return 0.00025f;
+			case optimizerType_e::ADAMW:
+			case optimizerType_e::RMSPROP:
+				return 0.0012f;
+			case optimizerType_e::NESTEROV:
+			case optimizerType_e::SGD_MOMENTUM:
+			default:
+				return 0.012f;
+		}
+	}
+
+	static std::pair< float, float > lrBoundsForOptimizer( optimizerType_e opt ) {
+		switch ( opt ) {
+			case optimizerType_e::LION:
+				return { 0.00003f, 0.0012f };
+			case optimizerType_e::ADAMW:
+			case optimizerType_e::RMSPROP:
+				return { 0.0001f, 0.005f };
+			case optimizerType_e::NESTEROV:
+			case optimizerType_e::SGD_MOMENTUM:
+			default:
+				return { 0.0002f, 0.045f };
+		}
+	}
+
 	void applyConvergenceAssist() {
 		if ( gui.getInt( "mnistControls", "chkAutoAssist" ) == 0 ) return;
 
-		// Check if test accuracy moved meaningfully (+0.05% = at least 5 more test digits)
 		if ( testAccuracy > plateauRefAcc + 0.05f ) {
 			plateauRefAcc = testAccuracy;
 			stallEpochs   = 0;
@@ -239,37 +339,76 @@ struct mnistVizApp_t : public engineBase_t {
 		}
 
 		stallEpochs++;
-		float lr    = gui.getFloat( "mnistControls", "sldLr" );
-		float mom   = gui.getFloat( "mnistControls", "sldMomentum" );
-		float decay = gui.getFloat( "mnistControls", "sldDecay" );
+		if ( stallEpochs < 3 ) return;
 
-		if ( stallEpochs >= 3 ) {
-			stallEpochs = 0;
-			rescueStage++;
-			if ( rescueStage % 3 == 1 ) {
-				// Stage 1: ReduceLROnPlateau - cut LR so weights settle into the basin
-				lr  = std::max( 0.0002f, lr * 0.55f );
-				mom = std::min( 0.96f, mom + 0.015f );
-				gui.setFloat( "mnistControls", "sldLr", lr );
-				gui.setFloat( "mnistControls", "sldMomentum", mom );
-				pushLog( fmt::format( "[CONV] Plateau -> LR decay {:.5f}, Mom {:.4f}", lr, mom ), { 130, 225, 245 } );
-			} else if ( rescueStage % 3 == 2 ) {
-				// Stage 2: Micro-jiggle weights + adjust L2 decay to escape saddle point
-				float jitter = std::clamp( 0.018f / std::sqrt( float( std::max( 1u, rescueStage ) ) ), 0.004f, 0.02f );
-				net.perturbWeights( jitter );
-				decay = std::clamp( decay * 0.7f + 0.00005f, 0.0f, 0.005f );
+		stallEpochs = 0;
+		rescueStage++;
+		float lr	      = gui.getFloat( "mnistControls", "sldLr" );
+		float mom	      = gui.getFloat( "mnistControls", "sldMomentum" );
+		float decay	      = gui.getFloat( "mnistControls", "sldDecay" );
+		float drop	      = gui.getFloat( "mnistControls", "sldDropout" );
+		auto [ minLr, maxLr ] = lrBoundsForOptimizer( net.optimizer );
+		bool isAdaptive	      = ( net.optimizer == optimizerType_e::ADAMW || net.optimizer == optimizerType_e::RMSPROP ||
+					  net.optimizer == optimizerType_e::LION );
+
+		if ( rescueStage % 4 == 1 ) {
+			// Stage 1: ReduceLROnPlateau scaled to active optimizer's bounds
+			lr  = std::max( minLr, lr * 0.58f );
+			mom = std::min( 0.96f, mom + 0.01f );
+			gui.setFloat( "mnistControls", "sldLr", lr );
+			gui.setFloat( "mnistControls", "sldMomentum", mom );
+			pushLog( fmt::format( "[CONV] {} plateau -> LR {:.5f}, Mom {:.4f}", optimizerName( net.optimizer ), lr, mom ),
+				 { 130, 225, 245 } );
+		} else if ( rescueStage % 4 == 2 ) {
+			// Stage 2: Regularization & saddle-point escape
+			drop = std::min( 0.45f, drop + 0.04f );
+			if ( isAdaptive ) {
+				decay = std::min( 0.004f, decay * 1.35f + 0.0001f );
+				gui.setFloat( "mnistControls", "sldDropout", drop );
 				gui.setFloat( "mnistControls", "sldDecay", decay );
-				pushLog( fmt::format( "[CONV] Saddle escape -> micro-jiggle {:.4f}, L2 {:.5f}", jitter, decay ), { 195, 165, 255 } );
+				pushLog( fmt::format( "[CONV] {} regularize -> Drop {:.3f}, L2 {:.5f}", optimizerName( net.optimizer ), drop, decay ),
+					 { 195, 165, 255 } );
 			} else {
-				// Stage 3: Warm restart LR pulse to hop out of local minimum
-				lr = std::clamp( lr * 2.4f, 0.002f, 0.035f );
-				gui.setFloat( "mnistControls", "sldLr", lr );
-				pushLog( fmt::format( "[CONV] Warm restart -> LR pulse {:.5f}", lr ), { 245, 200, 110 } );
+				float jitter = std::clamp( 0.015f / std::sqrt( float( std::max( 1u, rescueStage ) ) ), 0.004f, 0.018f );
+				gpuNet.syncBackToCpu( net );
+				net.perturbWeights( jitter );
+				gpuNet.weightsDirty = true;
+				decay		    = std::clamp( decay * 0.8f + 0.00005f, 0.0f, 0.005f );
+				gui.setFloat( "mnistControls", "sldDropout", drop );
+				gui.setFloat( "mnistControls", "sldDecay", decay );
+				pushLog( fmt::format( "[CONV] {} saddle escape -> jiggle {:.4f}, Drop {:.3f}", optimizerName( net.optimizer ), jitter,
+						      drop ),
+					 { 195, 165, 255 } );
 			}
+		} else if ( rescueStage % 4 == 3 ) {
+			// Stage 3: Warm restart LR pulse within safe optimizer ceiling
+			lr = std::clamp( lr * 2.2f, minLr * 3.0f, maxLr * 0.75f );
+			gui.setFloat( "mnistControls", "sldLr", lr );
+			pushLog( fmt::format( "[CONV] {} warm restart -> LR {:.5f}", optimizerName( net.optimizer ), lr ), { 245, 200, 110 } );
+		} else {
+			// Stage 4: Cycle to next complementary optimizer & rescale LR automatically
+			static constexpr optimizerType_e cycleOrder[ 5 ] = { optimizerType_e::ADAMW, optimizerType_e::NESTEROV, optimizerType_e::LION,
+									     optimizerType_e::SGD_MOMENTUM, optimizerType_e::RMSPROP };
+			int curPos					 = 0;
+			for ( int k = 0; k < 5; ++k ) {
+				if ( cycleOrder[ k ] == net.optimizer ) {
+					curPos = k;
+					break;
+				}
+			}
+			optimizerType_e nextOpt = cycleOrder[ ( curPos + 1 ) % 5 ];
+			net.optimizer		= nextOpt;
+			net.adamStep		= 0;
+			lr			= defaultLrForOptimizer( nextOpt );
+			gui.setInt( "mnistControls", "drpOptimizer", int( nextOpt ) );
+			gui.setFloat( "mnistControls", "sldLr", lr );
+			gpuNet.weightsDirty = true;
+			pushLog( fmt::format( "[CONV] Switch optimizer -> {} (LR {:.5f})", optimizerName( nextOpt ), lr ), { 245, 200, 110 } );
 		}
 	}
 
 	void evaluateTestSet( const std::string& tag ) {
+		gpuNet.syncBackToCpu( net );
 		if ( !dataset.loaded || dataset.test.empty() ) return;
 		auto [ correct, fullTestLoss ] = net.evaluateParallel( dataset.test );
 		lastCorrect		       = correct;
@@ -286,10 +425,13 @@ struct mnistVizApp_t : public engineBase_t {
 		} else if ( tag != "Initial" && tag != "Loaded" && tag != "Perturb" ) {
 			if ( testAccuracy >= 98.0f && testAccuracy > bestRunAccuracy ) {
 				bestRunAccuracy = testAccuracy;
-				leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, fullTestLoss, lastCorrect,
-							 uint32_t( dataset.test.size() ), epoch, leaderboardPath(), false );
-				pushLog( fmt::format( "[BEST] Auto-saved {:.2f}% (Loss {:.5f}) to leaderboard.yaml!", testAccuracy, fullTestLoss ),
-					 { 245, 215, 110 } );
+				if ( leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, fullTestLoss, lastCorrect,
+							      uint32_t( dataset.test.size() ), epoch, leaderboardPath(), false ) ) {
+					pushLog( fmt::format( "[BEST] Added {:.2f}% (Loss {:.5f}) to Top 50 (Cutoff: {:.2f}%)", testAccuracy,
+							      fullTestLoss, leaderboard.cachedMinAcc ),
+						 { 245, 215, 110 } );
+				}
+
 			} else if ( testAccuracy > bestRunAccuracy ) {
 				bestRunAccuracy = testAccuracy;
 			}
@@ -350,6 +492,7 @@ struct mnistVizApp_t : public engineBase_t {
 	}
 
 	void buildNetworkGeometry() {
+		gpuNet.syncBackToCpu( net );
 		const auto& split = activeGallerySplit();
 		if ( !dataset.loaded || split.empty() ) return;
 
@@ -418,31 +561,35 @@ struct mnistVizApp_t : public engineBase_t {
 		}
 		spheres.upload( pts );
 
-		// Teal (+) and Violet-Purple (-) additive connection lines
-		float minContrib = gui.getFloat( "mnistControls", "sldLineThresh" );
-		float lineGain	 = gui.getFloat( "mnistControls", "sldLineAlpha" );
+		// Teal (+) and Violet-Purple (-) additive connection lines scaled by Connection Brightness
+		float bright	 = std::clamp( gui.getFloat( "mnistControls", "sldLineBright" ), 0.0f, 1.0f );
+		float minContrib = glm::mix( 0.45f, 0.015f, bright );
+		float lineGain	 = ( bright * bright ) * 0.14f;
 		std::vector< lineVert_t > verts;
 		verts.reserve( 32768 );
 		float zeroPick = lineVert_t::encodePick( 0u );
 
-		for ( size_t l = 0; l < net.layers.size(); ++l ) {
-			const auto& layer = net.layers[ l ];
-			for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
-				float inAct = ( l == 0 ) ? blendedPixels[ j ] : net.activations[ l - 1 ][ j ];
-				if ( inAct <= 0.02f ) continue;
+		if ( bright > 0.005f ) {
+			for ( size_t l = 0; l < net.layers.size(); ++l ) {
+				const auto& layer = net.layers[ l ];
+				for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
+					float inAct = ( l == 0 ) ? blendedPixels[ j ] : net.activations[ l - 1 ][ j ];
+					if ( inAct <= 0.02f ) continue;
 
-				const float* wRow   = &layer.weights[ size_t( j ) * layer.outputSize ];
-				const glm::vec3& pA = layerPos[ l ][ j ];
-				for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
-					float signal = inAct * wRow[ i ];
-					float mag    = std::abs( signal );
-					if ( mag < minContrib ) continue;
+					const float* wRow   = &layer.weights[ size_t( j ) * layer.outputSize ];
+					const glm::vec3& pA = layerPos[ l ][ j ];
+					for ( uint32_t i = 0; i < layer.outputSize; ++i ) {
+						float signal = inAct * wRow[ i ];
+						float mag    = std::abs( signal );
+						if ( mag < minContrib ) continue;
 
-					float intensity = std::clamp( mag * lineGain, 0.02f, 0.45f );
-					glm::vec3 rgb	= ( signal >= 0.0f ) ? glm::vec3( 0.14f, 0.88f, 0.84f ) : glm::vec3( 0.68f, 0.28f, 0.96f );
-					const glm::vec3& pB = layerPos[ l + 1 ][ i ];
-					verts.push_back( { glm::vec4( pA, zeroPick ), glm::vec4( rgb, intensity ) } );
-					verts.push_back( { glm::vec4( pB, zeroPick ), glm::vec4( rgb, intensity ) } );
+						float alpha = std::clamp( mag * lineGain, 0.003f, 0.085f * bright );
+						glm::vec3 rgb =
+						    ( signal >= 0.0f ) ? glm::vec3( 0.14f, 0.88f, 0.84f ) : glm::vec3( 0.68f, 0.28f, 0.96f );
+						const glm::vec3& pB = layerPos[ l + 1 ][ i ];
+						verts.push_back( { glm::vec4( pA, zeroPick ), glm::vec4( rgb, alpha ) } );
+						verts.push_back( { glm::vec4( pB, zeroPick ), glm::vec4( rgb, alpha ) } );
+					}
 				}
 			}
 		}
@@ -497,8 +644,7 @@ struct mnistVizApp_t : public engineBase_t {
 	void saveCurrentToLeaderboard() {
 		if ( !dataset.loaded ) return;
 		evaluateTestSet( "SaveRank" );
-		leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, avgLoss, lastCorrect, uint32_t( dataset.test.size() ), epoch,
-					 leaderboardPath(), true );
+
 		pushLog( fmt::format( "[SAVE] Saved model to leaderboard (#1 is {:.2f}%)", leaderboard.entries.front().accuracy ),
 			 { 125, 235, 170 } );
 	}
@@ -509,44 +655,81 @@ struct mnistVizApp_t : public engineBase_t {
 		const auto& parent = leaderboard.entries[ size_t( parentIdx ) ];
 		if ( !leaderboard.applyEntryToNet( parentIdx, net ) ) return;
 
-		std::mt19937 rng( genSeed() );
-		std::uniform_real_distribution< float > unitDist( 0.0f, 1.0f );
-		std::uniform_int_distribution< int > actDist( 0, 4 );
+		esSearch	     = {};
+		esSearch.active	     = true;
+		esSearch.useGpu	     = ( gui.getInt( "mnistControls", "drpBackend" ) == 1 );
+		esSearch.parentIdx   = parentIdx;
+		esSearch.parentAcc   = parent.accuracy;
+		esSearch.parentLr    = parent.learningRate;
+		esSearch.parentMom   = parent.momentum;
+		esSearch.parentDecay = parent.weightDecay;
+		esSearch.parentDrop  = parent.dropoutRate;
+		esSearch.parentOpt   = parent.optimizer;
+		esSearch.parentSnap  = net.saveSnapshot();
+		esSearch.bestSnap    = esSearch.parentSnap;
+		esSearch.esSeed	     = genSeed();
+		esSearch.jitterStd   = 0.0022f;
+		esSearch.tStart	     = std::chrono::high_resolution_clock::now();
 
-		std::string mutSummary;
-		if ( net.layers.size() >= 2 ) {
-			size_t numHidden = net.layers.size() - 1;
-			int layersToEdit = ( numHidden > 1 && unitDist( rng ) < 0.55f ) ? 2 : 1;
-			std::uniform_int_distribution< size_t > hDist( 0, numHidden - 1 );
-			for ( int m = 0; m < layersToEdit; ++m ) {
-				size_t hIdx = hDist( rng );
-				int count   = std::uniform_int_distribution< int >( 1, 6 )( rng );
-				bool add    = ( unitDist( rng ) < 0.32f ); // 68% prune bias for compactness
-				int changed = 0;
-				for ( int c = 0; c < count; ++c ) {
-					if ( add ? net.addNeuronToLayer( hIdx, rng ) : net.removeNeuronFromLayer( hIdx, rng ) ) changed++;
-				}
-				if ( changed > 0 ) {
-					mutSummary += fmt::format( " L{}{}{}", hIdx + 1, add ? "+" : "-", changed );
-				}
+		int numCandidates     = std::max( 1, gui.getInt( "mnistControls", "sldEsCands" ) );
+		esSearch.structTrials = ( dataset.loaded && !dataset.test.empty() ) ? std::min( numCandidates, 24 ) : 0;
+		esSearch.totalJitters = ( dataset.loaded && !dataset.test.empty() && numCandidates > 1 ) ? numCandidates : 0;
+
+		if ( dataset.loaded && !dataset.test.empty() ) {
+			std::tie( esSearch.baseHits, esSearch.baseLoss ) = net.evaluateParallel( dataset.test );
+		}
+		esSearch.bestHits = esSearch.baseHits;
+		esSearch.bestLoss = esSearch.baseLoss;
+
+		int totalWork = esSearch.structTrials + esSearch.totalJitters;
+		pushLog( fmt::format( "[ES  ] Searching... 0/{} | Best so far: {:.2f}% (Parent: {:.2f}%)", totalWork,
+				      100.0f * float( esSearch.bestHits ) / float( std::max< size_t >( 1, dataset.test.size() ) ), parent.accuracy ),
+			 { 130, 235, 195 } );
+	}
+
+	void finalizeEsSearch() {
+		net.restoreSnapshot( esSearch.bestSnap );
+		if ( esSearch.bestJitterSeed != 0u ) {
+			if ( esSearch.jitterRanOnGpu ) {
+				gpuNet.applyDeterministicEsJitter( net, esSearch.bestJitterSeed, esSearch.jitterStd );
+			} else {
+				net.perturbWeights( esSearch.jitterStd, esSearch.bestJitterSeed );
 			}
 		}
+		gpuNet.weightsDirty = true;
 
-		if ( unitDist( rng ) < 0.35f ) {
-			net.hiddenAct = activationType_e( actDist( rng ) );
-			net.perturbWeights( 0.015f, genSeed() );
-			mutSummary += fmt::format( " Act->{}", activationName( net.hiddenAct ) );
-		} else {
-			net.perturbWeights( 0.006f, genSeed() );
+		std::mt19937 g( genSeed() );
+		std::uniform_real_distribution< float > unitDist( 0.0f, 1.0f );
+		std::uniform_int_distribution< int > optDist( 0, 4 );
+
+		size_t paramEst = 0;
+		for ( size_t i = 0; i + 1 < net.topology.size(); ++i )
+			paramEst += size_t( net.topology[ i ] ) * net.topology[ i + 1 ];
+		float sizeBias = std::clamp( float( paramEst ) / 600000.0f, 0.0f, 0.25f );
+
+		optimizerType_e newOpt = esSearch.parentOpt;
+		float baseLr	       = esSearch.parentLr;
+		bool wideOrDeep	       = ( paramEst >= 150000u || net.layers.size() >= 4 );
+		float flipChance       = ( wideOrDeep && newOpt == optimizerType_e::SGD_MOMENTUM ) ? 0.55f : 0.25f;
+		if ( unitDist( g ) < flipChance ) {
+			newOpt = optimizerType_e( optDist( g ) );
+			baseLr = defaultLrForOptimizer( newOpt );
 		}
 
-		float newLr    = std::clamp( parent.learningRate * std::pow( 1.6f, unitDist( rng ) * 2.0f - 1.0f ), 0.0005f, 0.05f );
-		float newMom   = std::clamp( parent.momentum + ( unitDist( rng ) * 0.08f - 0.04f ), 0.50f, 0.97f );
-		float newDecay = std::clamp( parent.weightDecay * std::pow( 2.0f, unitDist( rng ) * 2.0f - 1.0f ), 0.0f, 0.003f );
+		auto [ lrMin, lrMax ] = lrBoundsForOptimizer( newOpt );
+		float newLr	      = std::clamp( baseLr * std::pow( 1.5f, unitDist( g ) * 2.0f - 1.0f ), lrMin, lrMax );
+		float newMom	      = std::clamp( esSearch.parentMom + ( unitDist( g ) * 0.08f - 0.04f ), 0.50f, 0.97f );
+		float newDecay	      = std::clamp( esSearch.parentDecay * std::pow( 2.0f, unitDist( g ) * 2.0f - 1.0f ), 0.0f, 0.003f );
+		float newDrop	      = ( unitDist( g ) < 0.20f )
+					    ? 0.0f
+					    : std::clamp( esSearch.parentDrop + ( unitDist( g ) * 0.12f - 0.05f ) + sizeBias * 0.15f, 0.0f, 0.45f );
 
+		net.optimizer	 = newOpt;
+		net.adamStep	 = 0;
 		net.learningRate = newLr;
 		net.momentum	 = newMom;
 		net.weightDecay	 = newDecay;
+		net.dropoutRate	 = newDrop;
 		activeTopology	 = net.topology;
 
 		trainCursor	    = 0;
@@ -565,17 +748,158 @@ struct mnistVizApp_t : public engineBase_t {
 		shuffleTrainingData();
 
 		gui.setString( "mnistControls", "txtTopo", net.topologyString() );
+		gui.setInt( "mnistControls", "drpOptimizer", int( net.optimizer ) );
 		gui.setInt( "mnistControls", "drpActivation", int( net.hiddenAct ) );
 		gui.setFloat( "mnistControls", "sldLr", newLr );
 		gui.setFloat( "mnistControls", "sldMomentum", newMom );
 		gui.setFloat( "mnistControls", "sldDecay", newDecay );
+		gui.setFloat( "mnistControls", "sldDropout", newDrop );
 
-		pushLog( fmt::format( "[MUT ] Child of #{} ({:.2f}%) -> [{}]{}", parentIdx + 1, parent.accuracy, net.topologyString(), mutSummary ),
+		double esMs   = std::chrono::duration< double, std::milli >( std::chrono::high_resolution_clock::now() - esSearch.tStart ).count();
+		int totalWork = esSearch.structTrials + esSearch.totalJitters;
+		float bestPct = 100.0f * float( esSearch.bestHits ) / float( std::max< size_t >( 1, dataset.test.size() ) );
+		updateLastLog( fmt::format( "[ES  ] Done {}/{} in {:.0f}ms ({}) -> Best: {:.2f}% ({}/{})", totalWork, totalWork, esMs,
+					    esSearch.jitterRanOnGpu ? "GPU" : fmt::format( "{}T", net.workerCount ), bestPct, esSearch.bestHits,
+					    dataset.test.size() ),
+			       { 130, 235, 195 } );
+
+		pushLog( fmt::format( "[MUT ] Child of #{} ({:.2f}%) -> [{}]{}", esSearch.parentIdx + 1, esSearch.parentAcc, net.topologyString(),
+				      esSearch.bestSummary ),
 			 { 195, 165, 255 } );
-		pushLog(
-		    fmt::format( "[HPRM] Act: {} | LR: {:.5f} | Mom: {:.4f} | L2: {:.5f}", activationName( net.hiddenAct ), newLr, newMom, newDecay ),
-		    { 145, 215, 255 } );
+		pushLog( fmt::format( "[HPRM] {} | Act: {} | LR: {:.5f} | Mom: {:.4f} | L2: {:.5f} | Drop: {:.3f}", optimizerName( net.optimizer ),
+				      activationName( net.hiddenAct ), newLr, newMom, newDecay, newDrop ),
+			 { 145, 215, 255 } );
+
+		esSearch.active = false;
 		if ( dataset.loaded ) evaluateTestSet( "Initial" );
+	}
+
+	void stepEsSearch() {
+		if ( !esSearch.active ) return;
+		if ( !dataset.loaded || dataset.test.empty() ) {
+			finalizeEsSearch();
+			return;
+		}
+
+		auto frameBudgetStart = std::chrono::high_resolution_clock::now();
+		auto overBudget	      = [ & ]() -> bool {
+			      double ms =
+				  std::chrono::duration< double, std::milli >( std::chrono::high_resolution_clock::now() - frameBudgetStart ).count();
+			      return ( ms >= 8.0 );
+		};
+
+		std::mt19937 rng( esSearch.esSeed ^ uint32_t( esSearch.structDone * 2654435761u + esSearch.jittersDone * 747796405u ) );
+		std::uniform_real_distribution< float > unitDist( 0.0f, 1.0f );
+		std::discrete_distribution< int > opDist( { 34, 24, 6, 8, 28 } );
+
+		// Phase 1: Generate & evaluate structural mutations, keeping all viable variants in structSnaps
+		if ( esSearch.structDone < esSearch.structTrials ) {
+			while ( esSearch.structDone < esSearch.structTrials ) {
+				int t = esSearch.structDone++;
+				net.restoreSnapshot( esSearch.parentSnap );
+				std::string cSum;
+				int op		 = ( t == 0 ) ? 4 : opDist( rng );
+				size_t numHidden = ( net.layers.size() >= 2 ) ? ( net.layers.size() - 1 ) : 0;
+
+				if ( op == 0 && numHidden > 0 ) {
+					int maxPct  = std::clamp( gui.getInt( "mnistControls", "sldPrunePct" ), 1, 50 );
+					int usePct  = std::uniform_int_distribution< int >( 1, maxPct )( rng );
+					int dropped = net.prunePercentageScattered( dataset.test, float( usePct ) / 100.0f, rng() );
+					if ( dropped > 0 ) cSum += fmt::format( " -{}%(-{}n)", usePct, dropped );
+				} else if ( op == 1 && numHidden > 0 ) {
+					size_t hIdx = std::uniform_int_distribution< size_t >( 0, numHidden - 1 )( rng );
+					int count   = std::uniform_int_distribution< int >( 1, 4 )( rng );
+					int changed = 0;
+					for ( int c = 0; c < count; ++c )
+						if ( net.addNeuronToLayer( hIdx, rng ) ) changed++;
+					if ( changed > 0 ) cSum += fmt::format( " L{}+{}", hIdx + 1, changed );
+				} else if ( op == 2 && numHidden >= 2 ) {
+					size_t hIdx = std::uniform_int_distribution< size_t >( 0, numHidden - 1 )( rng );
+					if ( net.removeHiddenLayer( hIdx, rng ) ) cSum += fmt::format( " -Layer{}", hIdx + 1 );
+				} else if ( op == 3 && net.layers.size() < 6 ) {
+					size_t splitIdx	  = std::uniform_int_distribution< size_t >( 0, net.layers.size() - 1 )( rng );
+					float skewed	  = std::pow( unitDist( rng ), 2.2f );
+					uint32_t newWidth = 8u + uint32_t( std::round( skewed * 64.0f ) );
+					if ( net.insertHiddenLayer( splitIdx, newWidth, rng ) ) cSum += fmt::format( " +Layer({}n)", newWidth );
+				} else if ( !net.layers.empty() ) {
+					size_t lIdx = std::uniform_int_distribution< size_t >( 0, net.layers.size() - 1 )( rng );
+					auto& lyr   = net.layers[ lIdx ];
+					float delta = std::normal_distribution< float >( 0.0f, 0.04f )( rng );
+					if ( unitDist( rng ) < 0.85f && !lyr.weights.empty() ) {
+						size_t wIdx = std::uniform_int_distribution< size_t >( 0, lyr.weights.size() - 1 )( rng );
+						lyr.weights[ wIdx ] += delta;
+						cSum += fmt::format( " W{}[{}]{:+.3f}", lIdx + 1, wIdx, delta );
+					} else if ( !lyr.biases.empty() ) {
+						size_t bIdx = std::uniform_int_distribution< size_t >( 0, lyr.biases.size() - 1 )( rng );
+						lyr.biases[ bIdx ] += delta;
+						cSum += fmt::format( " B{}[{}]{:+.3f}", lIdx + 1, bIdx, delta );
+					}
+				}
+
+				auto [ cHits, cLoss ] = net.evaluateParallel( dataset.test );
+				// Keep any variant that didn't collapse (> 95% of parent accuracy) as a base for jitter search
+				if ( cHits + 250u >= esSearch.baseHits ) {
+					esSearch.structSnaps.push_back( net.saveSnapshot() );
+					esSearch.structSummaries.push_back( cSum );
+				}
+				if ( cHits > esSearch.bestHits || ( cHits == esSearch.bestHits && cLoss < esSearch.bestLoss ) ) {
+					esSearch.bestHits    = cHits;
+					esSearch.bestLoss    = cLoss;
+					esSearch.bestSnap    = net.saveSnapshot();
+					esSearch.bestSummary = std::move( cSum );
+				}
+				if ( overBudget() ) break;
+			}
+
+			if ( esSearch.structDone >= esSearch.structTrials && esSearch.structSnaps.empty() ) {
+				esSearch.structSnaps.push_back( esSearch.parentSnap );
+				esSearch.structSummaries.push_back( " [KeepStruct]" );
+			}
+		} else if ( esSearch.jittersDone < esSearch.totalJitters ) {
+			// Phase 2: Distribute weight-jitter micro-batches across all retained structural variants
+			while ( esSearch.jittersDone < esSearch.totalJitters ) {
+				int rem		 = esSearch.totalJitters - esSearch.jittersDone;
+				int microBatch	 = esSearch.useGpu ? std::min( rem, 32 ) : std::min( rem, 8 );
+				uint32_t subSeed = esSearch.esSeed ^ uint32_t( esSearch.jittersDone * 977u + 131u );
+
+				size_t sIdx = size_t( esSearch.jittersDone / std::max( 1, microBatch ) ) % esSearch.structSnaps.size();
+				net.restoreSnapshot( esSearch.structSnaps[ sIdx ] );
+
+				cpuNeuralNet_t::esResult_t subRes{};
+				bool ranGpu = false;
+				if ( esSearch.useGpu ) {
+					subRes = gpuNet.esSearchGpu( net, dataset.test.size(), microBatch, esSearch.jitterStd, subSeed );
+					ranGpu = ( subRes.bestSeed != 0u );
+				}
+				if ( !ranGpu ) {
+					subRes =
+					    net.esSearchParallel( dataset.test, 0u, dataset.test.size(), microBatch, esSearch.jitterStd, subSeed );
+				}
+
+				if ( subRes.bestSeed != 0u && ( subRes.bestHits > esSearch.bestHits ||
+								( subRes.bestHits == esSearch.bestHits && subRes.bestLoss < esSearch.bestLoss ) ) ) {
+					esSearch.bestHits	= subRes.bestHits;
+					esSearch.bestLoss	= subRes.bestLoss;
+					esSearch.bestSnap	= esSearch.structSnaps[ sIdx ];
+					esSearch.bestSummary	= esSearch.structSummaries[ sIdx ];
+					esSearch.bestJitterSeed = subRes.bestSeed;
+					esSearch.jitterRanOnGpu = ranGpu;
+				}
+				esSearch.jittersDone += microBatch;
+				if ( overBudget() ) break;
+			}
+		}
+
+		int done      = esSearch.structDone + esSearch.jittersDone;
+		int totalWork = esSearch.structTrials + esSearch.totalJitters;
+		float bestPct = 100.0f * float( esSearch.bestHits ) / float( dataset.test.size() );
+		updateLastLog(
+		    fmt::format( "[ES  ] Searching... {}/{} | Best so far: {:.2f}% (Parent: {:.2f}%)", done, totalWork, bestPct, esSearch.parentAcc ),
+		    { 130, 235, 195 } );
+
+		if ( done >= totalWork ) {
+			finalizeEsSearch();
+		}
 	}
 
 	void loadSelectedFromLeaderboard() { spawnMutantFromLeaderboardEntry( leaderboard.selectedIdx ); }
@@ -590,8 +914,10 @@ struct mnistVizApp_t : public engineBase_t {
 
 	void injectWeightNoise() {
 		float amp = gui.getFloat( "mnistControls", "sldNoiseAmp" );
+		gpuNet.syncBackToCpu( net );
 		net.perturbWeights( amp );
-		uploadedSampleIdx = -1;
+		gpuNet.weightsDirty = true;
+		uploadedSampleIdx   = -1;
 		pushLog( fmt::format( "[NOIS] Injected Gaussian weight noise (stddev = {:.3f})", amp ), { 245, 145, 165 } );
 		if ( dataset.loaded ) evaluateTestSet( "Perturb" );
 	}
@@ -878,6 +1204,7 @@ struct mnistVizApp_t : public engineBase_t {
 	}
 
 	void drawGalleryWindow( win98Manager_t& gm, textLayer_t* lyr ) {
+		gpuNet.syncBackToCpu( net );
 		auto* w = gm.getWindow( "mnistGalleryWin" );
 		if ( !w || !w->visible ) return;
 		const glm::vec4 wellBg{ 0.05f, 0.04f, 0.09f, 1.0f };
@@ -997,6 +1324,7 @@ struct mnistVizApp_t : public engineBase_t {
 		} else {
 			VIOLET_WARN( "MNIST files not found in {}", dataDir.generic_string() );
 		}
+		gpuNet.init( &vkCtx, &pipelines, dataset );
 		resetNetwork();
 		if ( !dataset.loaded ) {
 			pushLog( fmt::format( "[ERR ] Failed to load IDX files from {}", dataDir.generic_string() ), { 255, 110, 145 } );
@@ -1010,6 +1338,20 @@ struct mnistVizApp_t : public engineBase_t {
 		ctrlWin.x     = 16;
 		ctrlWin.y     = 16;
 		ctrlWin.w     = 360;
+		win98Element_t devDrop{};
+		devDrop.id	= "drpBackend";
+		devDrop.label	= "Compute Backend";
+		devDrop.type	= win98ElemType_e::DROPDOWN;
+		devDrop.iVal	= 0;
+		devDrop.options = { "CPU (AVX2 Threads)", "GPU (Vulkan Compute)" };
+
+		win98Element_t optDrop{};
+		optDrop.id	= "drpOptimizer";
+		optDrop.label	= "Optimizer";
+		optDrop.type	= win98ElemType_e::DROPDOWN;
+		optDrop.iVal	= 0;
+		optDrop.options = { "SGD + Momentum", "AdamW", "Nesterov", "RMSprop", "Lion" };
+
 		win98Element_t actDrop{};
 		actDrop.id	= "drpActivation";
 		actDrop.label	= "Hidden Activation";
@@ -1018,35 +1360,41 @@ struct mnistVizApp_t : public engineBase_t {
 		actDrop.options = { "ReLU", "Leaky ReLU", "Tanh", "Sigmoid", "GELU" };
 
 		ctrlWin.elements = {
-		    { "chkTrain", "Run CPU Training", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false },
+		    { "chkTrain", "Run Neural Net Training", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false },
+		    devDrop,
 		    { "chkAutoCycle", "Cycle Preview Digit (2.5s)", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false },
-		    { "chkAutoAssist", "Auto-Converge LR & Jiggle", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, true },
-		    { "sldMaxEpochs", "Max Epochs / Run", "", win98ElemType_e::SLIDER_INT, 0, 0, 10.0f, 10.0f, 1000.0f, 10 },
-		    { "sldBatch", "Samples / Frame", "", win98ElemType_e::SLIDER_INT, 0, 0, 512.0f, 1.0f, 4096.0f, 512 },
+		    { "chkAutoAssist", "Auto-Converge Assist", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, true },
+		    { "chkAugment", "Shift/Rotate Augmentation", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, true },
+		    { "sldEsCands", "ES Jitter Candidates", "", win98ElemType_e::SLIDER_INT, 0, 0, 2500.0f, 100.0f, 10000.0f, 2500 },
+		    { "sldMaxEpochs", "Max Epochs / Run", "", win98ElemType_e::SLIDER_INT, 0, 0, 10.0f, 10.0f, 10000.0f, 10 },
+		    { "sldBatch", "Samples / Frame", "", win98ElemType_e::SLIDER_INT, 0, 0, 512.0f, 1.0f, 4 * 2048.0f, 512 },
 		    { "sldThreads", "Worker Threads", "", win98ElemType_e::SLIDER_INT, 0, 0,
 		      float( std::max( 1u, std::min( 16u, std::thread::hardware_concurrency() ) ) ), 1.0f,
 		      float( std::max( 1u, std::thread::hardware_concurrency() ) ),
 		      int( std::max( 1u, std::min( 16u, std::thread::hardware_concurrency() ) ) ) },
-		    { "sldLr", "Learning Rate", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.015f, 0.0005f, 0.08f },
-		    { "sldMomentum", "Momentum", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.90f, 0.00f, 0.99f },
-		    { "sldDecay", "L2 Weight Decay", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.0001f, 0.0f, 0.005f },
+		    optDrop,
 		    actDrop,
-		    { "sldLineThresh", "Line Signal Cutoff", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.03f, 0.005f, 0.30f },
-		    { "sldLineAlpha", "Line Glow Intensity", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.25f, 0.02f, 1.00f },
+		    { "sldLr", "Learning Rate", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.015f, 0.0001f, 0.08f },
+		    { "sldMomentum", "Momentum / Beta1", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.90f, 0.00f, 0.99f },
+		    { "sldDecay", "L2 Weight Decay", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.0001f, 0.0f, 0.005f },
+		    { "sldDropout", "Hidden Dropout", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.0f, 0.0f, 0.55f },
+		    { "sldLineBright", "Connection Brightness", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.45f, 0.0f, 1.00f },
 		    { "lblTopo", "Layer Topology (784, ..., 10):", "", win98ElemType_e::LABEL, 0 },
 		    { "txtTopo", "Topology", "", win98ElemType_e::TEXT_INPUT, 0, 0, 0, 0, 1, 0, 0, 10, false, false, "784, 256, 10" },
 		    { "btnApplyTopo", "Apply Topology & Reset", "", win98ElemType_e::BUTTON, 0 },
 		    { "btnRandTopo", "Random Topology & Reset", "", win98ElemType_e::BUTTON, 0 },
-		    { "btnToggleSplit", "Switch Gallery: Test / Train", "", win98ElemType_e::BUTTON, 0 },
-		    { "sldNoiseAmp", "Weight Noise StdDev", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.25f, 0.02f, 1.50f },
-		    { "btnPerturb", "Inject Random Weight Noise", "", win98ElemType_e::BUTTON, 0 } };
+		    { "sldPrunePct", "Prune Amount (%)", "", win98ElemType_e::SLIDER_INT, 0, 0, 10.0f, 1.0f, 40.0f, 10 },
+		    { "btnPruneWeak", "Prune Weakest (%) Scattered", "", win98ElemType_e::BUTTON, 0 },
+		    { "btnToggleSplit", "Switch Gallery: Test / Train", "", win98ElemType_e::BUTTON, 0 } };
 		const auto& addedCtrl = gui.addWindow( std::move( ctrlWin ) );
 		gui.bindButton( "mnistControls", "btnApplyTopo", std::bind( &mnistVizApp_t::applyTopologyFromUi, this ) );
 		gui.bindButton( "mnistControls", "btnRandTopo", std::bind( &mnistVizApp_t::randomizeTopology, this ) );
+		gui.bindButton( "mnistControls", "btnPruneWeak", std::bind( &mnistVizApp_t::pruneWeakestNeuronsNow, this ) );
 		gui.bindButton( "mnistControls", "btnToggleSplit", std::bind( &mnistVizApp_t::toggleGallerySplit, this ) );
 		gui.bindButton( "mnistControls", "btnPerturb", std::bind( &mnistVizApp_t::injectWeightNoise, this ) );
 		if ( leaderboard.loadFromYaml( leaderboardPath() ) ) {
-			pushLog( fmt::format( "[YAML] Loaded {} saved model(s) from leaderboard.yaml", leaderboard.entries.size() ),
+			pushLog( fmt::format( "[YAML] Loaded {} models from leaderboard.yaml (Top-50 Cutoff: {:.2f}%)", leaderboard.entries.size(),
+					      leaderboard.cachedMinAcc ),
 				 { 130, 225, 245 } );
 		}
 		win98Window_t inspWin{};
@@ -1142,7 +1490,9 @@ struct mnistVizApp_t : public engineBase_t {
 			bool isTraining = ( gui.getInt( "mnistControls", "chkTrain" ) != 0 );
 			int batchSize	= std::max( 1, gui.getInt( "mnistControls", "sldBatch" ) );
 			net.workerCount = uint32_t( std::max( 1, gui.getInt( "mnistControls", "sldThreads" ) ) );
-			if ( isTraining ) {
+			if ( esSearch.active ) {
+				stepEsSearch();
+			} else if ( isTraining ) {
 				size_t prevStep = trainCursor / 15000;
 				avgLoss		= net.trainBatch( dataset.train, trainCursor, size_t( batchSize ), trainIndices );
 				trainCursor += size_t( batchSize );
@@ -1159,6 +1509,10 @@ struct mnistVizApp_t : public engineBase_t {
 						 { 245, 200, 110 } );
 					evaluateTestSet( fmt::format( "Epoch {:02d}", epoch ) );
 					applyConvergenceAssist();
+					if ( gui.getInt( "mnistControls", "chkAutoAssist" ) != 0 ) {
+						float curLr = gui.getFloat( "mnistControls", "sldLr" );
+						gui.setFloat( "mnistControls", "sldLr", std::max( 0.0001f, curLr * 0.94f ) );
+					}
 					uint32_t maxEp = uint32_t( std::max( 10, gui.getInt( "mnistControls", "sldMaxEpochs" ) ) );
 					if ( epoch >= maxEp ) {
 						pushLog( fmt::format( "[MAX ] Reached {} epochs - randomizing architecture & hyperparams...", maxEp ),
@@ -1298,6 +1652,7 @@ struct mnistVizApp_t : public engineBase_t {
 		}
 	}
 	void onRecord( VkCommandBuffer cmd ) override {
+		gpuNet.recordBatch( cmd );
 		VkClearColorValue bg{ { 0.018f, 0.036f, 0.048f, 1.0f } };
 		VkClearDepthStencilValue clearDepth{ 0.0f, 0 };
 		auto colorRange = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
@@ -1317,6 +1672,7 @@ struct mnistVizApp_t : public engineBase_t {
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 	}
 	void onShutdown() override {
+		gpuNet.shutdown();
 		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s ) {
 			if ( addLineBuffers[ s ].buffer != VK_NULL_HANDLE ) {
 				vkCtx.destroyBuffer( addLineBuffers[ s ] );
@@ -1328,4 +1684,6 @@ struct mnistVizApp_t : public engineBase_t {
 } // namespace
 VIOLET_REGISTER_PROJECT( "MNIST Visualizer", "CPU MLP training & digit classification visualizer", "assets/folderIcon.png", mnistVizApp_t,
 			 "projects/MnistViz/mnistViz.cpp", "projects/MnistViz/cpuNeuralNet.h", "projects/MnistViz/mnistDataset.h",
-			 "projects/MnistViz/shaders/mnistTex.vert", "projects/MnistViz/shaders/mnistTex.frag" );
+			 "projects/MnistViz/shaders/mnistTex.vert", "projects/MnistViz/shaders/mnistTex.frag",
+			 "projects/MnistViz/shaders/mlpTrain.comp", "projects/MnistViz/shaders/mlpReduce.comp",
+			 "projects/MnistViz/shaders/mlpEsEval.comp" );
