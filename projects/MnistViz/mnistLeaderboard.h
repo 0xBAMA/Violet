@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 // mnistLeaderboard.h - Objective YAML Network & Hyperparameter Leaderboard
 // =============================================================================
 #ifndef MNISTLEADERBOARD_H
@@ -18,6 +18,7 @@
 #include <vector>
 
 struct savedModelEntry_t {
+	float dropoutRate = 0.0f;
 	std::string name;
 	std::string timestamp;
 	float accuracy		    = 0.0f;
@@ -30,6 +31,7 @@ struct savedModelEntry_t {
 	float momentum		    = 0.90f;
 	float weightDecay	    = 0.0001f;
 	activationType_e activation = activationType_e::RELU;
+	optimizerType_e optimizer   = optimizerType_e::SGD_MOMENTUM;
 	std::vector< uint32_t > topology;
 	std::vector< std::vector< float > > layerWeights;
 	std::vector< std::vector< float > > layerBiases;
@@ -56,6 +58,23 @@ struct mnistLeaderboard_t {
 		return vals;
 	}
 
+	float cachedMinAcc     = 98.0f;
+	float cachedMinLoss    = 1e9f;
+	size_t cachedMinParams = size_t( -1 );
+
+	void refreshCutoffCache() {
+		if ( entries.size() < 50 ) {
+			cachedMinAcc	= 98.0f;
+			cachedMinLoss	= 1e9f;
+			cachedMinParams = size_t( -1 );
+		} else {
+			const auto& worst = entries.back();
+			cachedMinAcc	  = worst.accuracy;
+			cachedMinLoss	  = worst.loss;
+			cachedMinParams	  = worst.paramCount;
+		}
+	}
+
 	void sortEntries() {
 		std::sort( entries.begin(), entries.end(), []( const savedModelEntry_t& a, const savedModelEntry_t& b ) {
 			if ( a.accuracy != b.accuracy ) return ( a.accuracy > b.accuracy );
@@ -63,6 +82,7 @@ struct mnistLeaderboard_t {
 			return ( a.paramCount < b.paramCount );
 		} );
 		if ( entries.size() > 50 ) entries.resize( 50 );
+		refreshCutoffCache();
 		if ( entries.empty() )
 			selectedIdx = 0;
 		else
@@ -166,8 +186,12 @@ struct mnistLeaderboard_t {
 				cur.learningRate = std::stof( trimStr( s.substr( 3 ) ) );
 			} else if ( s.rfind( "momentum:", 0 ) == 0 ) {
 				cur.momentum = std::stof( trimStr( s.substr( 9 ) ) );
+			} else if ( s.rfind( "dropout:", 0 ) == 0 ) {
+				cur.dropoutRate = std::stof( trimStr( s.substr( 8 ) ) );
 			} else if ( s.rfind( "weightDecay:", 0 ) == 0 ) {
 				cur.weightDecay = std::stof( trimStr( s.substr( 12 ) ) );
+			} else if ( s.rfind( "optimizer:", 0 ) == 0 ) {
+				cur.optimizer = optimizerType_e( std::stoi( trimStr( s.substr( 10 ) ) ) );
 			} else if ( s.rfind( "activation:", 0 ) == 0 ) {
 				cur.activation = activationType_e( std::stoi( trimStr( s.substr( 11 ) ) ) );
 			} else if ( s.rfind( "topology:", 0 ) == 0 ) {
@@ -184,11 +208,10 @@ struct mnistLeaderboard_t {
 	}
 
 	bool qualifiesForLeaderboard( float accuracy, float lossVal, size_t paramCount ) const {
-		if ( entries.size() < 50 ) return true;
-		const auto& worst = entries.back();
-		if ( accuracy != worst.accuracy ) return ( accuracy > worst.accuracy );
-		if ( lossVal != worst.loss ) return ( lossVal < worst.loss );
-		return ( paramCount <= worst.paramCount );
+		if ( entries.size() < 50 ) return ( accuracy >= 98.0f );
+		if ( accuracy != cachedMinAcc ) return ( accuracy > cachedMinAcc );
+		if ( lossVal != cachedMinLoss ) return ( lossVal < cachedMinLoss );
+		return ( paramCount <= cachedMinParams );
 	}
 
 	bool recordModel( const cpuNeuralNet_t& net, const std::string& runTimestamp, float accuracy, float lossVal, uint32_t correct, uint32_t total,
@@ -209,7 +232,9 @@ struct mnistLeaderboard_t {
 		e.learningRate = net.learningRate;
 		e.momentum     = net.momentum;
 		e.weightDecay  = net.weightDecay;
+		e.dropoutRate  = net.dropoutRate;
 		e.activation   = net.hiddenAct;
+		e.optimizer    = net.optimizer;
 		e.topology     = net.topology;
 		e.name	       = fmt::format( "{:.2f}% | {} [Ep{}]", accuracy, activationName( net.hiddenAct ), epoch );
 		e.paramCount   = pCount;

@@ -1,0 +1,137 @@
+#version 450
+layout( local_size_x = 128, local_size_y = 1, local_size_z = 1 ) in;
+
+layout( set = 1, binding = 0, std430 ) readonly buffer TestPixels {
+	float pixels[];
+};
+layout( set = 1, binding = 1, std430 ) readonly buffer TestLabels {
+	uint labels[];
+};
+layout( set = 1, binding = 2, std430 ) readonly buffer BaseWeights {
+	float baseWeights[];
+};
+layout( set = 1, binding = 3, std430 ) readonly buffer BaseBiases {
+	float baseBiases[];
+};
+layout( set = 1, binding = 4, std430 ) writeonly buffer CandResults {
+	uvec2 results[];
+}; // x = hits, y = floatBits(lossSum)
+layout( set = 1, binding = 5, std430 ) readonly buffer EsMeta {
+	uint numLayers;
+	uint testCount;
+	uint numCandidates;
+	uint actType;
+	uint baseSeed;
+	float jitterStd;
+	uint totalWeights;
+	uint totalBiases;
+	uint inSizes[ 16 ];
+	uint outSizes[ 16 ];
+	uint wOffsets[ 16 ];
+	uint bOffsets[ 16 ];
+	uint aOffsets[ 16 ];
+};
+
+shared float sAct[ 1024 ];
+shared uint sHits[ 128 ];
+shared float sLoss[ 128 ];
+
+uint pcg( inout uint state ) {
+	state	  = state * 747796405u + 2891336453u;
+	uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
+	return ( word >> 22u ) ^ word;
+}
+
+float randNorm( uint candSeed, uint elemIdx, float stdDev ) {
+	uint st	 = candSeed ^ ( elemIdx * 1664525u + 1013904223u );
+	float u1 = max( 1e-6, float( pcg( st ) ) / 4294967296.0 );
+	float u2 = float( pcg( st ) ) / 4294967296.0;
+	return sqrt( -2.0 * log( u1 ) ) * cos( 6.2831853 * u2 ) * stdDev;
+}
+
+float evalAct( float z, uint t ) {
+	if ( t == 1u ) return ( z > 0.0 ) ? z : ( 0.05 * z );
+	if ( t == 2u ) return tanh( clamp( z, -15.0, 15.0 ) );
+	if ( t == 3u ) return 1.0 / ( 1.0 + exp( -clamp( z, -20.0, 20.0 ) ) );
+	if ( t == 4u ) {
+		float c = 0.7978845608 * ( z + 0.044715 * z * z * z );
+		return 0.5 * z * ( 1.0 + tanh( clamp( c, -15.0, 15.0 ) ) );
+	}
+	return max( 0.0, z );
+}
+
+void main() {
+	uint cIdx = gl_WorkGroupID.x;
+	uint tid  = gl_LocalInvocationID.x;
+	if ( cIdx >= numCandidates ) return;
+
+	uint candSeed	= baseSeed ^ ( ( cIdx + 1u ) * 747796405u + 2891336453u );
+	uint localHits	= 0u;
+	float localLoss = 0.0;
+	uint lastL	= numLayers - 1u;
+
+	for ( uint s = 0u; s < testCount; ++s ) {
+		uint pixBase = s * 784u;
+		uint label   = labels[ s ];
+
+		for ( uint l = 0u; l < numLayers; ++l ) {
+			uint inDim   = inSizes[ l ];
+			uint outDim  = outSizes[ l ];
+			uint wOff    = wOffsets[ l ];
+			uint bOff    = bOffsets[ l ];
+			uint aOff    = aOffsets[ l ];
+			uint prevOff = ( l > 0u ) ? aOffsets[ l - 1u ] : 0u;
+			bool isHid   = ( l < lastL );
+
+			for ( uint i = tid; i < outDim; i += 128u ) {
+				float sum = baseBiases[ bOff + i ] + randNorm( candSeed, totalWeights + bOff + i, jitterStd * 0.25 );
+				if ( l == 0u ) {
+					for ( uint j = 0u; j < inDim; ++j ) {
+						float x = pixels[ pixBase + j ];
+						if ( x != 0.0 ) {
+							uint wIdx = wOff + j * outDim + i;
+							float w	  = baseWeights[ wIdx ] + randNorm( candSeed, wIdx, jitterStd );
+							sum += x * w;
+						}
+					}
+				} else {
+					for ( uint j = 0u; j < inDim; ++j ) {
+						float x = sAct[ prevOff + j ];
+						if ( x != 0.0 ) {
+							uint wIdx = wOff + j * outDim + i;
+							float w	  = baseWeights[ wIdx ] + randNorm( candSeed, wIdx, jitterStd );
+							sum += x * w;
+						}
+					}
+				}
+				sAct[ aOff + i ] = isHid ? evalAct( sum, actType ) : sum;
+			}
+			barrier();
+		}
+
+		if ( tid == 0u ) {
+			uint outDim = outSizes[ lastL ];
+			uint outOff = aOffsets[ lastL ];
+			float maxV  = sAct[ outOff ];
+			uint bestD  = 0u;
+			for ( uint i = 1u; i < outDim; ++i ) {
+				float v = sAct[ outOff + i ];
+				if ( v > maxV ) {
+					maxV  = v;
+					bestD = i;
+				}
+			}
+			if ( bestD == label ) localHits++;
+			float sumExp = 0.0;
+			for ( uint i = 0u; i < outDim; ++i )
+				sumExp += exp( sAct[ outOff + i ] - maxV );
+			float probLabel = exp( sAct[ outOff + label ] - maxV ) / max( 1e-12, sumExp );
+			localLoss += -log( max( 1e-10, probLabel ) );
+		}
+		barrier();
+	}
+
+	if ( tid == 0u ) {
+		results[ cIdx ] = uvec2( localHits, floatBitsToUint( localLoss ) );
+	}
+}

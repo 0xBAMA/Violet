@@ -1,0 +1,100 @@
+#version 450
+layout( local_size_x = 256, local_size_y = 1, local_size_z = 1 ) in;
+
+layout( set = 1, binding = 0, std430 ) buffer Weights {
+	float weights[];
+};
+layout( set = 1, binding = 1, std430 ) buffer WeightMom {
+	float weightMom[];
+};
+layout( set = 1, binding = 2, std430 ) buffer WeightVel {
+	float weightVel[];
+};
+layout( set = 1, binding = 3, std430 ) readonly buffer SampleGradW {
+	float gradW[];
+};
+layout( set = 1, binding = 4, std430 ) buffer Biases {
+	float biases[];
+};
+layout( set = 1, binding = 5, std430 ) buffer BiasMom {
+	float biasMom[];
+};
+layout( set = 1, binding = 6, std430 ) buffer BiasVel {
+	float biasVel[];
+};
+layout( set = 1, binding = 7, std430 ) readonly buffer SampleGradB {
+	float gradB[];
+};
+
+layout( push_constant ) uniform PushConstants {
+	uint batchSize;
+	uint totalWeights;
+	uint totalBiases;
+	uint optType; // 0=SGD, 1=AdamW, 2=Nesterov, 3=RMSprop, 4=Lion
+}
+pc;
+
+layout( set = 1, binding = 8, std430 ) readonly buffer OptParams {
+	float learningRate;
+	float momentum;
+	float weightDecay;
+	float adamAlpha;
+	float beta1;
+	float beta2;
+	float pad0;
+	float pad1;
+};
+
+float stepParam( float w, inout float m, inout float v, float g, float decay, uint opt ) {
+	if ( opt == 1u ) { // AdamW
+		m = beta1 * m + ( 1.0 - beta1 ) * g;
+		v = beta2 * v + ( 1.0 - beta2 ) * ( g * g );
+		w -= learningRate * decay * w;
+		return w - adamAlpha * m / ( sqrt( v ) + 1e-8 );
+	} else if ( opt == 2u ) { // Nesterov
+		float grad = g + decay * w;
+		m	   = momentum * m + learningRate * grad;
+		return w - ( momentum * m + learningRate * grad );
+	} else if ( opt == 3u ) { // RMSprop
+		float rho  = clamp( momentum, 0.5, 0.995 );
+		float grad = g + decay * w;
+		v	   = rho * v + ( 1.0 - rho ) * ( grad * grad );
+		return w - learningRate * grad / ( sqrt( v ) + 1e-8 );
+	} else if ( opt == 4u ) { // Lion
+		float b1     = clamp( momentum, 0.5, 0.95 );
+		float interp = b1 * m + ( 1.0 - b1 ) * g;
+		float sgn    = ( interp > 0.0 ) ? 1.0 : ( ( interp < 0.0 ) ? -1.0 : 0.0 );
+		m	     = 0.99 * m + 0.01 * g;
+		return w - learningRate * ( sgn + decay * w );
+	}
+	float grad = g + decay * w;
+	m	   = momentum * m + learningRate * grad;
+	return w - m;
+}
+
+void main() {
+	uint gid   = gl_GlobalInvocationID.x;
+	float invB = 1.0 / float( max( 1u, pc.batchSize ) );
+
+	if ( gid < pc.totalWeights ) {
+		float gSum = 0.0;
+		for ( uint b = 0u; b < pc.batchSize; ++b )
+			gSum += gradW[ b * pc.totalWeights + gid ];
+		float m		 = weightMom[ gid ];
+		float v		 = weightVel[ gid ];
+		weights[ gid ]	 = stepParam( weights[ gid ], m, v, gSum * invB, weightDecay, pc.optType );
+		weightMom[ gid ] = m;
+		weightVel[ gid ] = v;
+	}
+
+	if ( gid < pc.totalBiases ) {
+		float bSum = 0.0;
+		for ( uint b = 0u; b < pc.batchSize; ++b )
+			bSum += gradB[ b * pc.totalBiases + gid ];
+		float m	       = biasMom[ gid ];
+		float v	       = biasVel[ gid ];
+		biases[ gid ]  = stepParam( biases[ gid ], m, v, bSum * invB, 0.0, pc.optType );
+		biasMom[ gid ] = m;
+		biasVel[ gid ] = v;
+	}
+}

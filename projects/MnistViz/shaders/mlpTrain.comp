@@ -1,0 +1,202 @@
+#version 450
+layout( local_size_x = 128, local_size_y = 1, local_size_z = 1 ) in;
+
+layout( set = 1, binding = 0, std430 ) readonly buffer TrainPixels {
+	float pixels[];
+};
+layout( set = 1, binding = 1, std430 ) readonly buffer TrainLabels {
+	uint labels[];
+};
+layout( set = 1, binding = 2, std430 ) readonly buffer Weights {
+	float weights[];
+};
+layout( set = 1, binding = 3, std430 ) readonly buffer Biases {
+	float biases[];
+};
+layout( set = 1, binding = 4, std430 ) writeonly buffer SampleGradW {
+	float gradW[];
+};
+layout( set = 1, binding = 5, std430 ) writeonly buffer SampleGradB {
+	float gradB[];
+};
+layout( set = 1, binding = 6, std430 ) writeonly buffer SampleLoss {
+	float losses[];
+};
+layout( set = 1, binding = 7, std430 ) readonly buffer MetaBuf {
+	uint numLayers;
+	uint batchSize;
+	uint startCursor;
+	uint datasetSize;
+	uint actType;
+	uint totalWeights;
+	uint totalBiases;
+	uint totalNodes;
+	float dropoutRate;
+	float pad0, pad1, pad2;
+	uint inSizes[ 16 ];
+	uint outSizes[ 16 ];
+	uint wOffsets[ 16 ];
+	uint bOffsets[ 16 ];
+	uint aOffsets[ 16 ];
+};
+
+layout( push_constant ) uniform PushConstants {
+	uint wangSeed;
+	uint frame;
+	uint param0;
+	uint param1;
+}
+pc;
+
+shared float sAct[ 2048 ];
+shared float sPre[ 2048 ];
+shared float sGrad[ 2048 ];
+shared float sReduce[ 128 ];
+
+float evalAct( float z, uint t ) {
+	if ( t == 1u ) return ( z > 0.0 ) ? z : ( 0.05 * z );
+	if ( t == 2u ) return tanh( clamp( z, -15.0, 15.0 ) );
+	if ( t == 3u ) return 1.0 / ( 1.0 + exp( -clamp( z, -20.0, 20.0 ) ) );
+	if ( t == 4u ) {
+		float c = 0.7978845608 * ( z + 0.044715 * z * z * z );
+		return 0.5 * z * ( 1.0 + tanh( clamp( c, -15.0, 15.0 ) ) );
+	}
+	return max( 0.0, z );
+}
+
+float evalActDeriv( float z, float a, uint t ) {
+	if ( t == 1u ) return ( z > 0.0 ) ? 1.0 : 0.05;
+	if ( t == 2u ) return 1.0 - a * a;
+	if ( t == 3u ) return a * ( 1.0 - a );
+	if ( t == 4u ) {
+		float z2    = z * z;
+		float u	    = clamp( 0.7978845608 * ( z + 0.044715 * z * z2 ), -15.0, 15.0 );
+		float th    = tanh( u );
+		float sech2 = 1.0 - th * th;
+		float du    = 0.7978845608 * ( 1.0 + 0.134145 * z2 );
+		return 0.5 * ( 1.0 + th ) + 0.5 * z * sech2 * du;
+	}
+	return ( z > 0.0 ) ? 1.0 : 0.0;
+}
+
+void main() {
+	uint bIdx = gl_WorkGroupID.x;
+	uint tid  = gl_LocalInvocationID.x;
+	if ( bIdx >= batchSize ) return;
+
+	uint sampleIdx = ( startCursor + bIdx ) % datasetSize;
+	uint label     = labels[ sampleIdx ];
+	uint pixBase   = sampleIdx * 784u;
+
+	uint rngState = ( sampleIdx + 1u ) * 747796405u + pc.wangSeed + tid * 2891336453u;
+	float keepP   = clamp( 1.0 - dropoutRate, 0.1, 1.0 );
+	float invKeep = 1.0 / keepP;
+
+	// Forward pass across all layers
+	for ( uint l = 0u; l < numLayers; ++l ) {
+		uint inDim   = inSizes[ l ];
+		uint outDim  = outSizes[ l ];
+		uint wOff    = wOffsets[ l ];
+		uint bOff    = bOffsets[ l ];
+		uint aOff    = aOffsets[ l ];
+		uint prevOff = ( l > 0u ) ? aOffsets[ l - 1u ] : 0u;
+		bool isHid   = ( l + 1u < numLayers );
+
+		for ( uint i = tid; i < outDim; i += 128u ) {
+			float sum = biases[ bOff + i ];
+			if ( l == 0u ) {
+				for ( uint j = 0u; j < inDim; ++j ) {
+					float x = pixels[ pixBase + j ];
+					if ( x != 0.0 ) sum += x * weights[ wOff + j * outDim + i ];
+				}
+			} else {
+				for ( uint j = 0u; j < inDim; ++j ) {
+					float x = sAct[ prevOff + j ];
+					if ( x != 0.0 ) sum += x * weights[ wOff + j * outDim + i ];
+				}
+			}
+			sPre[ aOff + i ] = sum;
+			if ( isHid ) {
+				float a = evalAct( sum, actType );
+				if ( dropoutRate > 0.001 ) {
+					rngState ^= rngState << 13u;
+					rngState ^= rngState >> 17u;
+					rngState ^= rngState << 5u;
+					float u = float( rngState & 0xFFFFu ) / 65535.0;
+					a	= ( u < keepP ) ? ( a * invKeep ) : 0.0;
+				}
+				sAct[ aOff + i ] = a;
+			} else {
+				sAct[ aOff + i ] = sum;
+			}
+		}
+		barrier();
+	}
+
+	// Softmax & Loss on output layer (outDim <= 10)
+	uint lastL  = numLayers - 1u;
+	uint outDim = outSizes[ lastL ];
+	uint outOff = aOffsets[ lastL ];
+	if ( tid == 0u ) {
+		float maxV = sAct[ outOff ];
+		for ( uint i = 1u; i < outDim; ++i )
+			maxV = max( maxV, sAct[ outOff + i ] );
+		float sumExp = 0.0;
+		for ( uint i = 0u; i < outDim; ++i ) {
+			float e		   = exp( sAct[ outOff + i ] - maxV );
+			sAct[ outOff + i ] = e;
+			sumExp += e;
+		}
+		float invS = 1.0 / max( 1e-12, sumExp );
+		for ( uint i = 0u; i < outDim; ++i ) {
+			float p		    = sAct[ outOff + i ] * invS;
+			sAct[ outOff + i ]  = p;
+			sGrad[ outOff + i ] = p - ( ( i == label ) ? 1.0 : 0.0 );
+		}
+		losses[ bIdx ] = -log( max( 1e-10, sAct[ outOff + label ] ) );
+	}
+	barrier();
+
+	// Backward pass & per-sample gradient write
+	uint gwBatchBase = bIdx * totalWeights;
+	uint gbBatchBase = bIdx * totalBiases;
+
+	for ( int l = int( lastL ); l >= 0; --l ) {
+		uint ul	   = uint( l );
+		uint inDim = inSizes[ ul ];
+		uint oDim  = outSizes[ ul ];
+		uint wOff  = wOffsets[ ul ];
+		uint bOff  = bOffsets[ ul ];
+		uint aOff  = aOffsets[ ul ];
+
+		for ( uint i = tid; i < oDim; i += 128u ) {
+			gradB[ gbBatchBase + bOff + i ] = sGrad[ aOff + i ];
+		}
+
+		uint wTotal = inDim * oDim;
+		if ( ul == 0u ) {
+			for ( uint idx = tid; idx < wTotal; idx += 128u ) {
+				uint j				  = idx / oDim;
+				uint i				  = idx % oDim;
+				gradW[ gwBatchBase + wOff + idx ] = sGrad[ aOff + i ] * pixels[ pixBase + j ];
+			}
+		} else {
+			uint prevOff = aOffsets[ ul - 1u ];
+			for ( uint idx = tid; idx < wTotal; idx += 128u ) {
+				uint j				  = idx / oDim;
+				uint i				  = idx % oDim;
+				gradW[ gwBatchBase + wOff + idx ] = sGrad[ aOff + i ] * sAct[ prevOff + j ];
+			}
+			for ( uint j = tid; j < inDim; j += 128u ) {
+				float acc = 0.0;
+				for ( uint i = 0u; i < oDim; ++i ) {
+					acc += sGrad[ aOff + i ] * weights[ wOff + j * oDim + i ];
+				}
+				float pa	     = sAct[ prevOff + j ];
+				float pz	     = sPre[ prevOff + j ];
+				sGrad[ prevOff + j ] = ( dropoutRate > 0.001 && pa == 0.0 ) ? 0.0 : ( acc * evalActDeriv( pz, pa, actType ) );
+			}
+		}
+		barrier();
+	}
+}
