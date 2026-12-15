@@ -63,9 +63,10 @@ struct logLine_t {
 };
 
 struct mnistVizApp_t : public engineBase_t {
-	float plateauRefAcc  = 0.0f;
-	uint32_t stallEpochs = 0;
-	uint32_t rescueStage = 0;
+	float parentBaselineAcc = 0.0f;
+	float plateauRefAcc     = 0.0f;
+	uint32_t stallEpochs	= 0;
+	uint32_t rescueStage	= 0;
 	mnistDataset_t dataset;
 	cpuNeuralNet_t net;
 	gpuNeuralNet_t gpuNet;
@@ -130,6 +131,11 @@ struct mnistVizApp_t : public engineBase_t {
 	uint32_t addLineCount = 0;
 
 	std::vector< glm::vec3 > outputWorldPos;
+	std::vector< uint32_t > cachedLayoutTopology;
+	std::vector< std::vector< glm::vec4 > > layerNodeState;
+	std::vector< allocatedBuffer_t > layerNodeBufs;
+	std::vector< size_t > layerNodeCaps;
+	std::vector< float > layerDiscRadii;
 	float nodeYaw	= 0.42f;
 	float nodePitch = 0.16f;
 	float nodeScale = 1.0f;
@@ -189,6 +195,7 @@ struct mnistVizApp_t : public engineBase_t {
 		avgLoss		    = 0.0f;
 		testAccuracy	    = 0.0f;
 		bestRunAccuracy	    = 0.0f;
+		parentBaselineAcc   = 0.0f;
 		logScrollOffset	    = 0;
 		lossHistory.clear();
 		lossCandles.clear();
@@ -274,8 +281,8 @@ struct mnistVizApp_t : public engineBase_t {
 		std::uniform_int_distribution< int > actDist( 0, 4 );
 		std::uniform_real_distribution< float > momDist( 0.65f, 0.96f );
 		auto newOpt    = optimizerType_e( std::uniform_int_distribution< int >( 0, 4 )( rng ) );
-		float newLr    = ( newOpt == optimizerType_e::ADAMW ) ? ( 0.0003f * std::pow( 12.0f, unitDist( rng ) ) )
-								      : ( 0.002f * std::pow( 25.0f, unitDist( rng ) ) );
+		float newLr    = defaultLrForOptimizer( newOpt ) * std::pow( 1.6f, unitDist( rng ) * 2.0f - 0.8f ); //
+								      
 		float newMom   = momDist( rng );
 		float newDecay = ( unitDist( rng ) < 0.20f ) ? 0.0f : ( 0.00001f * std::pow( 200.0f, unitDist( rng ) ) );
 		float newDrop  = ( unitDist( rng ) < 0.25f ) ? 0.0f : ( unitDist( rng ) * 0.35f );
@@ -331,7 +338,7 @@ struct mnistVizApp_t : public engineBase_t {
 	void applyConvergenceAssist() {
 		if ( gui.getInt( "mnistControls", "chkAutoAssist" ) == 0 ) return;
 
-		if ( testAccuracy > plateauRefAcc + 0.05f ) {
+		if ( testAccuracy > plateauRefAcc + 0.04f ) {
 			plateauRefAcc = testAccuracy;
 			stallEpochs   = 0;
 			rescueStage   = 0;
@@ -348,62 +355,51 @@ struct mnistVizApp_t : public engineBase_t {
 		float decay	      = gui.getFloat( "mnistControls", "sldDecay" );
 		float drop	      = gui.getFloat( "mnistControls", "sldDropout" );
 		auto [ minLr, maxLr ] = lrBoundsForOptimizer( net.optimizer );
-		bool isAdaptive	      = ( net.optimizer == optimizerType_e::ADAMW || net.optimizer == optimizerType_e::RMSPROP ||
-					  net.optimizer == optimizerType_e::LION );
+		bool highAccBasin     = ( testAccuracy >= 98.5f );
 
-		if ( rescueStage % 4 == 1 ) {
-			// Stage 1: ReduceLROnPlateau scaled to active optimizer's bounds
-			lr  = std::max( minLr, lr * 0.58f );
+		if ( rescueStage % 3 == 1 ) {
+			// Stage 1: Smooth LR reduction so weights settle into the narrow minimum
+			lr  = std::max( minLr, lr * 0.62f );
 			mom = std::min( 0.96f, mom + 0.01f );
 			gui.setFloat( "mnistControls", "sldLr", lr );
 			gui.setFloat( "mnistControls", "sldMomentum", mom );
 			pushLog( fmt::format( "[CONV] {} plateau -> LR {:.5f}, Mom {:.4f}", optimizerName( net.optimizer ), lr, mom ),
 				 { 130, 225, 245 } );
-		} else if ( rescueStage % 4 == 2 ) {
-			// Stage 2: Regularization & saddle-point escape
-			drop = std::min( 0.45f, drop + 0.04f );
-			if ( isAdaptive ) {
-				decay = std::min( 0.004f, decay * 1.35f + 0.0001f );
-				gui.setFloat( "mnistControls", "sldDropout", drop );
+		} else if ( rescueStage % 3 == 2 ) {
+			// Stage 2: Gentle regularization (skip destructive weight jitter once above 98.5%)
+			if ( highAccBasin ) {
+				decay = std::clamp( decay * 0.85f + 0.00003f, 0.0f, 0.003f );
 				gui.setFloat( "mnistControls", "sldDecay", decay );
-				pushLog( fmt::format( "[CONV] {} regularize -> Drop {:.3f}, L2 {:.5f}", optimizerName( net.optimizer ), drop, decay ),
+				pushLog( fmt::format( "[CONV] {} basin polish -> L2 {:.5f}", optimizerName( net.optimizer ), decay ),
 					 { 195, 165, 255 } );
 			} else {
-				float jitter = std::clamp( 0.015f / std::sqrt( float( std::max( 1u, rescueStage ) ) ), 0.004f, 0.018f );
+				drop	     = std::min( 0.35f, drop + 0.03f );
+				float jitter = 0.008f;
 				gpuNet.syncBackToCpu( net );
 				net.perturbWeights( jitter );
 				gpuNet.weightsDirty = true;
-				decay		    = std::clamp( decay * 0.8f + 0.00005f, 0.0f, 0.005f );
 				gui.setFloat( "mnistControls", "sldDropout", drop );
-				gui.setFloat( "mnistControls", "sldDecay", decay );
 				pushLog( fmt::format( "[CONV] {} saddle escape -> jiggle {:.4f}, Drop {:.3f}", optimizerName( net.optimizer ), jitter,
 						      drop ),
 					 { 195, 165, 255 } );
 			}
-		} else if ( rescueStage % 4 == 3 ) {
-			// Stage 3: Warm restart LR pulse within safe optimizer ceiling
-			lr = std::clamp( lr * 2.2f, minLr * 3.0f, maxLr * 0.75f );
-			gui.setFloat( "mnistControls", "sldLr", lr );
-			pushLog( fmt::format( "[CONV] {} warm restart -> LR {:.5f}", optimizerName( net.optimizer ), lr ), { 245, 200, 110 } );
 		} else {
-			// Stage 4: Cycle to next complementary optimizer & rescale LR automatically
-			static constexpr optimizerType_e cycleOrder[ 5 ] = { optimizerType_e::ADAMW, optimizerType_e::NESTEROV, optimizerType_e::LION,
-									     optimizerType_e::SGD_MOMENTUM, optimizerType_e::RMSPROP };
-			int curPos					 = 0;
-			for ( int k = 0; k < 5; ++k ) {
-				if ( cycleOrder[ k ] == net.optimizer ) {
-					curPos = k;
-					break;
-				}
+			// Stage 3: One-way polish switch from Adaptive (AdamW/Lion/RMSprop) -> SGD+Momentum, or gentle LR pulse
+			bool isAdaptive = ( net.optimizer == optimizerType_e::ADAMW || net.optimizer == optimizerType_e::RMSPROP ||
+					    net.optimizer == optimizerType_e::LION );
+			if ( highAccBasin && isAdaptive ) {
+				net.optimizer = optimizerType_e::SGD_MOMENTUM;
+				lr	      = 0.0045f;
+				gui.setInt( "mnistControls", "drpOptimizer", int( net.optimizer ) );
+				gui.setFloat( "mnistControls", "sldLr", lr );
+				gpuNet.weightsDirty = true;
+				pushLog( fmt::format( "[CONV] Late polish -> SGD+Mom (LR {:.5f})", lr ), { 245, 200, 110 } );
+			} else {
+				lr = std::clamp( lr * 1.85f, minLr * 2.5f, maxLr * 0.65f );
+				gui.setFloat( "mnistControls", "sldLr", lr );
+				pushLog( fmt::format( "[CONV] {} warm restart -> LR {:.5f}", optimizerName( net.optimizer ), lr ),
+					 { 245, 200, 110 } );
 			}
-			optimizerType_e nextOpt = cycleOrder[ ( curPos + 1 ) % 5 ];
-			net.optimizer		= nextOpt;
-			net.adamStep		= 0;
-			lr			= defaultLrForOptimizer( nextOpt );
-			gui.setInt( "mnistControls", "drpOptimizer", int( nextOpt ) );
-			gui.setFloat( "mnistControls", "sldLr", lr );
-			gpuNet.weightsDirty = true;
-			pushLog( fmt::format( "[CONV] Switch optimizer -> {} (LR {:.5f})", optimizerName( nextOpt ), lr ), { 245, 200, 110 } );
 		}
 	}
 
@@ -422,8 +418,8 @@ struct mnistVizApp_t : public engineBase_t {
 		if ( tag == "SaveRank" ) {
 			leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, fullTestLoss, lastCorrect, uint32_t( dataset.test.size() ),
 						 epoch, leaderboardPath(), true );
-		} else if ( tag != "Initial" && tag != "Loaded" && tag != "Perturb" ) {
-			if ( testAccuracy >= 98.0f && testAccuracy > bestRunAccuracy ) {
+		} else if ( tag != "Loaded" && tag != "Perturb" ) {
+			if ( testAccuracy >= 98.0f && testAccuracy > bestRunAccuracy && testAccuracy > parentBaselineAcc + 1e-4f ) {
 				bestRunAccuracy = testAccuracy;
 				if ( leaderboard.recordModel( net, currentRunTimestamp, testAccuracy, fullTestLoss, lastCorrect,
 							      uint32_t( dataset.test.size() ), epoch, leaderboardPath(), false ) ) {
@@ -519,46 +515,151 @@ struct mnistVizApp_t : public engineBase_t {
 
 		outputWorldPos.clear();
 
+		if ( cachedLayoutTopology != net.topology ) {
+			cachedLayoutTopology = net.topology;
+			layerNodeState.resize( numLayers );
+			layerDiscRadii.resize( numLayers, 0.15f );
+			constexpr float GOLDEN_ANGLE = 2.39996323f;
+
+			for ( size_t l = 0; l < numLayers; ++l ) {
+				uint32_t count = net.topology[ l ];
+				bool isOutput  = ( l + 1 == numLayers );
+				auto& st       = layerNodeState[ l ];
+				st.resize( count );
+
+				if ( l == 0 && count == 784u ) {
+					for ( uint32_t i = 0; i < 784u; ++i ) {
+						float gx = float( i % 28u ) - 13.5f;
+						float gy = float( i / 28u ) - 13.5f;
+						st[ i ]	 = { gy * 0.020f, gx * 0.020f, 0.5f, 0.0065f };
+					}
+					continue;
+				}
+				if ( isOutput ) {
+					// Straight horizontal line along Z (ly = 0.0f) for digits 0..9
+					for ( uint32_t i = 0; i < count; ++i ) {
+						float u = ( count > 1 ) ? ( float( i ) / float( count - 1 ) - 0.5f ) : 0.0f;
+						st[ i ] = { 0.0f, u * 0.58f, 1.0f, 0.015f };
+					}
+					continue;
+				}
+
+				// Larger disc radius so hidden layers expand proportionally outward relative to individual spheres
+				float discR	    = std::clamp( 0.085f + 0.021f * std::sqrt( float( count ) ), 0.12f, 0.58f );
+				layerDiscRadii[ l ] = discR;
+				float minDist	    = ( 1.65f * discR ) / std::sqrt( float( std::max( 1u, count ) ) );
+				std::mt19937 rng( uint32_t( 1337u + l * 7919u + count * 31u ) );
+				std::uniform_real_distribution< float > jit( -0.30f * minDist, 0.30f * minDist );
+
+				for ( uint32_t i = 0; i < count; ++i ) {
+					float r	 = discR * std::sqrt( ( float( i ) + 0.5f ) / float( count ) );
+					float th = float( i ) * GOLDEN_ANGLE;
+					st[ i ]	 = { r * std::cos( th ) + jit( rng ), r * std::sin( th ) + jit( rng ), 0.5f, 0.008f };
+				}
+			}
+		}
+
+		if ( layerNodeBufs.size() < numLayers ) {
+			layerNodeBufs.resize( numLayers );
+			layerNodeCaps.resize( numLayers, 0 );
+		}
+
 		for ( size_t l = 0; l < numLayers; ++l ) {
 			uint32_t count = net.topology[ l ];
+			bool isHidden  = ( l > 0 && l + 1 < numLayers );
 			bool isOutput  = ( l + 1 == numLayers );
 			layerPos[ l ].resize( count );
-			float uLayer = ( numLayers > 1 ) ? ( float( l ) / float( numLayers - 1 ) ) : 0.5f;
-			float lx     = ( uLayer - 0.5f ) * spanX;
+			float lx = 0.0f;
+			if ( l == 0 ) {
+				lx = -0.82f;
+			} else if ( numLayers > 2 ) {
+				float uNet = float( l - 1 ) / float( numLayers - 2 );
+				lx	   = glm::mix( -0.26f, 0.68f, uNet );
+			} else {
+				lx = 0.45f;
+			}
+			float baseRadius =
+			    isOutput ? 0.015f
+				     : ( ( l == 0 ) ? 0.0062f : std::clamp( 0.0095f - 0.00020f * std::sqrt( float( count ) ), 0.0052f, 0.0092f ) );
 
-			int cols = isOutput ? int( count ) : int( std::ceil( std::sqrt( float( count ) ) ) );
-			int rows = isOutput ? 1 : int( std::ceil( float( count ) / float( std::max( 1, cols ) ) ) );
-			float spacing =
-			    isOutput ? 0.056f : ( ( l == 0 ) ? 0.020f : std::clamp( 0.48f / float( std::max( cols, rows ) ), 0.015f, 0.060f ) );
-			float radius = isOutput ? 0.017f : ( ( l == 0 ) ? 0.0065f : 0.0075f );
+			auto& st = layerNodeState[ l ];
+			if ( isHidden && l < net.layers.size() ) {
+				// Read back GPU-relaxed 2D coordinates from previous frame
+				if ( layerNodeBufs[ l ].buffer != VK_NULL_HANDLE && layerNodeCaps[ l ] >= count ) {
+					const auto* gpuPtr = reinterpret_cast< const glm::vec4* >( layerNodeBufs[ l ].info.pMappedData );
+					for ( uint32_t i = 0; i < count; ++i ) {
+						st[ i ].x = gpuPtr[ i ].x;
+						st[ i ].y = gpuPtr[ i ].y;
+					}
+				}
+
+				// Compute live per-neuron saliency (||W_in|| * ||W_out||) during training
+				const auto& inL	 = net.layers[ l - 1 ];
+				const auto& outL = net.layers[ l ];
+				float maxImp	 = 1e-6f;
+				for ( uint32_t i = 0; i < count; ++i ) {
+					float inSq = 0.0f;
+					for ( uint32_t j = 0; j < inL.inputSize; ++j ) {
+						float w = inL.weights[ size_t( j ) * count + i ];
+						inSq += w * w;
+					}
+					float outSq	    = 0.0f;
+					const float* outRow = &outL.weights[ size_t( i ) * outL.outputSize ];
+					for ( uint32_t k = 0; k < outL.outputSize; ++k )
+						outSq += outRow[ k ] * outRow[ k ];
+					float imp = std::sqrt( inSq * outSq );
+					st[ i ].z = imp;
+					maxImp	  = std::max( maxImp, imp );
+				}
+				for ( uint32_t i = 0; i < count; ++i ) {
+					float sal = std::clamp( st[ i ].z / maxImp, 0.0f, 1.0f );
+					st[ i ].z = sal;
+					st[ i ].w = baseRadius * glm::mix( 0.45f, 1.65f, sal );
+				}
+
+				// Upload updated saliency & radii to GPU SSBO for main-cmd relaxation
+				if ( layerNodeBufs[ l ].buffer == VK_NULL_HANDLE || layerNodeCaps[ l ] < count ) {
+					if ( layerNodeBufs[ l ].buffer != VK_NULL_HANDLE ) vkCtx.deferDestroyBuffer( layerNodeBufs[ l ] );
+					size_t cap	   = std::max< size_t >( 64u, count );
+					layerNodeBufs[ l ] = vkCtx.createBuffer( cap * sizeof( glm::vec4 ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+										 VMA_MEMORY_USAGE_CPU_TO_GPU, "Mnist_LayerNodes" );
+					layerNodeCaps[ l ] = cap;
+				}
+				std::memcpy( layerNodeBufs[ l ].info.pMappedData, st.data(), size_t( count ) * sizeof( glm::vec4 ) );
+			}
 
 			for ( uint32_t i = 0; i < count; ++i ) {
-				int gx	 = int( i % uint32_t( cols ) );
-				int gy	 = int( i / uint32_t( cols ) );
-				float ly = ( float( gy ) - float( rows - 1 ) * 0.5f ) * spacing;
-				float lz = ( float( gx ) - float( cols - 1 ) * 0.5f ) * spacing;
+				float ly	 = st[ i ].x;
+				float lz	 = st[ i ].y;
+				float sal	 = st[ i ].z;
+				float nodeRadius = st[ i ].w;
 
-				float act  = ( l == 0 ) ? sample.pixels[ i ] : net.activations[ l - 1 ][ i ];
+				float act  = ( l == 0 ) ? blendedPixels[ i ] : net.activations[ l - 1 ][ i ];
 				float glow = isOutput ? std::clamp( probs[ i ], 0.0f, 1.0f )
 						      : ( ( l == 0 ) ? std::clamp( act, 0.0f, 1.0f ) : std::clamp( act * 0.55f, 0.0f, 1.0f ) );
 
+				glm::vec3 baseCol =
+				    isHidden ? glm::mix( glm::vec3( 0.09f, 0.10f, 0.14f ), glm::vec3( 0.24f, 0.26f, 0.38f ), sal ) : idleGrey;
 				glm::vec3 col = ( !isOutput && l > 0 && act < -0.02f )
-						    ? glm::mix( idleGrey, glm::vec3( 0.45f, 0.22f, 0.78f ), std::clamp( -act * 0.65f, 0.0f, 1.0f ) )
-						    : glm::mix( idleGrey, activeRed, glow );
+						    ? glm::mix( baseCol, glm::vec3( 0.45f, 0.22f, 0.78f ), std::clamp( -act * 0.65f, 0.0f, 1.0f ) )
+						    : glm::mix( baseCol, activeRed, glow );
+				if ( isHidden && sal > 0.72f ) {
+					col = glm::mix( col, glm::vec3( 1.00f, 0.78f, 0.26f ), ( sal - 0.72f ) * 1.4f );
+				}
 				if ( isOutput && i == pred && glow > 0.25f ) {
 					col = glm::mix( col, glm::vec3( 1.00f, 0.34f, 0.38f ), 0.35f );
 				}
 
 				glm::vec3 q = glm::vec3( lx, ly, lz ) * nodeScale;
 				glm::vec3 yRot( q.x * cosY - q.z * sinY, q.y, q.x * sinY + q.z * cosY );
-				glm::vec3 p( yRot.x + nodePan.x, yRot.y * cosP - yRot.z * sinP + nodePan.y,
-					     std::min( -0.35f, yRot.y * sinP + yRot.z * cosP - 0.85f ) );
+				glm::vec3 p( yRot.x + nodePan.x, yRot.y * cosP - yRot.z * sinP + nodePan.y, yRot.y * sinP + yRot.z * cosP - 1.25f );
 
 				layerPos[ l ][ i ] = p;
 				if ( isOutput ) outputWorldPos.push_back( p );
-				pts.push_back( { glm::vec4( p, radius * nodeScale ), glm::vec4( col, 1.0f ) } );
+				pts.push_back( { glm::vec4( p, nodeRadius * nodeScale ), glm::vec4( col, 1.0f ) } );
 			}
 		}
+
 		spheres.upload( pts );
 
 		// Teal (+) and Violet-Purple (-) additive connection lines scaled by Connection Brightness
@@ -698,31 +799,31 @@ struct mnistVizApp_t : public engineBase_t {
 		}
 		gpuNet.weightsDirty = true;
 
-		std::mt19937 g( genSeed() );
+		std::mt19937 rng( genSeed() );
 		std::uniform_real_distribution< float > unitDist( 0.0f, 1.0f );
 		std::uniform_int_distribution< int > optDist( 0, 4 );
 
 		size_t paramEst = 0;
 		for ( size_t i = 0; i + 1 < net.topology.size(); ++i )
 			paramEst += size_t( net.topology[ i ] ) * net.topology[ i + 1 ];
-		float sizeBias = std::clamp( float( paramEst ) / 600000.0f, 0.0f, 0.25f );
+		float sizeBias = ( paramEst < 120000u ) ? 0.0f : std::clamp( float( paramEst - 120000u ) / 600000.0f, 0.0f, 0.22f );
 
 		optimizerType_e newOpt = esSearch.parentOpt;
 		float baseLr	       = esSearch.parentLr;
 		bool wideOrDeep	       = ( paramEst >= 150000u || net.layers.size() >= 4 );
 		float flipChance       = ( wideOrDeep && newOpt == optimizerType_e::SGD_MOMENTUM ) ? 0.55f : 0.25f;
-		if ( unitDist( g ) < flipChance ) {
-			newOpt = optimizerType_e( optDist( g ) );
+		if ( unitDist( rng ) < flipChance ) {
+			newOpt = optimizerType_e( optDist( rng ) );
 			baseLr = defaultLrForOptimizer( newOpt );
 		}
 
 		auto [ lrMin, lrMax ] = lrBoundsForOptimizer( newOpt );
-		float newLr	      = std::clamp( baseLr * std::pow( 1.5f, unitDist( g ) * 2.0f - 1.0f ), lrMin, lrMax );
-		float newMom	      = std::clamp( esSearch.parentMom + ( unitDist( g ) * 0.08f - 0.04f ), 0.50f, 0.97f );
-		float newDecay	      = std::clamp( esSearch.parentDecay * std::pow( 2.0f, unitDist( g ) * 2.0f - 1.0f ), 0.0f, 0.003f );
-		float newDrop	      = ( unitDist( g ) < 0.20f )
+		float newLr	      = std::clamp( baseLr * std::pow( 1.5f, unitDist( rng ) * 2.0f - 1.0f ), lrMin, lrMax );
+		float newMom	      = std::clamp( esSearch.parentMom + ( unitDist( rng ) * 0.08f - 0.04f ), 0.50f, 0.97f );
+		float newDecay	      = std::clamp( esSearch.parentDecay * std::pow( 2.0f, unitDist( rng ) * 2.0f - 1.0f ), 0.0f, 0.003f );
+		float newDrop	      = ( unitDist( rng ) < 0.20f )
 					    ? 0.0f
-					    : std::clamp( esSearch.parentDrop + ( unitDist( g ) * 0.12f - 0.05f ) + sizeBias * 0.15f, 0.0f, 0.45f );
+					    : std::clamp( esSearch.parentDrop + ( unitDist( rng ) * 0.12f - 0.05f ) + sizeBias * 0.15f, 0.0f, 0.45f );
 
 		net.optimizer	 = newOpt;
 		net.adamStep	 = 0;
@@ -739,6 +840,8 @@ struct mnistVizApp_t : public engineBase_t {
 		avgLoss		    = 0.0f;
 		testAccuracy	    = 0.0f;
 		bestRunAccuracy	    = 0.0f;
+		parentBaselineAcc   = 0.0f;
+		parentBaselineAcc   = esSearch.parentAcc;
 		plateauRefAcc	    = 0.0f;
 		stallEpochs	    = 0;
 		rescueStage	    = 0;
@@ -1380,7 +1483,7 @@ struct mnistVizApp_t : public engineBase_t {
 		      int( std::max( 1u, std::min( 16u, std::thread::hardware_concurrency() ) ) ) },
 		    optDrop,
 		    actDrop,
-		    { "sldLr", "Learning Rate", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.015f, 0.0001f, 0.08f },
+		    { "sldLr", "Learning Rate", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.032f, 0.0001f, 0.08f },
 		    { "sldMomentum", "Momentum / Beta1", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.90f, 0.00f, 0.99f },
 		    { "sldDecay", "L2 Weight Decay", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.0001f, 0.0f, 0.005f },
 		    { "sldDropout", "Hidden Dropout", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.0f, 0.0f, 0.55f },
@@ -1693,6 +1796,8 @@ struct mnistVizApp_t : public engineBase_t {
 	}
 	void onShutdown() override {
 		gpuNet.shutdown();
+		for ( auto& b : layerNodeBufs )
+			if ( b.buffer != VK_NULL_HANDLE ) vkCtx.destroyBuffer( b );
 		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s ) {
 			if ( addLineBuffers[ s ].buffer != VK_NULL_HANDLE ) {
 				vkCtx.destroyBuffer( addLineBuffers[ s ] );
