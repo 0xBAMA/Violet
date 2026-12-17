@@ -11,6 +11,7 @@ namespace {
 struct lensUtilApp_t : public engineBase_t {
 	bool inMenu	   = true;
 	int selectedIdx	   = 0;
+	int hoveredIdx	   = -1;
 	float visualScroll = 0.0f;
 
 	const char* labels[ 3 ]	    = { "INTERFACE ALPHA", "INTERFACE BETA", "INTERFACE GAMMA" };
@@ -25,6 +26,8 @@ struct lensUtilApp_t : public engineBase_t {
 		cfg.shaderPathVert = PROJECT_ROOT_DIR "/projects/LensUtil/shaders/menu.vert";
 		cfg.shaderPathFrag = PROJECT_ROOT_DIR "/projects/LensUtil/shaders/menu.frag";
 		cfg.drawImage	   = &drawImage;
+		cfg.pickImage	   = &pickImage;
+		cfg.clearPick	   = true;
 		cfg.depthTest	   = false;
 		cfg.depthWrite	   = false;
 		cfg.dispatch	   = []( VkCommandBuffer c ) { vkCmdDraw( c, 3, 1, 0, 0 ); };
@@ -32,17 +35,6 @@ struct lensUtilApp_t : public engineBase_t {
 	}
 
 	void step( int d ) { selectedIdx = ( selectedIdx + d + 3 ) % 3; }
-
-	int hitOption( ivec2 mouse ) const {
-		float w = float( std::max( 1u, drawExtent.width ) ), h = float( std::max( 1u, drawExtent.height ) );
-		vec2 uv = vec2( ( mouse.x / w * 2.0f - 1.0f ) * ( w / h ), mouse.y / h * 2.0f - 1.0f );
-		for ( int i = 0; i < 3; ++i ) {
-			float a	 = -( float( i ) - visualScroll ) * 0.38f;
-			vec2 pod = vec2( -0.52f, 0.0f ) + vec2( std::cos( a ), std::sin( a ) ) * 0.46f;
-			if ( uv.x >= pod.x - 0.05f && uv.x <= pod.x + 0.76f && std::abs( uv.y - pod.y ) <= 0.055f ) return i;
-		}
-		return -1;
-	}
 
 	void onUpdate( float dt ) override {
 		if ( terminal.active ) return;
@@ -53,12 +45,14 @@ struct lensUtilApp_t : public engineBase_t {
 		if ( input.getState4( KEY_UP ) == KEYSTATE_RISING || input.getMouseWheel().y > 0.1f ) step( -1 );
 		if ( input.getState4( KEY_DOWN ) == KEYSTATE_RISING || input.getMouseWheel().y < -0.1f ) step( 1 );
 
-		int hov = hitOption( input.getMousePos() );
-		if ( input.getState4( MOUSE_BUTTON_LEFT ) == KEYSTATE_RISING && hov >= 0 ) {
-			if ( hov == selectedIdx )
+		uint32_t pick = getPickedId().x;
+		hoveredIdx    = ( pick >= 1u && pick <= 3u ) ? int( pick - 1u ) : -1;
+
+		if ( input.getState4( MOUSE_BUTTON_LEFT ) == KEYSTATE_RISING && hoveredIdx >= 0 ) {
+			if ( hoveredIdx == selectedIdx )
 				inMenu = false;
 			else
-				selectedIdx = hov;
+				selectedIdx = hoveredIdx;
 		}
 		if ( input.getState4( KEY_ENTER ) == KEYSTATE_RISING ) inMenu = false;
 
@@ -86,19 +80,7 @@ struct lensUtilApp_t : public engineBase_t {
 			pipe->invoke( cmd, vkCtx.device, vkCtx.currentFrame().descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		}
 
-		if ( lyr && lyr->visible ) {
-			float ar = float( drawExtent.width ) / float( std::max( 1u, drawExtent.height ) );
-			lyr->writeString( { 3, 2 }, "LENSUTIL // SELECT INTERFACE", { 195, 205, 235 } );
-			for ( int i = 0; i < 3; ++i ) {
-				float a	     = -( float( i ) - visualScroll ) * 0.38f;
-				vec2 pos     = vec2( -0.52f, 0.0f ) + vec2( std::cos( a ), std::sin( a ) ) * 0.46f + vec2( 0.11f, 0.0f );
-				uint32_t col = uint32_t( std::clamp( ( pos.x / ar * 0.5f + 0.5f ) * lyr->cols, 0.0f, float( lyr->cols - 1 ) ) );
-				uint32_t row = uint32_t( std::clamp( ( pos.y * 0.5f + 0.5f ) * lyr->rows, 0.0f, float( lyr->rows - 1 ) ) );
-				lyr->writeString( { col, row }, labels[ i ],
-						  i == selectedIdx ? glm::ivec3{ 255, 255, 255 } : glm::ivec3{ 165, 175, 205 } );
-			}
-			lyr->writeString( { 3, lyr->rows - 2 }, "[Up/Down/Wheel] Navigate   [Enter/Click] Open   [Esc] Back", { 130, 140, 170 } );
-		}
+		samplePick( cmd, input.getMousePos() );
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 	}
 };
