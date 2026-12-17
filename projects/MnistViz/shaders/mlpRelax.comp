@@ -14,11 +14,11 @@ layout( push_constant ) uniform PushConstants {
 }
 pc;
 
-shared vec4 sNodes[ 1024 ];
+shared vec4 sNodes[ 4096 ];
 
 void main() {
 	uint tid = gl_LocalInvocationID.x;
-	uint n	 = min( pc.nodeCount, 1024u );
+	uint n	 = min( pc.nodeCount, 4096u );
 	if ( n <= 1u ) return;
 
 	float discR = max( 0.04, uintBitsToFloat( pc.param0 ) );

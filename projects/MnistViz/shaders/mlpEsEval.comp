@@ -13,7 +13,7 @@ layout( set = 1, binding = 2, std430 ) readonly buffer BaseWeights {
 layout( set = 1, binding = 3, std430 ) readonly buffer BaseBiases {
 	float baseBiases[];
 };
-layout( set = 1, binding = 4, std430 ) writeonly buffer CandResults {
+layout( set = 1, binding = 4, std430 ) buffer CandResults {
 	uvec2 results[];
 }; // x = hits, y = floatBits(lossSum)
 layout( set = 1, binding = 5, std430 ) readonly buffer EsMeta {
@@ -25,16 +25,17 @@ layout( set = 1, binding = 5, std430 ) readonly buffer EsMeta {
 	float jitterStd;
 	uint totalWeights;
 	uint totalBiases;
+	uint totalNodes;
+	uint testOffset;
 	uint inSizes[ 16 ];
 	uint outSizes[ 16 ];
 	uint wOffsets[ 16 ];
 	uint bOffsets[ 16 ];
 	uint aOffsets[ 16 ];
 };
-
-shared float sAct[ 1024 ];
-shared uint sHits[ 128 ];
-shared float sLoss[ 128 ];
+layout( set = 1, binding = 6, std430 ) buffer CandActs {
+	float candActs[];
+};
 
 uint pcg( inout uint state ) {
 	state	  = state * 747796405u + 2891336453u;
@@ -66,11 +67,13 @@ void main() {
 	if ( cIdx >= numCandidates ) return;
 
 	uint candSeed	= baseSeed ^ ( ( cIdx + 1u ) * 747796405u + 2891336453u );
+	uint actBase	= cIdx * totalNodes;
 	uint localHits	= 0u;
 	float localLoss = 0.0;
 	uint lastL	= numLayers - 1u;
 
-	for ( uint s = 0u; s < testCount; ++s ) {
+	for ( uint k = 0u; k < testCount; ++k ) {
+		uint s	     = testOffset + k;
 		uint pixBase = s * 784u;
 		uint label   = labels[ s ];
 
@@ -96,7 +99,7 @@ void main() {
 					}
 				} else {
 					for ( uint j = 0u; j < inDim; ++j ) {
-						float x = sAct[ prevOff + j ];
+						float x = candActs[ actBase + prevOff + j ];
 						if ( x != 0.0 ) {
 							uint wIdx = wOff + j * outDim + i;
 							float w	  = baseWeights[ wIdx ] + randNorm( candSeed, wIdx, jitterStd );
@@ -104,18 +107,18 @@ void main() {
 						}
 					}
 				}
-				sAct[ aOff + i ] = isHid ? evalAct( sum, actType ) : sum;
+				candActs[ actBase + aOff + i ] = isHid ? evalAct( sum, actType ) : sum;
 			}
 			barrier();
 		}
 
 		if ( tid == 0u ) {
 			uint outDim = outSizes[ lastL ];
-			uint outOff = aOffsets[ lastL ];
-			float maxV  = sAct[ outOff ];
+			uint outOff = actBase + aOffsets[ lastL ];
+			float maxV  = candActs[ outOff ];
 			uint bestD  = 0u;
 			for ( uint i = 1u; i < outDim; ++i ) {
-				float v = sAct[ outOff + i ];
+				float v = candActs[ outOff + i ];
 				if ( v > maxV ) {
 					maxV  = v;
 					bestD = i;
@@ -124,14 +127,16 @@ void main() {
 			if ( bestD == label ) localHits++;
 			float sumExp = 0.0;
 			for ( uint i = 0u; i < outDim; ++i )
-				sumExp += exp( sAct[ outOff + i ] - maxV );
-			float probLabel = exp( sAct[ outOff + label ] - maxV ) / max( 1e-12, sumExp );
+				sumExp += exp( candActs[ outOff + i ] - maxV );
+			float probLabel = exp( candActs[ outOff + label ] - maxV ) / max( 1e-12, sumExp );
 			localLoss += -log( max( 1e-10, probLabel ) );
 		}
 		barrier();
 	}
 
 	if ( tid == 0u ) {
-		results[ cIdx ] = uvec2( localHits, floatBitsToUint( localLoss ) );
+		uvec2 prev	= ( testOffset > 0u ) ? results[ cIdx ] : uvec2( 0u, floatBitsToUint( 0.0 ) );
+		float prevLoss	= uintBitsToFloat( prev.y );
+		results[ cIdx ] = uvec2( prev.x + localHits, floatBitsToUint( prevLoss + localLoss ) );
 	}
 }

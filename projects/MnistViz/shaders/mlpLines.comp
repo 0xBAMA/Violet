@@ -1,0 +1,81 @@
+#version 450
+layout( local_size_x = 256, local_size_y = 1, local_size_z = 1 ) in;
+
+struct lineVert_t {
+	vec4 pos;
+	vec4 color;
+};
+
+layout( set = 1, binding = 0, std430 ) readonly buffer Weights {
+	float weights[];
+};
+layout( set = 1, binding = 1, std430 ) readonly buffer NodeActs {
+	float nodeActs[];
+};
+layout( set = 1, binding = 2, std430 ) readonly buffer NodeOutPos {
+	vec4 nodeOutPos[];
+};
+layout( set = 1, binding = 3, std430 ) readonly buffer NodeInPos {
+	vec4 nodeInPos[];
+};
+layout( set = 1, binding = 4, std430 ) writeonly buffer LineVerts {
+	lineVert_t verts[];
+};
+layout( set = 1, binding = 5, std430 ) buffer DrawIndirect {
+	uint vertexCount;
+	uint instanceCount;
+	uint firstVertex;
+	uint firstInstance;
+};
+layout( set = 1, binding = 6, std430 ) readonly buffer LineMeta {
+	uint numLayers;
+	uint totalWeights;
+	uint maxVerts;
+	float minContrib;
+	float lineGain;
+	float maxAlpha;
+	uint pad0;
+	uint pad1;
+	uint inSizes[ 16 ];
+	uint outSizes[ 16 ];
+	uint wOffsets[ 16 ];
+	uint nodeOffsets[ 16 ];
+};
+
+void main() {
+	uint gid = gl_GlobalInvocationID.x;
+	if ( gid >= totalWeights ) return;
+
+	// Locate layer l containing weight gid
+	uint l = 0u;
+	for ( uint k = 0u; k < numLayers; ++k ) {
+		uint nextOff = wOffsets[ k ] + inSizes[ k ] * outSizes[ k ];
+		if ( gid < nextOff ) {
+			l = k;
+			break;
+		}
+	}
+
+	uint localW = gid - wOffsets[ l ];
+	uint oDim   = outSizes[ l ];
+	uint j	    = localW / oDim;
+	uint i	    = localW % oDim;
+
+	float inAct = nodeActs[ nodeOffsets[ l ] + j ];
+	if ( inAct <= 0.02 ) return;
+
+	float signal = inAct * weights[ gid ];
+	float mag    = abs( signal );
+	if ( mag < minContrib ) return;
+
+	uint vIdx = atomicAdd( vertexCount, 2u );
+	if ( vIdx + 1u >= maxVerts ) return;
+
+	float alpha = clamp( mag * lineGain, 0.003, maxAlpha );
+	vec3 rgb    = ( signal >= 0.0 ) ? vec3( 0.14, 0.88, 0.84 ) : vec3( 0.68, 0.28, 0.96 );
+	vec3 pA	    = nodeOutPos[ nodeOffsets[ l ] + j ].xyz;
+	vec3 pB	    = nodeInPos[ nodeOffsets[ l + 1u ] + i ].xyz;
+
+	verts[ vIdx ]	   = lineVert_t( vec4( pA, 0.0 ), vec4( rgb, alpha ) );
+	verts[ vIdx + 1u ] = lineVert_t( vec4( pB, 0.0 ), vec4( rgb, alpha ) );
+}

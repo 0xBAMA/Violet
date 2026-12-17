@@ -149,13 +149,15 @@ void main() {
 	vec3 pStart  = ro + rd * tEnter;
 	float hStart = dot( pStart - b0, nrm ) / height;
 	vec2 uvStart = evalBarycentricUV( pStart - nrm * ( hStart * height ), b0, b1, b2, pr.uv01.xy, pr.uv01.zw, pr.uv2Scale.xy, pr.uv2Scale.z );
-	float surfH0 = sampleHeight( dispTexId, uvStart ) * amp;
+	float surfH0 = ( dispTexId == 0xFFFFu ) ? 0.0 : ( sampleHeight( dispTexId, uvStart ) * amp );
 
 	if ( dispTexId == 0xFFFFu && albTexId == 0xFFFFu ) {
-		vec3 hitPos  = ro + rd * tEnter;
-		gl_FragDepth = clamp( 0.50 - hitPos.z * 0.22, 0.001, 0.999 );
-		outFragColor = vec4( vec3( 1.0 ), 1.0 );
-		outPickId    = uvec2( rawPick & 0x1FFFFFFFu, 0u );
+		vec3 hitPos   = ro + rd * tEnter;
+		gl_FragDepth  = clamp( 0.50 - hitPos.z * 0.22, 0.001, 0.999 );
+		vec3 lightDir = normalize( vec3( -0.45, -0.65, -0.60 ) );
+		float ndl     = 0.45 + 0.55 * max( dot( enterNrm, lightDir ), 0.0 );
+		outFragColor  = vec4( pr.colorAmp.rgb * ndl, 1.0 );
+		outPickId     = uvec2( rawPick & 0x1FFFFFFFu, 0u );
 		return;
 	}
 	if ( tEnter <= 1e-4 && hStart <= surfH0 + 1e-4 ) discard;

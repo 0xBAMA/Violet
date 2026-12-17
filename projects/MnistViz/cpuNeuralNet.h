@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <fmt/format.h>
 #if defined( __AVX2__ ) || defined( _MSC_VER )
 #include <immintrin.h>
 #endif
@@ -844,46 +845,135 @@ struct cpuNeuralNet_t {
 			out += "]\n";
 		}
 	}
-	bool addNeuronToLayer( size_t hiddenIdx, std::mt19937& rng ) {
+	bool addNeuronToLayer( size_t hiddenIdx, std::mt19937& rng, int strategy = -1, std::string* outDesc = nullptr ) {
 		// hiddenIdx is in [0 .. layers.size() - 2] (between layers[hiddenIdx] and layers[hiddenIdx + 1])
-		if ( hiddenIdx + 1 >= layers.size() || topology[ hiddenIdx + 1 ] >= 512u ) return false;
+		if ( hiddenIdx + 1 >= layers.size() || topology[ hiddenIdx + 1 ] >= 2048u ) return ( false );
 		auto& inL	= layers[ hiddenIdx ];
 		auto& outL	= layers[ hiddenIdx + 1 ];
 		uint32_t oldDim = inL.outputSize;
 		uint32_t newDim = oldDim + 1u;
-		bool xavier	= ( hiddenAct == activationType_e::TANH || hiddenAct == activationType_e::SIGMOID );
-		float scaleIn	= std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( inL.inputSize + newDim ) : inL.inputSize ) ) );
-		float scaleOut	= std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( newDim + outL.outputSize ) : newDim ) ) );
+
+		int maxMode = ( inL.inputSize == 784u ) ? 3 : 2;
+		int mode    = ( strategy >= 0 && strategy <= maxMode ) ? strategy : std::uniform_int_distribution< int >( 0, maxMode )( rng );
+		if ( mode == 2 && inL.inputSize == 784u && strategy < 0 ) {
+			mode = std::uniform_int_distribution< int >( 2, 3 )( rng );
+		}
+		if ( oldDim < 2u && mode == 1 ) mode = 0;
+
+		bool xavier    = ( hiddenAct == activationType_e::TANH || hiddenAct == activationType_e::SIGMOID );
+		float scaleIn  = std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( inL.inputSize + newDim ) : inL.inputSize ) ) );
+		float scaleOut = std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( newDim + outL.outputSize ) : newDim ) ) );
 		std::normal_distribution< float > distIn( 0.0f, scaleIn * 0.5f );
 		std::normal_distribution< float > distOut( 0.0f, scaleOut * 0.5f );
+		std::normal_distribution< float > jitterIn( 0.0f, scaleIn * 0.06f );
+		std::normal_distribution< float > jitterOut( 0.0f, scaleOut * 0.06f );
+
+		std::vector< float > newCol( inL.inputSize, 0.0f );
+		std::vector< float > newRow( outL.outputSize, 0.0f );
+		float newBias = 0.0f;
+
+		if ( mode == 0 ) {
+			// Strategy 1: Pure random initialization (weights + bias)
+			for ( uint32_t j = 0; j < inL.inputSize; ++j )
+				newCol[ j ] = distIn( rng );
+			for ( uint32_t k = 0; k < outL.outputSize; ++k )
+				newRow[ k ] = distOut( rng );
+			newBias = std::normal_distribution< float >( 0.0f, 0.05f )( rng );
+			if ( outDesc ) *outDesc = "rand";
+		} else if ( mode == 1 ) {
+			// Strategy 2: Breeding (blend weights & bias between two existing neurons)
+			std::uniform_int_distribution< uint32_t > pickDist( 0u, oldDim - 1u );
+			uint32_t pA = pickDist( rng );
+			uint32_t pB = pickDist( rng );
+			if ( pB == pA ) pB = ( pA + 1u ) % oldDim;
+			float alpha = std::uniform_real_distribution< float >( 0.25f, 0.75f )( rng );
+
+			for ( uint32_t j = 0; j < inL.inputSize; ++j ) {
+				float wA    = inL.weights[ size_t( j ) * oldDim + pA ];
+				float wB    = inL.weights[ size_t( j ) * oldDim + pB ];
+				newCol[ j ] = std::lerp( wA, wB, alpha ) + jitterIn( rng );
+			}
+			for ( uint32_t k = 0; k < outL.outputSize; ++k ) {
+				float wA    = outL.weights[ size_t( pA ) * outL.outputSize + k ];
+				float wB    = outL.weights[ size_t( pB ) * outL.outputSize + k ];
+				newRow[ k ] = ( std::lerp( wA, wB, alpha ) + jitterOut( rng ) ) * 0.75f;
+			}
+			newBias = std::lerp( inL.biases[ pA ], inL.biases[ pB ], alpha ) + std::normal_distribution< float >( 0.0f, 0.01f )( rng );
+			if ( outDesc ) *outDesc = fmt::format( "breed({}+{})", pA, pB );
+		} else if ( mode == 3 && inL.inputSize == 784u ) {
+			// Strategy 4: 2D Spatial Roll on 28x28 input receptive field (toroidal X/Y shift)
+			std::uniform_int_distribution< uint32_t > pickDist( 0u, oldDim - 1u );
+			uint32_t srcIdx = pickDist( rng );
+			std::uniform_int_distribution< int > shiftDist( -3, 3 );
+			int dx = shiftDist( rng );
+			int dy = shiftDist( rng );
+			if ( dx == 0 && dy == 0 ) dx = 1;
+
+			for ( int y = 0; y < 28; ++y ) {
+				int srcY = ( ( y - dy ) % 28 + 28 ) % 28;
+				for ( int x = 0; x < 28; ++x ) {
+					int srcX       = ( ( x - dx ) % 28 + 28 ) % 28;
+					size_t dstJ    = size_t( y * 28 + x );
+					size_t srcJ    = size_t( srcY * 28 + srcX );
+					newCol[ dstJ ] = inL.weights[ srcJ * oldDim + srcIdx ] + jitterIn( rng );
+				}
+			}
+			for ( uint32_t k = 0; k < outL.outputSize; ++k )
+				newRow[ k ] = ( outL.weights[ size_t( srcIdx ) * outL.outputSize + k ] + jitterOut( rng ) ) * 0.70f;
+			newBias = inL.biases[ srcIdx ] + std::normal_distribution< float >( 0.0f, 0.01f )( rng );
+			if ( outDesc ) *outDesc = fmt::format( "roll2d({}@{:+d},{:+d})", srcIdx, dx, dy );
+		} else {
+			// Strategy 3: 1D Cyclic rotation (shift incoming weights by N with wrap-around)
+			std::uniform_int_distribution< uint32_t > pickDist( 0u, oldDim - 1u );
+			uint32_t srcIdx = pickDist( rng );
+			for ( uint32_t j = 0; j < inL.inputSize; ++j )
+				newCol[ j ] = inL.weights[ size_t( j ) * oldDim + srcIdx ];
+
+			uint32_t shiftN = 1u;
+			if ( inL.inputSize > 1u ) {
+				shiftN = std::uniform_int_distribution< uint32_t >( 1u, inL.inputSize - 1u )( rng );
+				std::rotate( newCol.begin(), newCol.begin() + ptrdiff_t( shiftN ), newCol.end() );
+			}
+			for ( uint32_t j = 0; j < inL.inputSize; ++j )
+				newCol[ j ] += jitterIn( rng );
+
+			for ( uint32_t k = 0; k < outL.outputSize; ++k )
+				newRow[ k ] = ( outL.weights[ size_t( srcIdx ) * outL.outputSize + k ] + jitterOut( rng ) ) * 0.70f;
+			newBias = inL.biases[ srcIdx ] + std::normal_distribution< float >( 0.0f, 0.01f )( rng );
+			if ( outDesc ) *outDesc = fmt::format( "rot({}@{})", srcIdx, shiftN );
+		}
 
 		std::vector< float > nextInW( size_t( inL.inputSize ) * newDim );
 		for ( uint32_t j = 0; j < inL.inputSize; ++j ) {
 			std::copy_n( &inL.weights[ size_t( j ) * oldDim ], oldDim, &nextInW[ size_t( j ) * newDim ] );
-			nextInW[ size_t( j ) * newDim + oldDim ] = distIn( rng );
+			nextInW[ size_t( j ) * newDim + oldDim ] = newCol[ j ];
 		}
 		inL.weights    = std::move( nextInW );
 		inL.outputSize = newDim;
-		inL.biases.push_back( 0.0f );
+		inL.biases.push_back( newBias );
 		inL.weightMomentum.assign( inL.weights.size(), 0.0f );
+		inL.weightVel.assign( inL.weights.size(), 0.0f );
 		inL.biasMomentum.assign( newDim, 0.0f );
+		inL.biasVel.assign( newDim, 0.0f );
 
 		std::vector< float > nextOutW( size_t( newDim ) * outL.outputSize );
 		std::copy( outL.weights.begin(), outL.weights.end(), nextOutW.begin() );
 		for ( uint32_t k = 0; k < outL.outputSize; ++k ) {
-			nextOutW[ size_t( oldDim ) * outL.outputSize + k ] = distOut( rng );
+			nextOutW[ size_t( oldDim ) * outL.outputSize + k ] = newRow[ k ];
 		}
 		outL.weights   = std::move( nextOutW );
 		outL.inputSize = newDim;
 		outL.weightMomentum.assign( outL.weights.size(), 0.0f );
+		outL.weightVel.assign( outL.weights.size(), 0.0f );
 		outL.biasMomentum.assign( outL.outputSize, 0.0f );
+		outL.biasVel.assign( outL.outputSize, 0.0f );
 
 		topology[ hiddenIdx + 1 ] = newDim;
 		preActivations[ hiddenIdx ].assign( newDim, 0.0f );
 		activations[ hiddenIdx ].assign( newDim, 0.0f );
 		for ( auto& ts : threadScratch )
 			ts.configure( topology );
-		return true;
+		return ( true );
 	}
 
 	bool removeNeuronAtIndex( size_t hiddenIdx, uint32_t drop ) {
@@ -1002,7 +1092,7 @@ struct cpuNeuralNet_t {
 	bool insertHiddenLayer( size_t layerIdx, uint32_t newWidth, std::mt19937& rng ) {
 		// Splits layers[layerIdx] (inDim -> outDim) into (inDim -> newWidth) + (newWidth -> outDim)
 		if ( layerIdx >= layers.size() || layers.size() >= 8 ) return false;
-		newWidth	= std::clamp( newWidth, 4u, 256u );
+		newWidth	= std::clamp( newWidth, 4u, 1024u );
 		uint32_t inDim	= layers[ layerIdx ].inputSize;
 		uint32_t outDim = layers[ layerIdx ].outputSize;
 

@@ -263,20 +263,29 @@ struct mnistLeaderboard_t {
 	}
 
 	bool applyEntryToNet( int idx, cpuNeuralNet_t& net ) const {
-		if ( idx < 0 || idx >= int( entries.size() ) ) return false;
+		if ( idx < 0 || idx >= int( entries.size() ) ) return ( false );
 		const auto& e = entries[ size_t( idx ) ];
-		if ( e.topology.size() < 2 || e.layerWeights.size() != e.topology.size() - 1 ) return false;
+		if ( e.topology.size() < 2 || e.layerWeights.size() != e.topology.size() - 1 ) return ( false );
+
+		for ( size_t l = 0; l + 1 < e.topology.size(); ++l ) {
+			size_t expectedW = size_t( e.topology[ l ] ) * size_t( e.topology[ l + 1 ] );
+			size_t expectedB = size_t( e.topology[ l + 1 ] );
+			if ( e.layerWeights[ l ].size() != expectedW ) return ( false );
+			if ( l >= e.layerBiases.size() || e.layerBiases[ l ].size() != expectedB ) return ( false );
+		}
+
 		net.hiddenAct	 = e.activation;
+		net.optimizer	 = e.optimizer;
 		net.learningRate = e.learningRate;
 		net.momentum	 = e.momentum;
 		net.weightDecay	 = e.weightDecay;
+		net.dropoutRate	 = e.dropoutRate;
 		net.init( e.topology );
 		for ( size_t l = 0; l < net.layers.size(); ++l ) {
-			if ( e.layerWeights[ l ].size() == net.layers[ l ].weights.size() ) net.layers[ l ].weights = e.layerWeights[ l ];
-			if ( l < e.layerBiases.size() && e.layerBiases[ l ].size() == net.layers[ l ].biases.size() )
-				net.layers[ l ].biases = e.layerBiases[ l ];
+			net.layers[ l ].weights = e.layerWeights[ l ];
+			net.layers[ l ].biases	= e.layerBiases[ l ];
 		}
-		return true;
+		return ( true );
 	}
 };
 

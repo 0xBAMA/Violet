@@ -13,16 +13,17 @@
 #include <vector>
 
 struct gpuMlpMeta_t {
-	uint32_t numLayers    = 0;
-	uint32_t batchSize    = 0;
-	uint32_t startCursor  = 0;
-	uint32_t datasetSize  = 0;
-	uint32_t actType      = 0;
-	uint32_t totalWeights = 0;
-	uint32_t totalBiases  = 0;
-	uint32_t totalNodes   = 0;
-	float dropoutRate     = 0.0f;
-	float pad0 = 0.0f, pad1 = 0.0f, pad2 = 0.0f;
+	uint32_t numLayers	= 0;
+	uint32_t batchSize	= 0;
+	uint32_t startCursor	= 0;
+	uint32_t datasetSize	= 0;
+	uint32_t actType	= 0;
+	uint32_t totalWeights	= 0;
+	uint32_t totalBiases	= 0;
+	uint32_t totalNodes	= 0;
+	float dropoutRate	= 0.0f;
+	uint32_t augmentEnabled = 1u;
+	float pad1 = 0.0f, pad2 = 0.0f;
 	uint32_t inSizes[ 16 ]{};
 	uint32_t outSizes[ 16 ]{};
 	uint32_t wOffsets[ 16 ]{};
@@ -50,6 +51,8 @@ struct gpuEsMeta_t {
 	float jitterStd	       = 0.006f;
 	uint32_t totalWeights  = 0;
 	uint32_t totalBiases   = 0;
+	uint32_t totalNodes    = 0;
+	uint32_t testOffset    = 0;
 	uint32_t inSizes[ 16 ]{};
 	uint32_t outSizes[ 16 ]{};
 	uint32_t wOffsets[ 16 ]{};
@@ -62,7 +65,9 @@ struct gpuNeuralNet_t {
 	allocatedBuffer_t testLabelsBuf{};
 	allocatedBuffer_t esResultsBuf{};
 	allocatedBuffer_t esMetaBuf{};
+	allocatedBuffer_t esActsBuf{};
 	size_t esResultsCap	     = 0;
+	size_t esActsCap	     = 0;
 	uint32_t testDatasetSize     = 0;
 	vulkanContext_t* vkCtx	     = nullptr;
 	pipelineManager_t* pipelines = nullptr;
@@ -80,6 +85,8 @@ struct gpuNeuralNet_t {
 	allocatedBuffer_t lossBuf{};
 	allocatedBuffer_t metaBuf{};
 	allocatedBuffer_t optBuf{};
+	allocatedBuffer_t trainWorkBuf{};
+	size_t trainWorkCap = 0;
 
 	size_t weightsCap    = 0;
 	size_t biasesCap     = 0;
@@ -98,6 +105,8 @@ struct gpuNeuralNet_t {
 		    vkCtx->createBuffer( sizeof( gpuMlpMeta_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Mnist_GpuMeta" );
 		optBuf =
 		    vkCtx->createBuffer( sizeof( gpuOptParams_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Mnist_GpuOpt" );
+		esMetaBuf =
+		    vkCtx->createBuffer( sizeof( gpuEsMeta_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Mnist_GpuEsMeta" );
 
 		if ( dataset.loaded && !dataset.train.empty() ) {
 			datasetSize	= uint32_t( dataset.train.size() );
@@ -115,17 +124,35 @@ struct gpuNeuralNet_t {
 			}
 		}
 
+		if ( dataset.loaded && !dataset.test.empty() ) {
+			testDatasetSize	 = uint32_t( dataset.test.size() );
+			size_t tPixBytes = size_t( testDatasetSize ) * 784u * sizeof( float );
+			size_t tLblBytes = size_t( testDatasetSize ) * sizeof( uint32_t );
+			testPixelsBuf =
+			    vkCtx->createBuffer( tPixBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Mnist_GpuTestPixels" );
+			testLabelsBuf =
+			    vkCtx->createBuffer( tLblBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Mnist_GpuTestLabels" );
+			auto* dstTPix = reinterpret_cast< float* >( testPixelsBuf.info.pMappedData );
+			auto* dstTLbl = reinterpret_cast< uint32_t* >( testLabelsBuf.info.pMappedData );
+			for ( uint32_t i = 0; i < testDatasetSize; ++i ) {
+				std::memcpy( dstTPix + size_t( i ) * 784u, dataset.test[ i ].pixels.data(), 784u * sizeof( float ) );
+				dstTLbl[ i ] = uint32_t( dataset.test[ i ].label );
+			}
+		}
+
 		computeConfig_t trainCfg{};
 		trainCfg.name	     = "Mnist_GpuTrainBatch";
 		trainCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/MnistViz/shaders/mlpTrain.comp";
-		trainCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( trainPixelsBuf.buffer ); } },
-					 { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( trainLabelsBuf.buffer ); } },
-					 { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( weightsBuf.buffer ); } },
-					 { 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( biasesBuf.buffer ); } },
-					 { 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( gradWBuf.buffer ); } },
-					 { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( gradBBuf.buffer ); } },
-					 { 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( lossBuf.buffer ); } },
-					 { 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( metaBuf.buffer ); } } };
+		trainCfg.descriptors = {
+		    { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( trainPixelsBuf.buffer ); } },
+		    { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( trainLabelsBuf.buffer ); } },
+		    { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( weightsBuf.buffer ); } },
+		    { 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( biasesBuf.buffer ); } },
+		    { 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( gradWBuf.buffer ); } },
+		    { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( gradBBuf.buffer ); } },
+		    { 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( lossBuf.buffer ); } },
+		    { 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( metaBuf.buffer ); } },
+		    { 8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( trainWorkBuf.buffer ); } } };
 		VkBufferMemoryBarrier2 bTrain{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2 };
 		bTrain.srcStageMask	= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 		bTrain.srcAccessMask	= VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
@@ -138,16 +165,30 @@ struct gpuNeuralNet_t {
 		computeConfig_t redCfg{};
 		redCfg.name	   = "Mnist_GpuReduceUpdate";
 		redCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/MnistViz/shaders/mlpReduce.comp";
-		redCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( weightsBuf.buffer ); } },
-				       { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( weightMomBuf.buffer ); } },
-				       { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( weightVelBuf.buffer ); } },
-				       { 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( gradWBuf.buffer ); } },
-				       { 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( biasesBuf.buffer ); } },
-				       { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( biasMomBuf.buffer ); } },
-				       { 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( biasVelBuf.buffer ); } },
-				       { 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( gradBBuf.buffer ); } },
-				       { 8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( optBuf.buffer ); } } };
+		redCfg.descriptors = {
+		    { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( weightsBuf.buffer ); } },
+		    { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( weightMomBuf.buffer ); } },
+		    { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( weightVelBuf.buffer ); } },
+		    { 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( gradWBuf.buffer ); } },
+		    { 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( biasesBuf.buffer ); } },
+		    { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( biasMomBuf.buffer ); } },
+		    { 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( biasVelBuf.buffer ); } },
+		    { 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( gradBBuf.buffer ); } },
+		    { 8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( optBuf.buffer ); } } };
 		pipelines->add( redCfg );
+
+		computeConfig_t esCfg{};
+		esCfg.name	  = "Mnist_GpuEsEval";
+		esCfg.shaderPath  = PROJECT_ROOT_DIR "/projects/MnistViz/shaders/mlpEsEval.comp";
+		esCfg.descriptors = {
+		    { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( testPixelsBuf.buffer ); } },
+		    { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( testLabelsBuf.buffer ); } },
+		    { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( weightsBuf.buffer ); } },
+		    { 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( biasesBuf.buffer ); } },
+		    { 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( esResultsBuf.buffer ); } },
+		    { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( esMetaBuf.buffer ); } },
+		    { 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( esActsBuf.buffer ); } } };
+		pipelines->add( esCfg );
 	}
 
 	void ensureBuf( allocatedBuffer_t& buf, size_t& cap, size_t reqBytes, const char* name ) {
@@ -176,7 +217,6 @@ struct gpuNeuralNet_t {
 		ensureBuf( biasesBuf, biasesCap, bBytes, "Mnist_GpuB" );
 		ensureBuf( biasMomBuf, biasesCap, bBytes, "Mnist_GpuBM" );
 		ensureBuf( biasVelBuf, biasesCap, bBytes, "Mnist_GpuBV" );
-
 		size_t wOff = 0, bOff = 0;
 		for ( const auto& l : cpu.layers ) {
 			std::memcpy( reinterpret_cast< float* >( weightsBuf.info.pMappedData ) + wOff, l.weights.data(),
@@ -186,7 +226,6 @@ struct gpuNeuralNet_t {
 			std::memcpy( reinterpret_cast< float* >( weightVelBuf.info.pMappedData ) + wOff, l.weightVel.data(),
 				     l.weightVel.size() * sizeof( float ) );
 			wOff += l.weights.size();
-
 			std::memcpy( reinterpret_cast< float* >( biasesBuf.info.pMappedData ) + bOff, l.biases.data(),
 				     l.biases.size() * sizeof( float ) );
 			std::memcpy( reinterpret_cast< float* >( biasMomBuf.info.pMappedData ) + bOff, l.biasMomentum.data(),
@@ -198,7 +237,6 @@ struct gpuNeuralNet_t {
 		weightsDirty	= false;
 		gpuWeightsNewer = false;
 	}
-
 	void syncBackToCpu( cpuNeuralNet_t& cpu ) {
 		if ( !gpuWeightsNewer || weightsBuf.buffer == VK_NULL_HANDLE ) return;
 		vkDeviceWaitIdle( vkCtx->device );
@@ -211,7 +249,6 @@ struct gpuNeuralNet_t {
 			std::memcpy( l.weightVel.data(), reinterpret_cast< const float* >( weightVelBuf.info.pMappedData ) + wOff,
 				     l.weightVel.size() * sizeof( float ) );
 			wOff += l.weights.size();
-
 			std::memcpy( l.biases.data(), reinterpret_cast< const float* >( biasesBuf.info.pMappedData ) + bOff,
 				     l.biases.size() * sizeof( float ) );
 			std::memcpy( l.biasMomentum.data(), reinterpret_cast< const float* >( biasMomBuf.info.pMappedData ) + bOff,
@@ -222,14 +259,12 @@ struct gpuNeuralNet_t {
 		}
 		gpuWeightsNewer = false;
 	}
-
 	bool pendingDispatch	 = false;
 	uint32_t pendingBatch	 = 0;
 	uint32_t pendingWeights	 = 0;
 	uint32_t pendingBiases	 = 0;
 	uint32_t pendingOptFlags = 0;
 	uint32_t pendingSeed	 = 0;
-
 	float readLastBatchLoss() const {
 		if ( pendingBatch == 0 || lossBuf.buffer == VK_NULL_HANDLE ) return 0.0f;
 		const auto* lPtr = reinterpret_cast< const float* >( lossBuf.info.pMappedData );
@@ -238,19 +273,11 @@ struct gpuNeuralNet_t {
 			lSum += lPtr[ i ];
 		return ( lSum / float( pendingBatch ) );
 	}
-
 	bool prepareBatch( cpuNeuralNet_t& cpu, size_t startCursor, size_t batchSize, uint32_t seed ) {
 		if ( datasetSize == 0 || batchSize == 0 || cpu.layers.empty() || cpu.layers.size() > 16 ) return false;
 		if ( weightsDirty ) uploadFromCpu( cpu );
-
 		gpuMlpMeta_t meta{};
-		meta.numLayers	 = uint32_t( cpu.layers.size() );
-		meta.batchSize	 = uint32_t( std::min< size_t >( batchSize, 2048u ) );
-		meta.startCursor = uint32_t( startCursor % datasetSize );
-		meta.datasetSize = datasetSize;
-		meta.actType	 = uint32_t( cpu.hiddenAct );
-		meta.dropoutRate = cpu.dropoutRate;
-
+		meta.numLayers = uint32_t( cpu.layers.size() );
 		uint32_t wOff = 0, bOff = 0, aOff = 0;
 		for ( size_t l = 0; l < cpu.layers.size(); ++l ) {
 			meta.inSizes[ l ]  = cpu.layers[ l ].inputSize;
@@ -262,16 +289,26 @@ struct gpuNeuralNet_t {
 			bOff += uint32_t( cpu.layers[ l ].biases.size() );
 			aOff += cpu.layers[ l ].outputSize;
 		}
-		if ( aOff > 2048u ) return false;
-		meta.totalWeights = wOff;
-		meta.totalBiases  = bOff;
-		meta.totalNodes	  = aOff;
+		if ( wOff == 0 ) return false;
+		// Cap gradWBuf to <= 256 MB so 4.61M-param models never hit VK_ERROR_OUT_OF_DEVICE_MEMORY
+		size_t maxSafeBatch = std::min< size_t >( 256u, ( 256ull * 1024ull * 1024ull ) / ( size_t( wOff ) * sizeof( float ) ) );
+		if ( maxSafeBatch < 8u ) return false; // Fall back to 16-thread AVX2 CPU for giant models
 
-		ensureBuf( gradWBuf, gradWCap, size_t( meta.batchSize ) * wOff * sizeof( float ), "Mnist_GpuGradW" );
-		ensureBuf( gradBBuf, gradBCap, size_t( meta.batchSize ) * bOff * sizeof( float ), "Mnist_GpuGradB" );
+		meta.batchSize	    = uint32_t( std::min< size_t >( batchSize, maxSafeBatch ) );
+		meta.startCursor    = uint32_t( startCursor % datasetSize );
+		meta.datasetSize    = datasetSize;
+		meta.actType	    = uint32_t( cpu.hiddenAct );
+		meta.dropoutRate    = cpu.dropoutRate;
+		meta.augmentEnabled = cpu.augmentData ? 1u : 0u;
+		meta.totalWeights   = wOff;
+		meta.totalBiases    = bOff;
+		meta.totalNodes	    = aOff;
+
+		ensureBuf( gradWBuf, gradWCap, size_t( meta.batchSize ) * size_t( wOff ) * sizeof( float ), "Mnist_GpuGradW" );
+		ensureBuf( gradBBuf, gradBCap, size_t( meta.batchSize ) * size_t( bOff ) * sizeof( float ), "Mnist_GpuGradB" );
 		ensureBuf( lossBuf, lossCap, size_t( meta.batchSize ) * sizeof( float ), "Mnist_GpuLoss" );
+		ensureBuf( trainWorkBuf, trainWorkCap, size_t( meta.batchSize ) * size_t( aOff ) * 3u * sizeof( float ), "Mnist_GpuTrainWork" );
 		std::memcpy( metaBuf.info.pMappedData, &meta, sizeof( meta ) );
-
 		cpu.adamStep++;
 		gpuOptParams_t opt{};
 		opt.learningRate = cpu.learningRate;
@@ -283,40 +320,34 @@ struct gpuNeuralNet_t {
 		float bc2	 = 1.0f - std::pow( opt.beta2, float( cpu.adamStep ) );
 		opt.adamAlpha	 = cpu.learningRate * std::sqrt( bc2 ) / std::max( 1e-6f, bc1 );
 		std::memcpy( optBuf.info.pMappedData, &opt, sizeof( opt ) );
-
 		pendingBatch	= meta.batchSize;
 		pendingWeights	= wOff;
 		pendingBiases	= bOff;
-		pendingOptFlags = ( cpu.optimizer == optimizerType_e::ADAMW ) ? 1u : 0u;
+		pendingOptFlags = uint32_t( cpu.optimizer );
 		pendingSeed	= seed;
 		pendingDispatch = true;
 		return true;
 	}
-
 	void recordBatch( VkCommandBuffer cmd ) {
 		if ( !pendingDispatch ) return;
 		pendingDispatch = false;
 		auto* tPipe	= pipelines->get( "Mnist_GpuTrainBatch" );
 		auto* rPipe	= pipelines->get( "Mnist_GpuReduceUpdate" );
 		if ( !tPipe || !rPipe ) return;
-
 		if ( tPipe->bufferBarriers.size() >= 2 ) {
 			tPipe->bufferBarriers[ 0 ].buffer = gradWBuf.buffer;
 			tPipe->bufferBarriers[ 1 ].buffer = gradBBuf.buffer;
 		}
 		tPipe->computeCfg.dispatch = [ n = pendingBatch ]( VkCommandBuffer c ) { vkCmdDispatch( c, n, 1, 1 ); };
 		tPipe->invoke( cmd, vkCtx->device, vkCtx->currentFrame().descriptors, pendingSeed, 0u );
-
 		uint32_t maxElems	    = std::max( pendingWeights, pendingBiases );
 		uint32_t groups		    = ( maxElems + 255u ) / 256u;
 		rPipe->pushConstants.param0 = pendingBiases;
 		rPipe->pushConstants.param1 = pendingOptFlags;
 		rPipe->computeCfg.dispatch  = [ groups ]( VkCommandBuffer c ) { vkCmdDispatch( c, groups, 1, 1 ); };
 		rPipe->invoke( cmd, vkCtx->device, vkCtx->currentFrame().descriptors, pendingBatch, pendingWeights );
-
 		gpuWeightsNewer = true;
 	}
-
 	static void applyDeterministicEsJitter( cpuNeuralNet_t& cpu, uint32_t candSeed, float jitterStd ) {
 		auto pcg = []( uint32_t& st ) -> uint32_t {
 			st	      = st * 747796405u + 2891336453u;
@@ -329,11 +360,9 @@ struct gpuNeuralNet_t {
 			float u2    = float( pcg( st ) ) / 4294967296.0f;
 			return std::sqrt( -2.0f * std::log( u1 ) ) * std::cos( 6.2831853f * u2 ) * sd;
 		};
-
 		uint32_t wTot = 0;
 		for ( const auto& l : cpu.layers )
 			wTot += uint32_t( l.weights.size() );
-
 		uint32_t wOff = 0, bOff = 0;
 		for ( auto& l : cpu.layers ) {
 			for ( size_t i = 0; i < l.weights.size(); ++i )
@@ -346,20 +375,20 @@ struct gpuNeuralNet_t {
 			bOff += uint32_t( l.biases.size() );
 		}
 	}
-
-	cpuNeuralNet_t::esResult_t esSearchGpu( cpuNeuralNet_t& cpu, size_t testCount, int numCandidates, float jitterStd, uint32_t baseSeed ) {
+	cpuNeuralNet_t::esResult_t esSearchGpu( cpuNeuralNet_t& cpu, size_t startOffset, size_t sliceCount, int numCandidates, float jitterStd,
+						uint32_t baseSeed ) {
 		cpuNeuralNet_t::esResult_t best{};
 		if ( testDatasetSize == 0 || cpu.layers.empty() || cpu.layers.size() > 16 || numCandidates <= 0 ) return best;
-
+		uint32_t safeOff = uint32_t( startOffset % testDatasetSize );
 		uint32_t aOff = 0, wOff = 0, bOff = 0;
 		gpuEsMeta_t meta{};
 		meta.numLayers	   = uint32_t( cpu.layers.size() );
-		meta.testCount	   = uint32_t( std::min< size_t >( testCount, testDatasetSize ) );
+		meta.testOffset	   = safeOff;
+		meta.testCount	   = uint32_t( std::min< size_t >( sliceCount, testDatasetSize - safeOff ) );
 		meta.numCandidates = uint32_t( numCandidates );
 		meta.actType	   = uint32_t( cpu.hiddenAct );
 		meta.baseSeed	   = baseSeed;
 		meta.jitterStd	   = jitterStd;
-
 		for ( size_t l = 0; l < cpu.layers.size(); ++l ) {
 			meta.inSizes[ l ]  = cpu.layers[ l ].inputSize;
 			meta.outSizes[ l ] = cpu.layers[ l ].outputSize;
@@ -370,22 +399,19 @@ struct gpuNeuralNet_t {
 			bOff += uint32_t( cpu.layers[ l ].biases.size() );
 			aOff += cpu.layers[ l ].outputSize;
 		}
-		if ( aOff > 1024u ) return best; // Signal caller to fall back to CPU if > 1024 total neurons
 		meta.totalWeights = wOff;
 		meta.totalBiases  = bOff;
-
-		uploadFromCpu( cpu );
+		meta.totalNodes	  = aOff;
+		if ( safeOff == 0u ) uploadFromCpu( cpu );
 		ensureBuf( esResultsBuf, esResultsCap, size_t( meta.numCandidates ) * sizeof( uint32_t ) * 2u, "Mnist_GpuEsResults" );
+		ensureBuf( esActsBuf, esActsCap, size_t( meta.numCandidates ) * size_t( aOff ) * sizeof( float ), "Mnist_GpuEsActs" );
 		std::memcpy( esMetaBuf.info.pMappedData, &meta, sizeof( meta ) );
-
 		auto* esPipe = pipelines->get( "Mnist_GpuEsEval" );
 		if ( !esPipe ) return best;
-
 		vkCtx->immediateSubmit( [ & ]( VkCommandBuffer cmd ) {
 			esPipe->computeCfg.dispatch = [ n = meta.numCandidates ]( VkCommandBuffer c ) { vkCmdDispatch( c, n, 1, 1 ); };
-			esPipe->invoke( cmd, vkCtx->device, vkCtx->currentFrame().descriptors, baseSeed, 0u );
+			esPipe->invoke( cmd, vkCtx->device, vkCtx->currentFrame().descriptors, baseSeed, safeOff );
 		} );
-
 		const auto* resPtr = reinterpret_cast< const uint32_t* >( esResultsBuf.info.pMappedData );
 		for ( uint32_t c = 0; c < meta.numCandidates; ++c ) {
 			uint32_t hits  = resPtr[ c * 2u ];
@@ -400,11 +426,11 @@ struct gpuNeuralNet_t {
 		}
 		return best;
 	}
-
 	void shutdown() {
 		if ( !vkCtx ) return;
 		for ( auto* b : { &trainPixelsBuf, &trainLabelsBuf, &weightsBuf, &weightMomBuf, &weightVelBuf, &biasesBuf, &biasMomBuf, &biasVelBuf,
-				  &gradWBuf, &gradBBuf, &lossBuf, &metaBuf, &optBuf, &testPixelsBuf, &testLabelsBuf, &esResultsBuf, &esMetaBuf } ) {
+				  &gradWBuf, &gradBBuf, &lossBuf, &metaBuf, &optBuf, &testPixelsBuf, &testLabelsBuf, &esResultsBuf, &esMetaBuf,
+				  &esActsBuf, &trainWorkBuf } ) {
 			if ( b->buffer != VK_NULL_HANDLE ) {
 				vkCtx->destroyBuffer( *b );
 				*b = {};
