@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 // mathUtils.h - Math, Remapping, Formatting & RNG Utilities
 // =============================================================================
 #ifndef MATHUTILS_H
@@ -15,12 +15,12 @@
 #include <string_view>
 
 inline std::string fixedWidthInt( int64_t value, int32_t width = 5, char fill = '0' ) {
-	return ( fmt::format( "{:{}>{}}", value, fill, width ) );
+	return ( fmt::format( fmt::runtime( "{:{}>{}}" ), value, fill, width ) );
 }
 
 inline std::string fixedWidthFloat( float value, int32_t beforeDot, int32_t afterDot, char fill = ' ' ) {
 	const int32_t totalWidth = beforeDot + 1 + afterDot;
-	return ( fmt::format( "{:{}>{}.{}f}", value, fill, totalWidth, afterDot ) );
+	return ( fmt::format( fmt::runtime( "{:{}>{}.{}f}" ), value, fill, totalWidth, afterDot ) );
 }
 
 inline std::string withThousandsSeparator( uint64_t value ) {
