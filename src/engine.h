@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 // engine.h - Core Engine Base & Application Boundary
 //   - Separates low-level Vulkan/SDL plumbing from creative application code
 //   - Owns window_t, inputHandler_t, vulkanContext_t, and pipelineManager_t
@@ -130,6 +130,26 @@ struct engineBase_t {
 	void bindKey( int key, const std::string& chord, const std::string& action, const std::string& desc, std::function< void() > fn,
 		      bool shift = false ) {
 		terminal.registerBind( key, shift, chord, action, desc, std::move( fn ) );
+	}
+
+	void samplePick( VkCommandBuffer cmd, ivec2 pixel ) {
+		if ( pickStage.buffer == VK_NULL_HANDLE || drawExtent.width == 0 || drawExtent.height == 0 ) return;
+		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
+		VkBufferImageCopy reg{
+		    0,
+		    0,
+		    0,
+		    { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+		    { std::clamp( pixel.x, 0, int( drawExtent.width ) - 1 ), std::clamp( pixel.y, 0, int( drawExtent.height ) - 1 ), 0 },
+		    { 1, 1, 1 } };
+		vkCmdCopyImageToBuffer( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pickStage.buffer, 1, &reg );
+		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+	}
+
+	glm::uvec2 getPickedId() const {
+		glm::uvec2 out{ 0u, 0u };
+		if ( pickStage.info.pMappedData ) std::memcpy( &out, pickStage.info.pMappedData, sizeof( glm::uvec2 ) );
+		return out;
 	}
 
 	void requestScreenshot() {
@@ -826,3 +846,4 @@ struct engineBase_t {
 };
 
 #endif
+
