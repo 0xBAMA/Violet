@@ -80,7 +80,7 @@ struct radialMenu_t {
 		auto* lyr = text.getLayer( "lensMenu" );
 		if ( !lyr ) return;
 		lyr->clear();
-		lyr->visible = active && !consoleOpen;
+		lyr->visible = active;
 		if ( !lyr->visible ) return;
 
 		const float aspect = float( extent.width ) / float( std::max( 1u, extent.height ) );
@@ -109,3 +109,4 @@ struct radialMenu_t {
 };
 
 #endif
+

@@ -551,11 +551,11 @@ struct win98Manager_t {
 			if ( !lyr && text && text->fonts.count( "term" ) ) lyr = &text->addLayer( "win98_" + w.id, "term", { 0, 0 }, 60 );
 			if ( lyr ) {
 				lyr->clear();
-				lyr->visible = w.visible && !consoleOpen;
+				lyr->visible = w.visible;
 				lyr->offsetPx = { w.x + 8, w.y + 8 };
 				lyr->clipRectPx = { w.x + 2, w.y + 2, w.x + w.w - 2, w.y + w.h - 2 };
 			}
-			if ( !w.visible || consoleOpen ) continue;
+			if ( !w.visible ) continue;
 			auto putCell = [ & ]( int col, int row, const std::string& str, glm::ivec3 colRgb ) {
 				if ( lyr && col >= 0 && row >= 0 ) lyr->writeString( { uint32_t( col ), uint32_t( row ) }, str, colRgb );
 			};
@@ -804,3 +804,4 @@ struct win98Manager_t {
 	}
 };
 #endif
+

@@ -621,7 +621,7 @@ struct engineBase_t {
 		if ( profiler.visible && !terminal.active && input.getState4( KEY_P ) == KEYSTATE_RISING ) profiler.paused = !profiler.paused;
 		profiler.draw( text );
 		if ( autoThumbOutPath.empty() ) terminal.draw( text );
-		if ( walrus.active && !terminal.active ) walrus.drawOverlayHUD( text );
+		if ( walrus.active ) walrus.drawOverlayHUD( text );
 		text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
@@ -802,3 +802,4 @@ struct engineBase_t {
 };
 
 #endif
+

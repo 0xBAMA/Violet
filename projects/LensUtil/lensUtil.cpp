@@ -45,7 +45,7 @@ struct lensUtilApp_t : public engineBase_t {
 	}
 
 	void onRecord( VkCommandBuffer cmd ) override {
-		menu.drawText( text, drawExtent, terminal.active );
+		menu.drawText( text, drawExtent, wantCaptureKeyboard() );
 
 		if ( !menu.active ) {
 			if ( menu.selectedIdx == 0 ) {
@@ -77,3 +77,4 @@ struct lensUtilApp_t : public engineBase_t {
 } // namespace
 
 VIOLET_REGISTER_PROJECT( "LensUtil", "Lens Utilities (data processing and preview)", "assets/folderIcon.png", lensUtilApp_t, "projects/LensUtil/lensUtil.cpp", "projects/LensUtil/browserMode.h", "projects/LensUtil/draftingMode.h", "projects/LensUtil/lens.h", "projects/LensUtil/lensUiHelpers.h", "projects/LensUtil/radialMenu.h", "projects/LensUtil/shaders/fullscreen.vert", "projects/LensUtil/shaders/menu.frag", "projects/LensUtil/shaders/refPreview.frag", "projects/LensUtil/shaders/lensCrossSection.frag" );
+
