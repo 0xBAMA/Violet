@@ -352,6 +352,29 @@ struct win98Manager_t {
 
 	void pushQuad( float x, float y, float w, float h, glm::vec4 col, uint32_t style, uint32_t pick = 0, uint32_t grad = 0 ) {
 		quads.push_back( { { x, y, w, h }, col, { style, pick, grad, 0 } } );
+	bool wantCaptureKeyboard() const {
+		if ( focusedInput.empty() ) return false;
+		for ( const auto& w : windows ) {
+			if ( !w.visible ) continue;
+			for ( const auto& e : w.elements )
+				if ( e.id == focusedInput && e.type == win98ElemType_e::TEXT_INPUT ) return true;
+		}
+		return false;
+	}
+
+	bool wantCaptureMouse( ivec2 mp ) const {
+		if ( dragWin >= 0 || resizeWin >= 0 || splitDragWin >= 0 || activePick != 0 ) return true;
+		for ( const auto& w : windows ) {
+			if ( !w.visible ) continue;
+			if ( mp.x >= w.x && mp.x < w.x + w.w && mp.y >= w.y && mp.y < w.y + w.h ) return true;
+			for ( const auto& e : w.elements ) {
+				if ( e.type == win98ElemType_e::DROPDOWN && e.open ) {
+					const int dropH = 20 + int( e.options.size() ) * 16;
+					if ( mp.x >= e.bounds.x && mp.x < e.bounds.x + e.bounds.z && mp.y >= e.bounds.y && mp.y < e.bounds.y + dropH ) return true;
+				}
+			}
+		}
+		return false;
 	}
 	void update( float, const inputHandler_t& in, VkExtent2D ext, bool consoleOpen ) {
 		if ( consoleOpen || windows.empty() ) return;
