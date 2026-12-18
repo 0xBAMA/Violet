@@ -6,3 +6,4 @@
 /.cache
 
 *.exe
+projects/MnistViz/leaderboard.yaml
