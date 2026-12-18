@@ -22,8 +22,4 @@ struct gaussianSplatsDemo_t : public engineBase_t {
 	void onShutdown() override { splatsApp.shutdown(); }
 };
 } // namespace
-VIOLET_REGISTER_DEMO( "Gaussian Splats", "3DGS rasterizer, TinyBVH raytracer, thin-lens DoF & Adam upsampler", "gaussianSplats.png",
-		      gaussianSplatsDemo_t, "projects/Demos/GaussianSplats/gaussianSplatsDemo.cpp", "projects/Demos/GaussianSplats/gaussianSplats.h",
-		      "projects/Demos/GaussianSplats/shaders/splat.vert", "projects/Demos/GaussianSplats/shaders/splat.frag",
-		      "projects/Demos/GaussianSplats/shaders/splatRaytrace.comp", "shaders/core/adamCopy.comp", "shaders/core/adamSweep.comp",
-		      "shaders/core/adamPresent.comp" );
+VIOLET_REGISTER_DEMO( "Gaussian Splats", "3DGS rasterizer, TinyBVH raytracer, thin-lens DoF & Adam upsampler", "gaussianSplats.png", gaussianSplatsDemo_t, "projects/Demos/GaussianSplats/gaussianSplatsDemo.cpp", "projects/Demos/GaussianSplats/gaussianSplats.h", "projects/Demos/GaussianSplats/shaders/splat.vert", "projects/Demos/GaussianSplats/shaders/splat.frag", "projects/Demos/GaussianSplats/shaders/splatRaytrace.comp", "shaders/core/adamCopy.comp", "shaders/core/adamSweep.comp", "shaders/core/adamPresent.comp" );

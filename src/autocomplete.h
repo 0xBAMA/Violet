@@ -11,7 +11,7 @@
 struct autocompleteTrie_t {
 	struct node_t {
 		std::array< std::unique_ptr< node_t >, 128 > next{};
-		bool isKey	  = false;
+		bool isKey = false;
 		unsigned int freq = 0;
 		std::string word;
 	};
@@ -28,8 +28,8 @@ struct autocompleteTrie_t {
 		}
 		if ( cur->isKey ) return ( false );
 		cur->isKey = true;
-		cur->freq  = freq;
-		cur->word  = std::string( word );
+		cur->freq = freq;
+		cur->word = std::string( word );
 		return ( true );
 	}
 
@@ -52,8 +52,7 @@ struct autocompleteTrie_t {
 		}
 		std::vector< const node_t* > matches;
 		collect( cur, matches );
-		std::sort( matches.begin(), matches.end(),
-			   []( const node_t* a, const node_t* b ) { return ( a->freq != b->freq ? a->freq > b->freq : a->word < b->word ); } );
+		std::sort( matches.begin(), matches.end(), []( const node_t* a, const node_t* b ) { return ( a->freq != b->freq ? a->freq > b->freq : a->word < b->word ); } );
 		for ( size_t i = 0; i < matches.size() && out.size() < maxCount; ++i )
 			out.push_back( matches[ i ]->word );
 		return ( out );

@@ -53,11 +53,9 @@ inline uint32_t nextPowerOfTwo( uint32_t n ) {
 }
 
 inline int64_t intPow( int64_t base, uint8_t exp ) {
-	static constexpr uint8_t highestBitSet[ 64 ] = { 0, 1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5,  5, 5,
-							 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,  6, 6,
-							 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 255 };
-	int64_t result				     = 1;
-	const uint8_t tag			     = ( exp < 64 ) ? highestBitSet[ exp ] : 255;
+	static constexpr uint8_t highestBitSet[ 64 ] = { 0, 1, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 255 };
+	int64_t result = 1;
+	const uint8_t tag = ( exp < 64 ) ? highestBitSet[ exp ] : 255;
 	switch ( tag ) {
 		case 255:
 			return ( base == 1 ) ? 1 : ( base == -1 ) ? ( 1 - 2 * ( exp & 1 ) ) : 0;

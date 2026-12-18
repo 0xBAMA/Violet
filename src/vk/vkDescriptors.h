@@ -17,9 +17,9 @@ struct descriptorLayoutBuilder_t {
 
 	void addBinding( uint32_t binding, VkDescriptorType type ) {
 		VkDescriptorSetLayoutBinding b = {};
-		b.binding		       = binding;
-		b.descriptorCount	       = 1;
-		b.descriptorType	       = type;
+		b.binding = binding;
+		b.descriptorCount = 1;
+		b.descriptorType = type;
 		bindings.push_back( b );
 	}
 
@@ -29,10 +29,10 @@ struct descriptorLayoutBuilder_t {
 		for ( auto& b : bindings )
 			b.stageFlags |= stages;
 		VkDescriptorSetLayoutCreateInfo info = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-		info.pNext			     = pNext;
-		info.pBindings			     = bindings.data();
-		info.bindingCount		     = uint32_t( bindings.size() );
-		info.flags			     = flags;
+		info.pNext = pNext;
+		info.pBindings = bindings.data();
+		info.bindingCount = uint32_t( bindings.size() );
+		info.flags = flags;
 
 		VkDescriptorSetLayout layout = VK_NULL_HANDLE;
 		VK_CHECK( vkCreateDescriptorSetLayout( device, &info, nullptr, &layout ) );
@@ -47,21 +47,21 @@ struct descriptorWriter_t {
 
 	void writeImage( uint32_t binding, VkImageView view, VkSampler sampler, VkImageLayout layout, VkDescriptorType type ) {
 		VkDescriptorImageInfo& info = imageInfos.emplace_back( VkDescriptorImageInfo{ sampler, view, layout } );
-		VkWriteDescriptorSet write  = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-		write.dstBinding	    = binding;
-		write.descriptorCount	    = 1;
-		write.descriptorType	    = type;
-		write.pImageInfo	    = &info;
+		VkWriteDescriptorSet write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+		write.dstBinding = binding;
+		write.descriptorCount = 1;
+		write.descriptorType = type;
+		write.pImageInfo = &info;
 		writes.push_back( write );
 	}
 
 	void writeBuffer( uint32_t binding, VkBuffer buffer, size_t size, size_t offset, VkDescriptorType type ) {
 		VkDescriptorBufferInfo& info = bufferInfos.emplace_back( VkDescriptorBufferInfo{ buffer, offset, size } );
-		VkWriteDescriptorSet write   = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-		write.dstBinding	     = binding;
-		write.descriptorCount	     = 1;
-		write.descriptorType	     = type;
-		write.pBufferInfo	     = &info;
+		VkWriteDescriptorSet write = { VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+		write.dstBinding = binding;
+		write.descriptorCount = 1;
+		write.descriptorType = type;
+		write.pBufferInfo = &info;
 		writes.push_back( write );
 	}
 
@@ -115,13 +115,13 @@ struct descriptorAllocator_t {
 	}
 
 	VkDescriptorSet allocate( VkDevice device, VkDescriptorSetLayout layout, void* pNext = nullptr ) {
-		VkDescriptorPool pool		 = getPool( device );
+		VkDescriptorPool pool = getPool( device );
 		VkDescriptorSetAllocateInfo info = { VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, pNext, pool, 1, &layout };
-		VkDescriptorSet ds		 = VK_NULL_HANDLE;
-		VkResult res			 = vkAllocateDescriptorSets( device, &info, &ds );
+		VkDescriptorSet ds = VK_NULL_HANDLE;
+		VkResult res = vkAllocateDescriptorSets( device, &info, &ds );
 		if ( res == VK_ERROR_OUT_OF_POOL_MEMORY || res == VK_ERROR_FRAGMENTED_POOL ) {
 			fullPools.push_back( pool );
-			pool		    = getPool( device );
+			pool = getPool( device );
 			info.descriptorPool = pool;
 			VK_CHECK( vkAllocateDescriptorSets( device, &info, &ds ) );
 		} else {
@@ -139,7 +139,7 @@ private:
 			return ( p );
 		}
 		VkDescriptorPool p = createPool( device, setsPerPool, ratios );
-		setsPerPool	   = std::min( uint32_t( setsPerPool * 1.5f ), 4092u );
+		setsPerPool = std::min( uint32_t( setsPerPool * 1.5f ), 4092u );
 		return ( p );
 	}
 
@@ -149,10 +149,10 @@ private:
 		for ( const auto& r : poolRatios )
 			sizes.push_back( { r.type, uint32_t( r.ratio * setCount ) } );
 		VkDescriptorPoolCreateInfo info = { VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-		info.maxSets			= setCount;
-		info.poolSizeCount		= uint32_t( sizes.size() );
-		info.pPoolSizes			= sizes.data();
-		VkDescriptorPool pool		= VK_NULL_HANDLE;
+		info.maxSets = setCount;
+		info.poolSizeCount = uint32_t( sizes.size() );
+		info.pPoolSizes = sizes.data();
+		VkDescriptorPool pool = VK_NULL_HANDLE;
 		VK_CHECK( vkCreateDescriptorPool( device, &info, nullptr, &pool ) );
 		return ( pool );
 	}

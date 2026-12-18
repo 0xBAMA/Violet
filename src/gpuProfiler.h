@@ -15,30 +15,19 @@
 
 struct profilerTask_t {
 	double startTime = 0.0; // seconds from frame start
-	double endTime	 = 0.0;
+	double endTime = 0.0;
 	std::string name;
 	glm::ivec3 color{ 165, 135, 255 };
 };
 
 struct gpuProfiler_t {
 	static constexpr uint32_t MAX_QUERIES = 128;
-	static constexpr size_t HISTORY_LEN   = 160;
-	static constexpr size_t MAX_LEGEND    = 8;
+	static constexpr size_t HISTORY_LEN = 160;
+	static constexpr size_t MAX_LEGEND = 8;
 
-	static constexpr std::array< glm::ivec3, 12 > PALETTE = { { { 26, 188, 156 },
-								    { 46, 204, 113 },
-								    { 52, 152, 219 },
-								    { 155, 89, 182 },
-								    { 241, 196, 15 },
-								    { 230, 126, 34 },
-								    { 231, 76, 60 },
-								    { 236, 240, 241 },
-								    { 22, 160, 133 },
-								    { 39, 174, 96 },
-								    { 41, 128, 185 },
-								    { 142, 68, 173 } } };
+	static constexpr std::array< glm::ivec3, 12 > PALETTE = { { { 26, 188, 156 }, { 46, 204, 113 }, { 52, 152, 219 }, { 155, 89, 182 }, { 241, 196, 15 }, { 230, 126, 34 }, { 231, 76, 60 }, { 236, 240, 241 }, { 22, 160, 133 }, { 39, 174, 96 }, { 41, 128, 185 }, { 142, 68, 173 } } };
 
-	VkDevice device	      = VK_NULL_HANDLE;
+	VkDevice device = VK_NULL_HANDLE;
 	float timestampPeriod = 1.0f;
 	VkQueryPool pools[ FRAME_OVERLAP ]{};
 	uint32_t queryCount[ FRAME_OVERLAP ]{};
@@ -49,14 +38,14 @@ struct gpuProfiler_t {
 	using clock_t = std::chrono::high_resolution_clock;
 	clock_t::time_point frameCpuT0{};
 	uint32_t activeSlot = 0;
-	bool visible	    = false;
-	bool paused	    = false;
+	bool visible = false;
+	bool paused = false;
 
 	struct frameRecord_t {
 		std::vector< profilerTask_t > tasks;
 	};
 	struct taskStat_t {
-		double maxTime	     = -1.0;
+		double maxTime = -1.0;
 		size_t priorityOrder = size_t( -1 );
 	};
 
@@ -64,15 +53,15 @@ struct gpuProfiler_t {
 	std::vector< frameRecord_t > cpuFrames{ HISTORY_LEN };
 	std::map< std::string, size_t > nameToStat;
 	std::vector< taskStat_t > stats;
-	size_t writeIdx		      = 0;
-	float avgFrameSec	      = 1.0f / 60.0f;
-	uint32_t fpsFrames	      = 0;
+	size_t writeIdx = 0;
+	float avgFrameSec = 1.0f / 60.0f;
+	uint32_t fpsFrames = 0;
 	clock_t::time_point lastFpsT0 = clock_t::now();
 	void init( VkDevice dev, float tsPeriodNs ) {
-		device		= dev;
+		device = dev;
 		timestampPeriod = ( tsPeriodNs > 0.0f ) ? tsPeriodNs : 1.0f;
 		VkQueryPoolCreateInfo qi{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
-		qi.queryType  = VK_QUERY_TYPE_TIMESTAMP;
+		qi.queryType = VK_QUERY_TYPE_TIMESTAMP;
 		qi.queryCount = MAX_QUERIES;
 		for ( uint32_t i = 0; i < FRAME_OVERLAP; ++i )
 			VK_CHECK( vkCreateQueryPool( device, &qi, nullptr, &pools[ i ] ) );
@@ -87,7 +76,7 @@ struct gpuProfiler_t {
 	glm::ivec3 colorForName( const std::string& n ) {
 		auto it = nameToStat.find( n );
 		if ( it == nameToStat.end() ) {
-			size_t id	= stats.size();
+			size_t id = stats.size();
 			nameToStat[ n ] = id;
 			stats.push_back( {} );
 			return PALETTE[ id % PALETTE.size() ];
@@ -124,9 +113,7 @@ struct gpuProfiler_t {
 		uint32_t cnt = queryCount[ slot ];
 		if ( cnt < 2 ) return;
 		std::vector< uint64_t > raw( cnt, 0 );
-		if ( vkGetQueryPoolResults( device, pools[ slot ], 0, cnt, cnt * sizeof( uint64_t ), raw.data(), sizeof( uint64_t ),
-					    VK_QUERY_RESULT_64_BIT ) != VK_SUCCESS )
-			return;
+		if ( vkGetQueryPoolResults( device, pools[ slot ], 0, cnt, cnt * sizeof( uint64_t ), raw.data(), sizeof( uint64_t ), VK_QUERY_RESULT_64_BIT ) != VK_SUCCESS ) return;
 		auto pushGrouped = []( std::vector< profilerTask_t >& dst, const profilerTask_t& t ) {
 			if ( !dst.empty() && dst.back().name == t.name )
 				dst.back().endTime = t.endTime;
@@ -140,21 +127,19 @@ struct gpuProfiler_t {
 		uint64_t t0 = raw[ 0 ];
 		for ( size_t i = 0; i < queryLabels[ slot ].size(); ++i ) {
 			glm::ivec3 col = colorForName( queryLabels[ slot ][ i ] );
-			double gs      = double( raw[ i * 2 ] - t0 ) * double( timestampPeriod ) * 1e-9;
-			double ge      = double( raw[ i * 2 + 1 ] - t0 ) * double( timestampPeriod ) * 1e-9;
+			double gs = double( raw[ i * 2 ] - t0 ) * double( timestampPeriod ) * 1e-9;
+			double ge = double( raw[ i * 2 + 1 ] - t0 ) * double( timestampPeriod ) * 1e-9;
 			pushGrouped( gf, { std::max( 0.0, gs ), std::max( gs, ge ), queryLabels[ slot ][ i ], col } );
-			pushGrouped(
-			    cf, { cpuStarts[ slot ][ i ], std::max( cpuStarts[ slot ][ i ], cpuEnds[ slot ][ i ] ), queryLabels[ slot ][ i ], col } );
+			pushGrouped( cf, { cpuStarts[ slot ][ i ], std::max( cpuStarts[ slot ][ i ], cpuEnds[ slot ][ i ] ), queryLabels[ slot ][ i ], col } );
 		}
 		writeIdx = ( writeIdx + 1 ) % HISTORY_LEN;
 		for ( auto& s : stats ) {
-			s.maxTime	= -1.0;
+			s.maxTime = -1.0;
 			s.priorityOrder = size_t( -1 );
 		}
 		for ( size_t f = 0; f < HISTORY_LEN; ++f )
 			for ( const auto& t : gpuFrames[ f ].tasks )
-				if ( auto it = nameToStat.find( t.name ); it != nameToStat.end() )
-					stats[ it->second ].maxTime = std::max( stats[ it->second ].maxTime, t.endTime - t.startTime );
+				if ( auto it = nameToStat.find( t.name ); it != nameToStat.end() ) stats[ it->second ].maxTime = std::max( stats[ it->second ].maxTime, t.endTime - t.startTime );
 		std::vector< size_t > order( stats.size() );
 		for ( size_t i = 0; i < order.size(); ++i )
 			order[ i ] = i;
@@ -162,15 +147,14 @@ struct gpuProfiler_t {
 		for ( size_t i = 0; i < order.size(); ++i )
 			stats[ order[ i ] ].priorityOrder = i;
 	}
-	void drawSection( textLayer_t& bg, textLayer_t& fg, textLayer_t& hi, uint32_t x0, uint32_t y0, uint32_t graphW, uint32_t legendW,
-			  const char* title, const std::vector< frameRecord_t >& ring ) {
-		const uint32_t H    = MAX_LEGEND;
+	void drawSection( textLayer_t& bg, textLayer_t& fg, textLayer_t& hi, uint32_t x0, uint32_t y0, uint32_t graphW, uint32_t legendW, const char* title, const std::vector< frameRecord_t >& ring ) {
+		const uint32_t H = MAX_LEGEND;
 		const double maxSec = 1.0 / 60.0; // 16.67ms full bar height
 		hi.writeString( { x0, y0 }, title, { 220, 195, 255 } );
 		uint32_t gy0 = y0 + 1;
 		bg.drawRectConstant( { x0, gy0 }, { x0 + graphW - 1, gy0 + H - 1 }, cChar_t( { 22, 16, 36 }, cp437::FILL_100 ) );
 		for ( uint32_t col = 0; col < graphW; ++col ) {
-			size_t fi   = ( writeIdx + HISTORY_LEN - 1 - col ) % HISTORY_LEN;
+			size_t fi = ( writeIdx + HISTORY_LEN - 1 - col ) % HISTORY_LEN;
 			uint32_t gx = x0 + graphW - 1 - col;
 			for ( const auto& t : ring[ fi ].tasks ) {
 				int r0 = int( std::floor( ( t.startTime / maxSec ) * double( H ) ) );
@@ -179,10 +163,9 @@ struct gpuProfiler_t {
 					hi.writeCChar( { gx, gy0 + H - 1 - uint32_t( r ) }, cChar_t( t.color, cp437::FILL_100 ) );
 			}
 		}
-		size_t lastFi			  = ( writeIdx + HISTORY_LEN - 1 ) % HISTORY_LEN;
+		size_t lastFi = ( writeIdx + HISTORY_LEN - 1 ) % HISTORY_LEN;
 		std::vector< profilerTask_t > top = ring[ lastFi ].tasks;
-		std::sort( top.begin(), top.end(),
-			   []( const auto& a, const auto& b ) { return ( a.endTime - a.startTime ) > ( b.endTime - b.startTime ); } );
+		std::sort( top.begin(), top.end(), []( const auto& a, const auto& b ) { return ( a.endTime - a.startTime ) > ( b.endTime - b.startTime ); } );
 		uint32_t lx = x0 + graphW + 2;
 		for ( size_t i = 0; i < std::min< size_t >( MAX_LEGEND, top.size() ); ++i ) {
 			double ms = ( top[ i ].endTime - top[ i ].startTime ) * 1000.0;
@@ -206,20 +189,18 @@ struct gpuProfiler_t {
 		float dt = std::chrono::duration< float >( now - lastFpsT0 ).count();
 		if ( dt > 0.35f ) {
 			avgFrameSec = dt / float( fpsFrames );
-			fpsFrames   = 0;
-			lastFpsT0   = now;
+			fpsFrames = 0;
+			lastFpsT0 = now;
 		}
 
-		uint32_t graphW	 = std::min< uint32_t >( 64, fg->cols / 2 );
+		uint32_t graphW = std::min< uint32_t >( 64, fg->cols / 2 );
 		uint32_t legendW = 34;
-		uint32_t boxW	 = graphW + legendW + 5;
-		uint32_t boxH	 = 22; // 1 header + 1+8 GPU + 1 gap + 1+8 CPU + 1 footer
+		uint32_t boxW = graphW + legendW + 5;
+		uint32_t boxH = 22; // 1 header + 1+8 GPU + 1 gap + 1+8 CPU + 1 footer
 		uint32_t x0 = fg->cols - boxW - 1, y0 = fg->rows - boxH - 1;
 		bg->drawRectConstant( { x0, y0 }, { x0 + boxW - 1, y0 + boxH - 1 }, cChar_t( { 14, 11, 24 }, cp437::FILL_100 ) );
 		fg->drawBox( { x0, y0 }, { x0 + boxW - 1, y0 + boxH - 1 }, { 135, 95, 220 }, true );
-		hi->writeString( { x0 + 2, y0 },
-				 fmt::format( " LEGIT PROFILER [{:.1f}fps {:.2f}ms] ", 1.0f / std::max( 1e-4f, avgFrameSec ), avgFrameSec * 1000.0f ),
-				 { 242, 232, 255 } );
+		hi->writeString( { x0 + 2, y0 }, fmt::format( " LEGIT PROFILER [{:.1f}fps {:.2f}ms] ", 1.0f / std::max( 1e-4f, avgFrameSec ), avgFrameSec * 1000.0f ), { 242, 232, 255 } );
 
 		drawSection( *bg, *fg, *hi, x0 + 2, y0 + 1, graphW, legendW, "GPU (top 8 passes / 16.6ms scale)", gpuFrames );
 		drawSection( *bg, *fg, *hi, x0 + 2, y0 + 11, graphW, legendW, "CPU (top 8 passes / 16.6ms scale)", cpuFrames );

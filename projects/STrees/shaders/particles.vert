@@ -22,16 +22,16 @@ layout( location = 3 ) out vec3 outCenter;
 
 void main() {
 	const vec2 c[ 6 ] = vec2[ 6 ]( vec2( -1, -1 ), vec2( 1, -1 ), vec2( 1, 1 ), vec2( -1, -1 ), vec2( 1, 1 ), vec2( -1, 1 ) );
-	uint idx	  = uint( gl_VertexIndex ) / 6u;
-	vec2 q		  = c[ uint( gl_VertexIndex ) % 6u ];
-	vec3 ctr	  = p[ idx ].posInvMass.xyz;
-	float r		  = ( p[ idx ].velMat.w < -1.5 ) ? 0.0 : p[ idx ].prevRadius.w;
-	vec3 wp		  = ctr + ( cam.camRight.xyz * q.x + cam.camUp.xyz * q.y ) * r;
-	vec4 clp	  = cam.viewProj * vec4( wp, 1.0 );
-	clp.z		  = clp.w - clp.z; // Reverse-Z for Violet's GREATER_OR_EQUAL depth buffer
-	gl_Position	  = clp;
-	outUV		  = q;
-	outColor	  = p[ idx ].color.rgb;
-	outRadius	  = r;
-	outCenter	  = ctr;
+	uint idx = uint( gl_VertexIndex ) / 6u;
+	vec2 q = c[ uint( gl_VertexIndex ) % 6u ];
+	vec3 ctr = p[ idx ].posInvMass.xyz;
+	float r = ( p[ idx ].velMat.w < -1.5 ) ? 0.0 : p[ idx ].prevRadius.w;
+	vec3 wp = ctr + ( cam.camRight.xyz * q.x + cam.camUp.xyz * q.y ) * r;
+	vec4 clp = cam.viewProj * vec4( wp, 1.0 );
+	clp.z = clp.w - clp.z; // Reverse-Z for Violet's GREATER_OR_EQUAL depth buffer
+	gl_Position = clp;
+	outUV = q;
+	outColor = p[ idx ].color.rgb;
+	outRadius = r;
+	outCenter = ctr;
 }

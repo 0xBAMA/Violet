@@ -15,12 +15,12 @@ struct textureRecord_t {
 };
 
 struct textureManager_t {
-	vulkanContext_t* vkCtx	     = nullptr;
+	vulkanContext_t* vkCtx = nullptr;
 	bindlessRegistry_t* bindless = nullptr;
 	std::unordered_map< std::string, textureRecord_t > textures;
 
 	void init( vulkanContext_t* ctx, bindlessRegistry_t* reg ) {
-		vkCtx	 = ctx;
+		vkCtx = ctx;
 		bindless = reg;
 	}
 
@@ -54,7 +54,7 @@ struct textureManager_t {
 	void remove( const std::string& name ) {
 		auto it = textures.find( name );
 		if ( it == textures.end() ) return;
-		auto rec  = it->second;
+		auto rec = it->second;
 		auto* ctx = vkCtx;
 		auto* reg = bindless;
 		ctx->currentFrame().deletionQueue.push( [ ctx, reg, rec ]() {

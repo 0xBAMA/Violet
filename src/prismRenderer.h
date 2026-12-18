@@ -18,9 +18,9 @@
 struct pbrMaterialSet_t {
 	std::string name;
 	uint32_t albedoTexId = bindless::INVALID_HANDLE;
-	uint32_t dispTexId   = bindless::INVALID_HANDLE;
-	uint32_t armTexId    = bindless::INVALID_HANDLE;
-	uint32_t norTexId    = bindless::INVALID_HANDLE;
+	uint32_t dispTexId = bindless::INVALID_HANDLE;
+	uint32_t armTexId = bindless::INVALID_HANDLE;
+	uint32_t norTexId = bindless::INVALID_HANDLE;
 };
 
 struct alignas( 16 ) prismParam_t {
@@ -37,45 +37,34 @@ struct alignas( 16 ) prismParam_t {
 		return ( f );
 	}
 
-	static prismParam_t make( glm::vec3 b0, glm::vec3 b1, glm::vec3 b2, float height, uint32_t dispTexId, uint32_t albedoTexId = 0xFFFFu,
-				  uint32_t armTexId = 0xFFFFu, uint32_t norTexId = 0xFFFFu, glm::vec3 tint = glm::vec3( 1.0f ), float amp = 0.85f,
-				  float uvScale = 1.0f, uint32_t pickId = 0u, bool flipNormal = false ) {
-		uint32_t packedTex  = ( ( dispTexId & 0xFFFFu ) << 16u ) | ( albedoTexId & 0xFFFFu );
+	static prismParam_t make( glm::vec3 b0, glm::vec3 b1, glm::vec3 b2, float height, uint32_t dispTexId, uint32_t albedoTexId = 0xFFFFu, uint32_t armTexId = 0xFFFFu, uint32_t norTexId = 0xFFFFu, glm::vec3 tint = glm::vec3( 1.0f ), float amp = 0.85f, float uvScale = 1.0f, uint32_t pickId = 0u, bool flipNormal = false ) {
+		uint32_t packedTex = ( ( dispTexId & 0xFFFFu ) << 16u ) | ( albedoTexId & 0xFFFFu );
 		uint32_t packedMeta = ( ( armTexId & 0xFFFFu ) << 16u ) | ( norTexId & 0xFFFFu );
-		float signedAmp	    = flipNormal ? -std::abs( amp ) : std::abs( amp );
-		return { glm::vec4( b0, height ),
-			 glm::vec4( b1, encodeUint( packedTex ) ),
-			 glm::vec4( b2, encodeUint( pickId ) ),
-			 glm::vec4( 0.0f, 0.0f, 1.0f, 0.0f ),
-			 glm::vec4( 0.5f, 1.0f, uvScale, encodeUint( packedMeta ) ),
-			 glm::vec4( tint, signedAmp ) };
+		float signedAmp = flipNormal ? -std::abs( amp ) : std::abs( amp );
+		return { glm::vec4( b0, height ), glm::vec4( b1, encodeUint( packedTex ) ), glm::vec4( b2, encodeUint( pickId ) ), glm::vec4( 0.0f, 0.0f, 1.0f, 0.0f ), glm::vec4( 0.5f, 1.0f, uvScale, encodeUint( packedMeta ) ), glm::vec4( tint, signedAmp ) };
 	}
 
-	static void appendQuad( std::vector< prismParam_t >& outPrisms, glm::vec3 p00, glm::vec3 p10, glm::vec3 p11, glm::vec3 p01, float height,
-				const pbrMaterialSet_t& mat, float amp = 0.85f, float uvScale = 1.0f, uint32_t pickId = 0u,
-				bool flipNormal = false ) {
-		uint32_t id0	= ( pickId & 0x1FFFFFFFu ) | ( 0x3u << 29u );
-		uint32_t id1	= ( pickId & 0x1FFFFFFFu ) | ( 0x6u << 29u );
-		prismParam_t t0 = make( p00, p10, p11, height, mat.dispTexId, mat.albedoTexId, mat.armTexId, mat.norTexId, glm::vec3( 1.0f ), amp,
-					uvScale, id0, flipNormal );
-		t0.uv01		= glm::vec4( 0.0f, 0.0f, 1.0f, 0.0f );
-		t0.uv2Scale.x	= 1.0f;
-		t0.uv2Scale.y	= 1.0f;
-		prismParam_t t1 = make( p00, p11, p01, height, mat.dispTexId, mat.albedoTexId, mat.armTexId, mat.norTexId, glm::vec3( 1.0f ), amp,
-					uvScale, id1, flipNormal );
-		t1.uv01		= glm::vec4( 0.0f, 0.0f, 1.0f, 1.0f );
-		t1.uv2Scale.x	= 0.0f;
-		t1.uv2Scale.y	= 1.0f;
+	static void appendQuad( std::vector< prismParam_t >& outPrisms, glm::vec3 p00, glm::vec3 p10, glm::vec3 p11, glm::vec3 p01, float height, const pbrMaterialSet_t& mat, float amp = 0.85f, float uvScale = 1.0f, uint32_t pickId = 0u, bool flipNormal = false ) {
+		uint32_t id0 = ( pickId & 0x1FFFFFFFu ) | ( 0x3u << 29u );
+		uint32_t id1 = ( pickId & 0x1FFFFFFFu ) | ( 0x6u << 29u );
+		prismParam_t t0 = make( p00, p10, p11, height, mat.dispTexId, mat.albedoTexId, mat.armTexId, mat.norTexId, glm::vec3( 1.0f ), amp, uvScale, id0, flipNormal );
+		t0.uv01 = glm::vec4( 0.0f, 0.0f, 1.0f, 0.0f );
+		t0.uv2Scale.x = 1.0f;
+		t0.uv2Scale.y = 1.0f;
+		prismParam_t t1 = make( p00, p11, p01, height, mat.dispTexId, mat.albedoTexId, mat.armTexId, mat.norTexId, glm::vec3( 1.0f ), amp, uvScale, id1, flipNormal );
+		t1.uv01 = glm::vec4( 0.0f, 0.0f, 1.0f, 1.0f );
+		t1.uv2Scale.x = 0.0f;
+		t1.uv2Scale.y = 1.0f;
 		outPrisms.push_back( t0 );
 		outPrisms.push_back( t1 );
 	}
 
 	void appendWireframeLines( std::vector< lineVert_t >& outLines, glm::vec4 lineColor ) const {
-		float flip   = ( colorAmp.a < 0.0f ) ? -1.0f : 1.0f;
+		float flip = ( colorAmp.a < 0.0f ) ? -1.0f : 1.0f;
 		glm::vec3 b0 = glm::vec3( v0Height ), b1 = glm::vec3( v1TexId ), b2 = glm::vec3( v2Pick );
 		glm::vec3 ext = glm::normalize( glm::cross( b1 - b0, b2 - b0 ) ) * flip * v0Height.w;
 		glm::vec3 t0 = b0 + ext, t1 = b1 + ext, t2 = b2 + ext;
-		float zp  = lineVert_t::encodePick( 0u );
+		float zp = lineVert_t::encodePick( 0u );
 		auto edge = [ & ]( glm::vec3 a, glm::vec3 b ) {
 			outLines.push_back( { glm::vec4( a, zp ), lineColor } );
 			outLines.push_back( { glm::vec4( b, zp ), lineColor } );
@@ -93,32 +82,31 @@ struct alignas( 16 ) prismParam_t {
 };
 
 struct prismRenderer_t {
-	vulkanContext_t* vkCtx	     = nullptr;
+	vulkanContext_t* vkCtx = nullptr;
 	pipelineManager_t* pipelines = nullptr;
 	allocatedImage_t *drawImage = nullptr, *depthImage = nullptr, *pickImage = nullptr;
 	allocatedBuffer_t buffer{};
 	uint32_t capacity = 0, count = 0;
 
-	void init( vulkanContext_t* ctx, pipelineManager_t* pm, allocatedImage_t* c, allocatedImage_t* d, allocatedImage_t* pImg = nullptr,
-		   uint32_t cap = 256 ) {
-		vkCtx	   = ctx;
-		pipelines  = pm;
-		drawImage  = c;
+	void init( vulkanContext_t* ctx, pipelineManager_t* pm, allocatedImage_t* c, allocatedImage_t* d, allocatedImage_t* pImg = nullptr, uint32_t cap = 256 ) {
+		vkCtx = ctx;
+		pipelines = pm;
+		drawImage = c;
 		depthImage = d;
-		pickImage  = pImg;
+		pickImage = pImg;
 		ensureCapacity( std::max( 16u, cap ) );
 		rasterConfig_t cfg{};
-		cfg.name	   = "Core_PrismRenderer";
+		cfg.name = "Core_PrismRenderer";
 		cfg.shaderPathVert = PROJECT_ROOT_DIR "/shaders/core/prismMesh.vert";
 		cfg.shaderPathFrag = PROJECT_ROOT_DIR "/shaders/core/prismMesh.frag";
-		cfg.drawImage	   = drawImage;
-		cfg.pickImage	   = pickImage;
-		cfg.depthImage	   = depthImage;
-		cfg.topology	   = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-		cfg.blendMode	   = blendMode_t::NONE;
-		cfg.depthTest	   = true;
-		cfg.depthWrite	   = true;
-		cfg.descriptors	   = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( buffer.buffer ); } } };
+		cfg.drawImage = drawImage;
+		cfg.pickImage = pickImage;
+		cfg.depthImage = depthImage;
+		cfg.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+		cfg.blendMode = blendMode_t::NONE;
+		cfg.depthTest = true;
+		cfg.depthWrite = true;
+		cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( buffer.buffer ); } } };
 		pipelines->add( cfg );
 	}
 
@@ -128,8 +116,7 @@ struct prismRenderer_t {
 		while ( nc < n )
 			nc *= 2u;
 		if ( buffer.buffer != VK_NULL_HANDLE ) vkCtx->deferDestroyBuffer( buffer );
-		buffer = vkCtx->createBuffer( size_t( nc ) * sizeof( prismParam_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU,
-					      "Core_PrismBuffer" );
+		buffer = vkCtx->createBuffer( size_t( nc ) * sizeof( prismParam_t ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Core_PrismBuffer" );
 		capacity = nc;
 	}
 
@@ -138,17 +125,14 @@ struct prismRenderer_t {
 		if ( !count ) return;
 		ensureCapacity( count );
 		std::memcpy( buffer.info.pMappedData, prisms.data(), size_t( count ) * sizeof( prismParam_t ) );
-		if ( auto* p = pipelines->get( "Core_PrismRenderer" ); p && !p->descriptors.empty() )
-			p->descriptors[ 0 ].size = size_t( count ) * sizeof( prismParam_t );
+		if ( auto* p = pipelines->get( "Core_PrismRenderer" ); p && !p->descriptors.empty() ) p->descriptors[ 0 ].size = size_t( count ) * sizeof( prismParam_t );
 	}
 
-	void render( VkCommandBuffer cmd, descriptorAllocator_t& alloc, VkExtent2D ext, uint32_t seed, uint32_t frame, float dofAperture = 0.0f,
-		     float dofFocusZ = 0.0f ) {
+	void render( VkCommandBuffer cmd, descriptorAllocator_t& alloc, VkExtent2D ext, uint32_t seed, uint32_t frame, float dofAperture = 0.0f, float dofFocusZ = 0.0f ) {
 		if ( !count ) return;
 		if ( auto* p = pipelines->get( "Core_PrismRenderer" ) ) {
 			p->pushConstants.param0 = ( ext.width & 0xFFFFu ) | ( ( ext.height & 0xFFFFu ) << 16u );
-			p->pushConstants.param1 = uint32_t( std::clamp( dofAperture / 0.25f, 0.0f, 1.0f ) * 65535.0f ) |
-						  ( uint32_t( std::clamp( ( dofFocusZ + 1.0f ) * 0.5f, 0.0f, 1.0f ) * 65535.0f ) << 16u );
+			p->pushConstants.param1 = uint32_t( std::clamp( dofAperture / 0.25f, 0.0f, 1.0f ) * 65535.0f ) | ( uint32_t( std::clamp( ( dofFocusZ + 1.0f ) * 0.5f, 0.0f, 1.0f ) * 65535.0f ) << 16u );
 			p->rasterCfg.dispatch = [ n = count * 24u ]( VkCommandBuffer c ) { vkCmdDraw( c, n, 1, 0, 0 ); };
 			p->invoke( cmd, vkCtx->device, alloc, seed, frame );
 		}
@@ -189,8 +173,7 @@ struct prismRenderer_t {
 	static uint32_t generateOctaveNoiseTexture( textureManager_t& textures, const std::string& name, uint32_t res = 256, int octaves = 5 ) {
 		image4u_t img{ res, res };
 		auto h2 = []( int x, int y, int per ) {
-			uint32_t h = uint32_t( ( ( x % per ) + per ) % per ) * 374761393u + uint32_t( ( ( y % per ) + per ) % per ) * 668265263u +
-				     uint32_t( per ) * 1442695041u;
+			uint32_t h = uint32_t( ( ( x % per ) + per ) % per ) * 374761393u + uint32_t( ( ( y % per ) + per ) % per ) * 668265263u + uint32_t( per ) * 1442695041u;
 			h = ( h ^ ( h >> 13u ) ) * 1274126177u;
 			return float( ( h ^ ( h >> 16u ) ) & 0xFFFFu ) / 65535.0f;
 		};
@@ -204,9 +187,7 @@ struct prismRenderer_t {
 					float tx = fx - x0, ty = fy - y0;
 					tx = tx * tx * ( 3.0f - 2.0f * tx );
 					ty = ty * ty * ( 3.0f - 2.0f * ty );
-					sum += glm::mix( glm::mix( h2( x0, y0, per ), h2( x0 + 1, y0, per ), tx ),
-							 glm::mix( h2( x0, y0 + 1, per ), h2( x0 + 1, y0 + 1, per ), tx ), ty ) *
-					       amp;
+					sum += glm::mix( glm::mix( h2( x0, y0, per ), h2( x0 + 1, y0, per ), tx ), glm::mix( h2( x0, y0 + 1, per ), h2( x0 + 1, y0 + 1, per ), tx ), ty ) * amp;
 					norm += amp;
 					amp *= 0.5f;
 					per *= 2;

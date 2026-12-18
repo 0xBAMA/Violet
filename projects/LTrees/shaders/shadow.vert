@@ -19,7 +19,7 @@ layout( set = 1, binding = 1, std430 ) readonly buffer VertexBuffer {
 
 void main() {
 	vertex_t v = verts[ gl_VertexIndex ];
-	vec3 wp	   = v.pos.xyz;
+	vec3 wp = v.pos.xyz;
 	if ( v.normal.w > 0.0001 ) {
 		float t = cam.sunDirAndTime.w * 12.0;
 		float w = v.normal.w * 0.0028;
@@ -27,7 +27,7 @@ void main() {
 		float c = cos( t * 1.15 + wp.z * 7.5 - wp.x * 5.8 );
 		wp += vec3( g * w, -abs( g ) * w * 0.22, c * w );
 	}
-	vec4 clip   = cam.lightViewProj * vec4( wp, 1.0 );
-	clip.z	    = clip.w - clip.z;
+	vec4 clip = cam.lightViewProj * vec4( wp, 1.0 );
+	clip.z = clip.w - clip.z;
 	gl_Position = clip;
 }

@@ -10,20 +10,20 @@ pc;
 
 vec4 sampleBilinearLevel( uint texId, vec2 pixelCenter, int level ) {
 	float cellScale = exp2( float( level ) );
-	vec2 mipPos	= pixelCenter / cellScale - 0.5;
+	vec2 mipPos = pixelCenter / cellScale - 0.5;
 	ivec2 baseCoord = ivec2( floor( mipPos ) );
-	vec2 fracPos	= fract( mipPos );
-	ivec2 maxCoord	= max( ivec2( 0 ), textureSize( globalTextures[ nonuniformEXT( texId ) ], level ) - ivec2( 1 ) );
+	vec2 fracPos = fract( mipPos );
+	ivec2 maxCoord = max( ivec2( 0 ), textureSize( globalTextures[ nonuniformEXT( texId ) ], level ) - ivec2( 1 ) );
 
 	vec3 accumRgb = vec3( 0.0 );
-	float accumW  = 0.0;
+	float accumW = 0.0;
 	for ( int dy = 0; dy <= 1; ++dy ) {
 		float wy = ( dy == 0 ) ? ( 1.0 - fracPos.y ) : fracPos.y;
 		for ( int dx = 0; dx <= 1; ++dx ) {
-			float wx       = ( dx == 0 ) ? ( 1.0 - fracPos.x ) : fracPos.x;
+			float wx = ( dx == 0 ) ? ( 1.0 - fracPos.x ) : fracPos.x;
 			ivec2 tapCoord = clamp( baseCoord + ivec2( dx, dy ), ivec2( 0 ), maxCoord );
-			vec4 tap       = texelFetch( globalTextures[ nonuniformEXT( texId ) ], tapCoord, level );
-			float weight   = wx * wy * tap.a;
+			vec4 tap = texelFetch( globalTextures[ nonuniformEXT( texId ) ], tapCoord, level );
+			float weight = wx * wy * tap.a;
 			accumRgb += tap.rgb * weight;
 			accumW += weight;
 		}
@@ -32,15 +32,15 @@ vec4 sampleBilinearLevel( uint texId, vec2 pixelCenter, int level ) {
 }
 
 void main() {
-	ivec2 pixel    = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 pixel = ivec2( gl_GlobalInvocationID.xy );
 	ivec2 viewSize = ivec2( pc.packedSize & 0xFFFFu, ( pc.packedSize >> 16u ) & 0xFFFFu );
 	if ( pixel.x >= viewSize.x || pixel.y >= viewSize.y ) return;
 
-	uint adamTexId	 = pc.packedTexMip & 0xFFFFu;
-	int startMip	 = int( ( pc.packedTexMip >> 16u ) & 0xFFu );
+	uint adamTexId = pc.packedTexMip & 0xFFFFu;
+	int startMip = int( ( pc.packedTexMip >> 16u ) & 0xFFu );
 	bool useBilinear = ( ( pc.packedTexMip >> 24u ) & 1u ) != 0u;
-	vec3 resolved	 = vec3( 0.055, 0.043, 0.094 );
-	int numLevels	 = textureQueryLevels( globalTextures[ nonuniformEXT( adamTexId ) ] );
+	vec3 resolved = vec3( 0.055, 0.043, 0.094 );
+	int numLevels = textureQueryLevels( globalTextures[ nonuniformEXT( adamTexId ) ] );
 	vec2 pixelCenter = vec2( pixel ) + 0.5;
 
 	for ( int level = startMip; level < numLevels; ++level ) {

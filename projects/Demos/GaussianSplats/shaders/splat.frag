@@ -12,7 +12,7 @@ void main() {
 	if ( splatMode == 1u || splatMode == 2u ) {
 		if ( r2 > 1.0 ) discard;
 		outFragColor = vec4( splatColor, 1.0 );
-		outPickId    = uvec2( 0u, 0u );
+		outPickId = uvec2( 0u, 0u );
 		return;
 	}
 	float power = -4.5 * r2;
@@ -20,5 +20,5 @@ void main() {
 	float alpha = min( 0.99, splatOpacity * exp( power ) );
 	if ( alpha < 0.002 ) discard;
 	outFragColor = vec4( splatColor, alpha );
-	outPickId    = uvec2( 0u, 0u );
+	outPickId = uvec2( 0u, 0u );
 }

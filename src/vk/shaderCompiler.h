@@ -28,7 +28,7 @@ struct shaderCompiler_t {
 		namespace fs = std::filesystem;
 		if ( depth > 16 ) return {};
 		std::error_code ec;
-		fs::path canon	= fs::weakly_canonical( filePath, ec );
+		fs::path canon = fs::weakly_canonical( filePath, ec );
 		std::string key = ec ? filePath.string() : canon.string();
 		if ( visited.count( key ) ) return {};
 		visited.insert( key );
@@ -36,9 +36,7 @@ struct shaderCompiler_t {
 		std::ifstream file( filePath, std::ios::binary );
 		if ( !file.is_open() ) return {};
 
-		const std::vector< fs::path > searchDirs = { filePath.parent_path(), fs::path( PROJECT_ROOT_DIR ) / "shaders",
-							     fs::path( PROJECT_ROOT_DIR ) / "shaders" / "include",
-							     fs::path( PROJECT_ROOT_DIR ) / "src" / "vk" };
+		const std::vector< fs::path > searchDirs = { filePath.parent_path(), fs::path( PROJECT_ROOT_DIR ) / "shaders", fs::path( PROJECT_ROOT_DIR ) / "shaders" / "include", fs::path( PROJECT_ROOT_DIR ) / "src" / "vk" };
 
 		std::stringstream out;
 		std::string line;
@@ -46,8 +44,7 @@ struct shaderCompiler_t {
 		while ( std::getline( file, line ) ) {
 			if ( firstLine ) {
 				firstLine = false;
-				if ( line.size() >= 3 && ( unsigned char )line[ 0 ] == 0xEF && ( unsigned char )line[ 1 ] == 0xBB &&
-				     ( unsigned char )line[ 2 ] == 0xBF ) {
+				if ( line.size() >= 3 && ( unsigned char )line[ 0 ] == 0xEF && ( unsigned char )line[ 1 ] == 0xBB && ( unsigned char )line[ 2 ] == 0xBF ) {
 					line.erase( 0, 3 );
 				}
 			}
@@ -93,7 +90,7 @@ struct shaderCompiler_t {
 		shader.setEnvClient( glslang::EShClientVulkan, glslang::EShTargetVulkan_1_3 );
 		shader.setEnvTarget( glslang::EShTargetSpv, glslang::EShTargetSpv_1_6 );
 
-		const EShMessages msgs	    = EShMessages( EShMsgSpvRules | EShMsgVulkanRules );
+		const EShMessages msgs = EShMessages( EShMsgSpvRules | EShMsgVulkanRules );
 		const TBuiltInResource* res = GetDefaultResources() ? GetDefaultResources() : GetResources();
 		{
 			PROFILE_SCOPE( "glslang::parse" );

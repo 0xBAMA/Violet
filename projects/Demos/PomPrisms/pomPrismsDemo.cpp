@@ -2,38 +2,37 @@
 namespace {
 struct pomPrismsDemo_t : public engineBase_t {
 	std::vector< pbrMaterialSet_t > mats;
-	float orbitYaw	 = 0.42f;
+	float orbitYaw = 0.42f;
 	float orbitPitch = 0.58f;
-	float zoomScale	 = 1.05f;
+	float zoomScale = 1.05f;
 
 	void onInit() override {
 		mats = prismRenderer_t::loadMaterialLibrary( textures, PROJECT_ROOT_DIR "/third_party/violet_basic_materials-src/materials" );
-		if ( mats.empty() )
-			mats.push_back(
-			    { "Procedural Noise", bindless::INVALID_HANDLE, prismRenderer_t::generateOctaveNoiseTexture( textures, "prismNoise" ) } );
+		if ( mats.empty() ) mats.push_back( { "Procedural Noise", bindless::INVALID_HANDLE, prismRenderer_t::generateOctaveNoiseTexture( textures, "prismNoise" ) } );
 
 		std::vector< std::string > matNames;
 		for ( const auto& m : mats )
 			matNames.push_back( m.name );
 
 		win98Window_t win{};
-		win.id	     = "prismControls";
-		win.title    = "POM Prisms // Controls";
-		win.x	     = 28;
-		win.y	     = 28;
-		win.w	     = 320;
+		win.id = "prismControls";
+		win.title = "POM Prisms // Controls";
+		win.x = 28;
+		win.y = 28;
+		win.w = 320;
+		// clang-format off
 		win.elements = { { "drpMat", "Material", "", win98ElemType_e::DROPDOWN, 0, 0, 0, 0, 1, 0, 0, 10, false, false, "", matNames },
-				 { "sldHeight", "Extrusion Height", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.14f, 0.02f, 0.30f },
-				 { "sldAmp", "Displacement Amp", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.85f, 0.05f, 1.00f },
-				 { "chkSpin", "Auto-Rotate Turntable", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, true },
-				 { "chkWire", "Show Prism Wireframe [B]", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false } };
+			{ "sldHeight", "Extrusion Height", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.14f, 0.02f, 0.30f },
+			{ "sldAmp", "Displacement Amp", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.85f, 0.05f, 1.00f },
+			{ "chkSpin", "Auto-Rotate Turntable", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, true },
+			{ "chkWire", "Show Prism Wireframe [B]", "", win98ElemType_e::CHECKBOX, 0, 0, 0, 0, 1, 0, 0, 10, false }
+		};
+		// clang-format on
 		gui.addWindow( std::move( win ) );
-		bindKey( KEY_B, "B", "toggleWire", "Toggle prism wireframe outlines",
-			 [ this ]() { gui.setInt( "prismControls", "chkWire", gui.getInt( "prismControls", "chkWire" ) ? 0 : 1 ); } );
+		bindKey( KEY_B, "B", "toggleWire", "Toggle prism wireframe outlines", [ this ]() { gui.setInt( "prismControls", "chkWire", gui.getInt( "prismControls", "chkWire" ) ? 0 : 1 ); } );
 	}
 	void onUpdate( float dt ) override {
-		bool overUi = ( gui.dragWin >= 0 || gui.resizeWin >= 0 || gui.activePick != 0 || codeInspector.resizing ||
-				codeInspector.isMouseInside( input ) );
+		bool overUi = ( gui.dragWin >= 0 || gui.resizeWin >= 0 || gui.activePick != 0 || codeInspector.resizing || codeInspector.isMouseInside( input ) );
 		if ( !terminal.active && !overUi ) {
 			if ( input.getState4( MOUSE_BUTTON_LEFT ) == KEYSTATE_ON ) {
 				vec2 delta = input.getMouseDelta();
@@ -43,16 +42,16 @@ struct pomPrismsDemo_t : public engineBase_t {
 			vec2 wheel = input.getMouseWheel();
 			if ( wheel.y != 0.0f ) zoomScale = std::clamp( zoomScale * std::pow( 1.12f, wheel.y ), 0.35f, 2.5f );
 			if ( input.getState4( KEY_R ) == KEYSTATE_RISING ) {
-				orbitYaw   = 0.42f;
+				orbitYaw = 0.42f;
 				orbitPitch = 0.58f;
-				zoomScale  = 1.05f;
+				zoomScale = 1.05f;
 			}
 		}
 		if ( gui.getInt( "prismControls", "chkSpin" ) != 0 ) orbitYaw += dt * 0.45f;
 
-		int matIdx    = std::clamp( gui.getInt( "prismControls", "drpMat" ), 0, std::max( 0, int( mats.size() ) - 1 ) );
-		float height  = gui.getFloat( "prismControls", "sldHeight" ) * zoomScale;
-		float amp     = gui.getFloat( "prismControls", "sldAmp" );
+		int matIdx = std::clamp( gui.getInt( "prismControls", "drpMat" ), 0, std::max( 0, int( mats.size() ) - 1 ) );
+		float height = gui.getFloat( "prismControls", "sldHeight" ) * zoomScale;
+		float amp = gui.getFloat( "prismControls", "sldAmp" );
 		bool showWire = ( gui.getInt( "prismControls", "chkWire" ) != 0 );
 
 		float cosY = std::cos( orbitYaw ), sinY = std::sin( orbitYaw );
@@ -66,9 +65,7 @@ struct pomPrismsDemo_t : public engineBase_t {
 		};
 
 		std::vector< prismParam_t > list;
-		prismParam_t::appendQuad( list, xformPoint( { -0.74f, 0.0f, 0.74f } ), xformPoint( { 0.74f, 0.0f, 0.74f } ),
-					  xformPoint( { 0.74f, 0.0f, -0.74f } ), xformPoint( { -0.74f, 0.0f, -0.74f } ), height, mats[ matIdx ], amp,
-					  1.5f, 0u, true );
+		prismParam_t::appendQuad( list, xformPoint( { -0.74f, 0.0f, 0.74f } ), xformPoint( { 0.74f, 0.0f, 0.74f } ), xformPoint( { 0.74f, 0.0f, -0.74f } ), xformPoint( { -0.74f, 0.0f, -0.74f } ), height, mats[ matIdx ], amp, 1.5f, 0u, true );
 
 		lines.beginFrame();
 		if ( showWire ) {
@@ -93,12 +90,9 @@ struct pomPrismsDemo_t : public engineBase_t {
 		vkCmdClearColorImage( cmd, drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &bg, 1, &colorRange );
 		vkCmdClearDepthStencilImage( cmd, depthImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearDepth, 1, &depthRange );
 		prisms.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, 2u, uint32_t( vkCtx.frameNumber ) );
-		if ( gui.getInt( "prismControls", "chkWire" ) )
-			lines.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
+		if ( gui.getInt( "prismControls", "chkWire" ) ) lines.render( cmd, vkCtx.currentFrame().descriptors, drawExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 	}
 };
 } // namespace
-VIOLET_REGISTER_DEMO( "POM Prisms", "Parallax occlusion mapped extruded triangular prisms", "pomPrisms.png", pomPrismsDemo_t,
-		      "projects/Demos/PomPrisms/pomPrismsDemo.cpp", "src/prismRenderer.h", "shaders/core/prismMesh.vert",
-		      "shaders/core/prismMesh.frag" );
+VIOLET_REGISTER_DEMO( "POM Prisms", "Parallax occlusion mapped extruded triangular prisms", "pomPrisms.png", pomPrismsDemo_t, "projects/Demos/PomPrisms/pomPrismsDemo.cpp", "src/prismRenderer.h", "shaders/core/prismMesh.vert", "shaders/core/prismMesh.frag" );

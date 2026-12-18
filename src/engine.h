@@ -53,23 +53,23 @@ struct engineBase_t {
 	terminal_t terminal;
 	gpuProfiler_t profiler;
 	bool profileFramePending = false;
-	bool profileFrameActive	 = false;
-	bool screenshotPending	 = false;
-	bool showGuiInThumb	 = false;
-	bool oneshotMode	 = false;
+	bool profileFrameActive = false;
+	bool screenshotPending = false;
+	bool showGuiInThumb = false;
+	bool oneshotMode = false;
 	std::string autoThumbOutPath;
-	uint32_t autoThumbFrames  = 18;
-	int thumbCaptureW	  = 1024;
-	int thumbCaptureH	  = 576;
+	uint32_t autoThumbFrames = 18;
+	int thumbCaptureW = 1024;
+	int thumbCaptureH = 576;
 	uint64_t lastScreenshotMs = 0;
 	allocatedImage_t drawImage;
 	allocatedImage_t accumImage;
-	bool dofResetNeeded	= true;
+	bool dofResetNeeded = true;
 	uint32_t dofSampleCount = 0;
-	int prevSelectedNode	= -1;
+	int prevSelectedNode = -1;
 	glm::quat prevWalrusRot = glm::quat( 1.0f, 0.0f, 0.0f, 0.0f );
 	glm::vec3 prevWalrusFoc = glm::vec3( 0.0f );
-	float prevWalrusScale	= 0.0f;
+	float prevWalrusScale = 0.0f;
 	allocatedImage_t pickImage;
 	allocatedImage_t depthImage;
 	allocatedBuffer_t pickStage;
@@ -79,9 +79,9 @@ struct engineBase_t {
 	codeInspector_t codeInspector;
 	win98Manager_t gui;
 	VkExtent2D drawExtent = { 0, 0 };
-	float renderScale     = 1.0f;
-	bool running	      = true;
-	bool resizePending    = false;
+	float renderScale = 1.0f;
+	bool running = true;
+	bool resizePending = false;
 
 	virtual void onInit() {}
 	virtual void onUpdate( float dt ) {}
@@ -95,23 +95,12 @@ struct engineBase_t {
 	}
 
 	void createRenderTargets( uint32_t w, uint32_t h ) {
-		pickImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32G32_UINT,
-					       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-						   VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT,
-					       "Pick Image" );
-		if ( pickStage.buffer == VK_NULL_HANDLE )
-			pickStage = vkCtx.createBuffer( 128, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "PickStage" );
-		drawImage  = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R16G16B16A16_SFLOAT,
-						VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-						    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
-						"Draw Image" );
-		depthImage = vkCtx.createImage(
-		    { w, h, 1 }, VK_FORMAT_D32_SFLOAT,
-		    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "Depth Image" );
+		pickImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32G32_UINT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Pick Image" );
+		if ( pickStage.buffer == VK_NULL_HANDLE ) pickStage = vkCtx.createBuffer( 128, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "PickStage" );
+		drawImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "Draw Image" );
+		depthImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "Depth Image" );
 		vkCtx.immediateSubmit( [ & ]( VkCommandBuffer cmd ) {
-			accumImage = vkCtx.createImage(
-			    { w, h, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT,
-			    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Accum Image" );
+			accumImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Accum Image" );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
 			dofResetNeeded = true;
@@ -127,24 +116,18 @@ struct engineBase_t {
 		vkCtx.destroyImage( depthImage );
 	}
 
-	void bindKey( int key, const std::string& chord, const std::string& action, const std::string& desc, std::function< void() > fn,
-		      bool shift = false ) {
-		terminal.registerBind( key, shift, chord, action, desc, std::move( fn ) );
-	}
+	void bindKey( int key, const std::string& chord, const std::string& action, const std::string& desc, std::function< void() > fn, bool shift = false ) { terminal.registerBind( key, shift, chord, action, desc, std::move( fn ) ); }
 
 	void samplePick( VkCommandBuffer cmd, ivec2 pixel ) {
 		if ( pickStage.buffer == VK_NULL_HANDLE || drawExtent.width == 0 || drawExtent.height == 0 ) return;
 		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
-		VkBufferImageCopy reg{
-		    0,
-		    0,
-		    0,
-		    { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-		    { std::clamp( pixel.x, 0, int( drawExtent.width ) - 1 ), std::clamp( pixel.y, 0, int( drawExtent.height ) - 1 ), 0 },
-		    { 1, 1, 1 } };
+		VkBufferImageCopy reg{ 0, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { std::clamp( pixel.x, 0, int( drawExtent.width ) - 1 ), std::clamp( pixel.y, 0, int( drawExtent.height ) - 1 ), 0 }, { 1, 1, 1 } };
 		vkCmdCopyImageToBuffer( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pickStage.buffer, 1, &reg );
 		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 	}
+
+	bool wantCaptureKeyboard() const { return terminal.active || gui.wantCaptureKeyboard(); }
+	bool wantCaptureMouse() const { return terminal.active || gui.wantCaptureMouse( input.getMousePos() ); }
 
 	glm::uvec2 getPickedId() const {
 		glm::uvec2 out{ 0u, 0u };
@@ -156,7 +139,7 @@ struct engineBase_t {
 		uint64_t now = SDL_GetTicks();
 		if ( screenshotPending || ( now - lastScreenshotMs ) < 350 ) return;
 		screenshotPending = true;
-		lastScreenshotMs  = now;
+		lastScreenshotMs = now;
 	}
 
 	void saveDrawImagePng( allocatedBuffer_t& stage, uint32_t w, uint32_t h ) {
@@ -164,13 +147,13 @@ struct engineBase_t {
 		std::error_code ec;
 		std::filesystem::create_directories( dir, ec );
 		std::time_t now = std::time( nullptr );
-		std::tm tm	= agnosticLocaltime( now );
+		std::tm tm = agnosticLocaltime( now );
 		char buf[ 64 ];
 		std::strftime( buf, sizeof( buf ), "violet_%Y%m%d_%H%M%S.png", &tm );
 		std::filesystem::path out = dir / buf;
 
 		void* mapped = stage.info.pMappedData;
-		bool didMap  = false;
+		bool didMap = false;
 		if ( !mapped ) {
 			vmaMapMemory( vkCtx.allocator, stage.allocation, &mapped );
 			didMap = true;
@@ -182,7 +165,7 @@ struct engineBase_t {
 				rgba[ i ] = 255;
 				continue;
 			}
-			float v	  = std::clamp( glm::unpackHalf1x16( src[ i ] ), 0.f, 1.f );
+			float v = std::clamp( glm::unpackHalf1x16( src[ i ] ), 0.f, 1.f );
 			rgba[ i ] = uint8_t( v * 255.0f + 0.5f );
 		}
 		if ( didMap ) vmaUnmapMemory( vkCtx.allocator, stage.allocation );
@@ -241,9 +224,9 @@ struct engineBase_t {
 				terminal.cvars[ "dof_focusZ" ].data.x = 0.0f;
 				terminal.addCvar( "dof_maxSamples", cvarType_e::INT, "Max progressive DoF accumulation frames (1 - 512)" );
 				terminal.cvars[ "dof_maxSamples" ].data.x = 64.0f;
-				auto addColCvar				  = [ & ]( const char* name, glm::ivec3 def, const char* desc ) {
-					  terminal.addCvar( name, cvarType_e::IVEC3, desc );
-					  terminal.cvars[ name ].data = glm::vec4( float( def.x ), float( def.y ), float( def.z ), 1.0f );
+				auto addColCvar = [ & ]( const char* name, glm::ivec3 def, const char* desc ) {
+					terminal.addCvar( name, cvarType_e::IVEC3, desc );
+					terminal.cvars[ name ].data = glm::vec4( float( def.x ), float( def.y ), float( def.z ), 1.0f );
 				};
 				addColCvar( "colBg_walrus", { 16, 12, 26 }, "Inspector panel background RGB" );
 				addColCvar( "colBorder_walrus", { 135, 95, 220 }, "Inspector panel border RGB" );
@@ -261,8 +244,7 @@ struct engineBase_t {
 				if ( width <= 0 ) width = int( terminal.cvars[ "r_width" ].data.x );
 				if ( height <= 0 ) height = int( terminal.cvars[ "r_height" ].data.x );
 				PROFILE_SCOPE( "SDL_Init & Window" );
-				if ( !SDL_Init( SDL_INIT_VIDEO ) || !window.init( title, width, height, 50, !autoThumbOutPath.empty() ) )
-					return ( false );
+				if ( !SDL_Init( SDL_INIT_VIDEO ) || !window.init( title, width, height, 50, !autoThumbOutPath.empty() ) ) return ( false );
 			}
 			input.window = window.handle;
 			cui::initConsole();
@@ -292,15 +274,14 @@ struct engineBase_t {
 				textures.init( &vkCtx, &bindless );
 				walrus.folderTexId = textures.loadPNG( "walrusFolder", PROJECT_ROOT_DIR "/assets/folderIcon.png" );
 			}
-			pipelines.device    = vkCtx.device;
+			pipelines.device = vkCtx.device;
 			pipelines.globalDsl = bindless.layout;
 			profiler.init( vkCtx.device, vkCtx.timestampPeriod );
 			pipelines.onBeginPass = [ this ]( VkCommandBuffer c, const std::string& n ) { return profiler.beginPass( c, n ); };
-			pipelines.onEndPass   = [ this ]( VkCommandBuffer c, int i ) { profiler.endPass( c, i ); };
+			pipelines.onEndPass = [ this ]( VkCommandBuffer c, int i ) { profiler.endPass( c, i ); };
 			{
 				PROFILE_SCOPE( "text.init" );
-				text.init( &vkCtx, &bindless, &textures, &pipelines, &drawImage,
-					   { uint32_t( window.size.x ), uint32_t( window.size.y ) } );
+				text.init( &vkCtx, &bindless, &textures, &pipelines, &drawImage, { uint32_t( window.size.x ), uint32_t( window.size.y ) } );
 				lines.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
 
 				capsules.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
@@ -310,12 +291,9 @@ struct engineBase_t {
 				gui.init( &vkCtx, &pipelines, &text, &drawImage, &pickImage, &depthImage );
 				{
 					computeConfig_t dofCfg{};
-					dofCfg.name	   = "Core_DofAccum";
-					dofCfg.shaderPath  = PROJECT_ROOT_DIR "/shaders/core/dofAccum.comp";
-					dofCfg.descriptors = {
-					    { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &drawImage ); } },
-					    { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE,
-					      [ this ]() { return resource_t( &accumImage ); } } };
+					dofCfg.name = "Core_DofAccum";
+					dofCfg.shaderPath = PROJECT_ROOT_DIR "/shaders/core/dofAccum.comp";
+					dofCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &drawImage ); } }, { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &accumImage ); } } };
 					pipelines.add( dofCfg );
 				}
 			}
@@ -364,8 +342,7 @@ struct engineBase_t {
 			    terminal.logEvent( "SHADER", "Pipelines recompiled" );
 		    },
 		    "Hot-reload all Vulkan shaders." );
-		bindKey( KEY_F7, "F7", "toggleProfiler", "Toggle LegitProfiler GPU/CPU overlay",
-			 [ this ]() { profiler.visible = !profiler.visible; } );
+		bindKey( KEY_F7, "F7", "toggleProfiler", "Toggle LegitProfiler GPU/CPU overlay", [ this ]() { profiler.visible = !profiler.visible; } );
 		bindKey( KEY_F8, "F8", "profileFrame", "Profile one full simulation + render frame", [ this ]() { profileFramePending = true; } );
 		bindKey( KEY_F9, "F9", "screenshot", "Capture swapchain display texture to captures/", [ this ]() { requestScreenshot(); } );
 		bindKey( KEY_F10, "F10 / F12", "toggleConsole", "Open or close the Violet console", nullptr );
@@ -443,8 +420,7 @@ struct engineBase_t {
 		    },
 		    "Visualize directory tree at <path> scaled by file size." );
 		terminal.addCommand( { "treeClose" }, {}, [ this ]( args_t ) { walrus.active = false; }, "Close Walrus visualizer." );
-		terminal.addCommand(
-		    { "screenshot" }, {}, [ this ]( args_t ) { requestScreenshot(); }, "Capture swapchain display texture to captures/." );
+		terminal.addCommand( { "screenshot" }, {}, [ this ]( args_t ) { requestScreenshot(); }, "Capture swapchain display texture to captures/." );
 		terminal.logEvent( "INIT", fmt::format( "Violet Vulkan 1.3 ({}x{})", window.size.x, window.size.y ) );
 		terminal.logStartupReport( vkCtx.gpuReport, cui::profiler_t::instance() );
 		VIOLET_LOG( "Engine ready - F10/F12 to open console" );
@@ -457,13 +433,13 @@ struct engineBase_t {
 		while ( SDL_PollEvent( &e ) ) {
 			if ( e.type == SDL_EVENT_MOUSE_WHEEL && terminal.active ) {
 				ivec2 wsz = window.getSize();
-				float wy  = e.wheel.mouse_y;
+				float wy = e.wheel.mouse_y;
 				if ( wsz.y > 0 && wy <= float( wsz.y ) * terminal.lastConsolePixelH ) {
 					wheelAccum += e.wheel.y * 3.0f;
 					int steps = int( wheelAccum );
 					if ( steps != 0 ) {
 						wheelAccum -= float( steps );
-						int maxS	      = std::max( 0, int( terminal.history.size() ) - 4 );
+						int maxS = std::max( 0, int( terminal.history.size() ) - 4 );
 						terminal.scrollOffset = std::clamp( terminal.scrollOffset + steps, 0, maxS );
 					}
 					continue;
@@ -475,8 +451,11 @@ struct engineBase_t {
 		}
 		input.update();
 		terminal.update( input );
+		const bool captureKbd = wantCaptureKeyboard();
 		for ( const auto& b : terminal.keybinds ) {
 			if ( !b.fn ) continue;
+			const bool isFunctionKey = ( b.key >= KEY_F1 && b.key <= KEY_F12 );
+			if ( captureKbd && !isFunctionKey && !( b.key == KEY_ESCAPE && b.shift ) ) continue;
 			if ( b.shift != input.shiftHeld() ) continue;
 			if ( input.getState4( keyName_t( b.key ) ) == KEYSTATE_RISING ) b.fn();
 		}
@@ -517,7 +496,7 @@ struct engineBase_t {
 			return;
 		}
 
-		drawExtent.width  = uint32_t( std::min( vkCtx.swapchainExtent.width, drawImage.extent.width ) * renderScale );
+		drawExtent.width = uint32_t( std::min( vkCtx.swapchainExtent.width, drawImage.extent.width ) * renderScale );
 		drawExtent.height = uint32_t( std::min( vkCtx.swapchainExtent.height, drawImage.extent.height ) * renderScale );
 
 		VkCommandBuffer cmd = frame.mainCmd;
@@ -531,10 +510,8 @@ struct engineBase_t {
 		if ( !pipelines.pipelines.empty() ) {
 			VkPipelineLayout sharedLayout = pipelines.pipelines.begin()->second.layout;
 			if ( sharedLayout != VK_NULL_HANDLE ) {
-				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sharedLayout, 0, 1, &bindless.descriptorSet, 0,
-							 nullptr );
-				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sharedLayout, 0, 1, &bindless.descriptorSet, 0,
-							 nullptr );
+				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sharedLayout, 0, 1, &bindless.descriptorSet, 0, nullptr );
+				vkCmdBindDescriptorSets( cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sharedLayout, 0, 1, &bindless.descriptorSet, 0, nullptr );
 			}
 		}
 
@@ -548,23 +525,19 @@ struct engineBase_t {
 			VkClearValue pClr{};
 			pClr.color.uint32[ 0 ] = 0u;
 			VkClearValue dClr{};
-			dClr.depthStencil		     = { 0.0f, 0 };
-			VkRenderingAttachmentInfo cAtts[ 2 ] = {
-			    vk::attachmentInfo( drawImage.imageView[ 0 ], &cClr ),
-			    vk::attachmentInfo( pickImage.imageView[ 0 ], &pClr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ) };
-			VkRenderingAttachmentInfo dAtt =
-			    vk::attachmentInfo( depthImage.imageView[ 0 ], &dClr, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL );
-			VkRenderingInfo ri	= vk::renderingInfo( drawExtent, cAtts, &dAtt );
+			dClr.depthStencil = { 0.0f, 0 };
+			VkRenderingAttachmentInfo cAtts[ 2 ] = { vk::attachmentInfo( drawImage.imageView[ 0 ], &cClr ), vk::attachmentInfo( pickImage.imageView[ 0 ], &pClr, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ) };
+			VkRenderingAttachmentInfo dAtt = vk::attachmentInfo( depthImage.imageView[ 0 ], &dClr, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL );
+			VkRenderingInfo ri = vk::renderingInfo( drawExtent, cAtts, &dAtt );
 			ri.colorAttachmentCount = 2;
 			vkCmdBeginRendering( cmd, &ri );
 			vkCmdEndRendering( cmd );
 
 			uint32_t s = genSeed(), f = uint32_t( vkCtx.frameNumber );
-			bool dofOn    = terminal.cvars.isValid( "dof_enable" ) && ( terminal.cvars[ "dof_enable" ].data.x != 0.0f );
-			float dofAp   = dofOn && terminal.cvars.isValid( "dof_aperture" ) ? terminal.cvars[ "dof_aperture" ].data.x : 0.0f;
+			bool dofOn = terminal.cvars.isValid( "dof_enable" ) && ( terminal.cvars[ "dof_enable" ].data.x != 0.0f );
+			float dofAp = dofOn && terminal.cvars.isValid( "dof_aperture" ) ? terminal.cvars[ "dof_aperture" ].data.x : 0.0f;
 			float dofFocZ = terminal.cvars.isValid( "dof_focusZ" ) ? terminal.cvars[ "dof_focusZ" ].data.x : 0.0f;
-			int maxSamples =
-			    terminal.cvars.isValid( "dof_maxSamples" ) ? std::clamp( int( terminal.cvars[ "dof_maxSamples" ].data.x ), 1, 512 ) : 64;
+			int maxSamples = terminal.cvars.isValid( "dof_maxSamples" ) ? std::clamp( int( terminal.cvars[ "dof_maxSamples" ].data.x ), 1, 512 ) : 64;
 
 			lines.render( cmd, frame.descriptors, drawExtent, s, f );
 			capsules.render( cmd, frame.descriptors, drawExtent, s, f, dofAp, dofFocZ );
@@ -573,18 +546,17 @@ struct engineBase_t {
 			if ( !terminal.active ) {
 				walrus.drawGraphLabels( text, f, dofAp, dofFocZ );
 				auto* lblBg = text.getLayer( "walrusLabelBg" );
-				auto* lbl   = text.getLayer( "walrusLabel" );
+				auto* lbl = text.getLayer( "walrusLabel" );
 				if ( lblBg ) lblBg->visible = true;
 				if ( lbl ) lbl->visible = true;
 				if ( lbl || lblBg ) {
 					vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
-					bool otherVis[ 10 ]	= {};
-					const char* names[ 10 ] = { "termBg",  "termShadow",  "termFg",	 "termBody",  "termHi",
-								    "toastBg", "toastShadow", "toastFg", "toastBody", "toastHi" };
+					bool otherVis[ 10 ] = {};
+					const char* names[ 10 ] = { "termBg", "termShadow", "termFg", "termBody", "termHi", "toastBg", "toastShadow", "toastFg", "toastBody", "toastHi" };
 					for ( int i = 0; i < 10; ++i ) {
 						if ( auto* l = text.getLayer( names[ i ] ) ) {
 							otherVis[ i ] = l->visible;
-							l->visible    = false;
+							l->visible = false;
 						}
 					}
 					text.render( cmd, frame.descriptors, drawExtent, s, f );
@@ -597,28 +569,22 @@ struct engineBase_t {
 
 			if ( dofOn && dofAp > 1e-5f ) {
 				if ( auto* dofPipe = pipelines.get( "Core_DofAccum" ) ) {
-					bool camMoved = walrus.dragging || ( walrus.activeGizmo != 0 ) ||
-							( walrus.selectedNode != prevSelectedNode ) ||
-							( glm::length( walrus.focus - prevWalrusFoc ) > 1e-4f ) ||
-							( std::abs( walrus.sphereScale - prevWalrusScale ) > 1e-4f ) ||
-							( std::abs( glm::dot( walrus.orientation, prevWalrusRot ) ) < 0.99999f );
+					bool camMoved = walrus.dragging || ( walrus.activeGizmo != 0 ) || ( walrus.selectedNode != prevSelectedNode ) || ( glm::length( walrus.focus - prevWalrusFoc ) > 1e-4f ) || ( std::abs( walrus.sphereScale - prevWalrusScale ) > 1e-4f ) || ( std::abs( glm::dot( walrus.orientation, prevWalrusRot ) ) < 0.99999f );
 					if ( dofResetNeeded || camMoved ) {
 						dofSampleCount = 0;
 						dofResetNeeded = false;
 					}
 					prevSelectedNode = walrus.selectedNode;
-					prevWalrusFoc	 = walrus.focus;
-					prevWalrusScale	 = walrus.sphereScale;
-					prevWalrusRot	 = walrus.orientation;
+					prevWalrusFoc = walrus.focus;
+					prevWalrusScale = walrus.sphereScale;
+					prevWalrusRot = walrus.orientation;
 
-					float alpha	   = 1.0f / float( dofSampleCount + 1u );
+					float alpha = 1.0f / float( dofSampleCount + 1u );
 					uint32_t alphaBits = 0u;
 					std::memcpy( &alphaBits, &alpha, sizeof( uint32_t ) );
 					dofPipe->pushConstants.param0 = alphaBits;
 					dofPipe->pushConstants.param1 = ( dofSampleCount == 0u ) ? 1u : 0u;
-					dofPipe->computeCfg.dispatch  = [ ext = drawExtent ]( VkCommandBuffer c ) {
-						 vkCmdDispatch( c, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u );
-					};
+					dofPipe->computeCfg.dispatch = [ ext = drawExtent ]( VkCommandBuffer c ) { vkCmdDispatch( c, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u ); };
 					dofPipe->invoke( cmd, vkCtx.device, frame.descriptors, s, f );
 					if ( dofSampleCount + 1u < uint32_t( maxSamples ) ) dofSampleCount++;
 				}
@@ -631,31 +597,26 @@ struct engineBase_t {
 				vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 				VkBufferImageCopy reg{};
 				reg.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-				reg.imageOffset	     = { std::clamp( pickPixel.x, 0, int( drawExtent.width ) - 1 ),
-							 std::clamp( pickPixel.y, 0, int( drawExtent.height ) - 1 ), 0 };
-				reg.imageExtent	     = { 1, 1, 1 };
+				reg.imageOffset = { std::clamp( pickPixel.x, 0, int( drawExtent.width ) - 1 ), std::clamp( pickPixel.y, 0, int( drawExtent.height ) - 1 ), 0 };
+				reg.imageExtent = { 1, 1, 1 };
 				vkCmdCopyImageToBuffer( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pickStage.buffer, 1, &reg );
 				vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 			}
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
-		VkExtent2D fullExtent{ std::min( vkCtx.swapchainExtent.width, drawImage.extent.width ),
-				       std::min( vkCtx.swapchainExtent.height, drawImage.extent.height ) };
+		VkExtent2D fullExtent{ std::min( vkCtx.swapchainExtent.width, drawImage.extent.width ), std::min( vkCtx.swapchainExtent.height, drawImage.extent.height ) };
 		if ( drawExtent.width < fullExtent.width || drawExtent.height < fullExtent.height ) {
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
-			vk::copyImage( cmd, drawImage.image, accumImage.image, drawExtent, fullExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-				       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_FILTER_NEAREST );
+			vk::copyImage( cmd, drawImage.image, accumImage.image, drawExtent, fullExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_FILTER_NEAREST );
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
-			vk::copyImage( cmd, accumImage.image, drawImage.image, fullExtent, fullExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-				       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_FILTER_NEAREST );
+			vk::copyImage( cmd, accumImage.image, drawImage.image, fullExtent, fullExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_FILTER_NEAREST );
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
-		if ( autoThumbOutPath.empty() || showGuiInThumb )
-			gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
-		codeInspector.update( input, terminal.active );
+		if ( autoThumbOutPath.empty() || showGuiInThumb ) gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
+		codeInspector.update( input, wantCaptureKeyboard() );
 		if ( autoThumbOutPath.empty() ) codeInspector.draw( text, walrus );
 		if ( profiler.visible && !terminal.active && input.getState4( KEY_P ) == KEYSTATE_RISING ) profiler.paused = !profiler.paused;
 		profiler.draw( text );
@@ -668,27 +629,25 @@ struct engineBase_t {
 		allocatedBuffer_t shotStage{};
 		uint32_t shotW = 0, shotH = 0;
 		if ( screenshotPending && fullExtent.width > 0 && fullExtent.height > 0 ) {
-			shotW		   = fullExtent.width;
-			shotH		   = fullExtent.height;
+			shotW = fullExtent.width;
+			shotH = fullExtent.height;
 			VkDeviceSize bytes = VkDeviceSize( shotW ) * shotH * 8;
-			shotStage	   = vkCtx.createBuffer( bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU );
+			shotStage = vkCtx.createBuffer( bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU );
 			VkBufferImageCopy reg{};
 			reg.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 			reg.imageSubresource.layerCount = 1;
-			reg.imageExtent			= { shotW, shotH, 1 };
+			reg.imageExtent = { shotW, shotH, 1 };
 			vkCmdCopyImageToBuffer( cmd, drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shotStage.buffer, 1, &reg );
 		}
-		vk::copyImage( cmd, drawImage.image, vkCtx.swapchainImages[ imgIdx ], fullExtent, vkCtx.swapchainExtent,
-			       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-			       renderScale < 0.99f ? VK_FILTER_NEAREST : VK_FILTER_LINEAR );
+		vk::copyImage( cmd, drawImage.image, vkCtx.swapchainImages[ imgIdx ], fullExtent, vkCtx.swapchainExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, renderScale < 0.99f ? VK_FILTER_NEAREST : VK_FILTER_LINEAR );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR );
 		VK_CHECK( vkEndCommandBuffer( cmd ) );
 
-		const uint64_t sigVal		  = vkCtx.frameTimeline.advance();
+		const uint64_t sigVal = vkCtx.frameTimeline.advance();
 		VkCommandBufferSubmitInfo cmdInfo = vk::commandBufferSubmitInfo( cmd );
 		VkSemaphoreSubmitInfo waitInfo = vk::semaphoreSubmitInfo( VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, frame.swapchainSemaphore );
-		VkSemaphoreSubmitInfo sigInfo  = vk::semaphoreSubmitInfo( VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, sigVal, vkCtx.frameTimeline.handle );
-		VkSubmitInfo2 submit	       = vk::submitInfo( &cmdInfo, &sigInfo, &waitInfo );
+		VkSemaphoreSubmitInfo sigInfo = vk::semaphoreSubmitInfo( VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT, sigVal, vkCtx.frameTimeline.handle );
+		VkSubmitInfo2 submit = vk::submitInfo( &cmdInfo, &sigInfo, &waitInfo );
 		VK_CHECK( vkQueueSubmit2( vkCtx.graphicsQueue, 1, &submit, VK_NULL_HANDLE ) );
 
 		if ( walrus.active && !terminal.active && pickStage.info.pMappedData ) {
@@ -720,7 +679,7 @@ struct engineBase_t {
 			vkQueueWaitIdle( vkCtx.graphicsQueue );
 			if ( !autoThumbOutPath.empty() ) {
 				void* mapped = shotStage.info.pMappedData;
-				bool didMap  = false;
+				bool didMap = false;
 				if ( !mapped ) {
 					vmaMapMemory( vkCtx.allocator, shotStage.allocation, &mapped );
 					didMap = true;
@@ -730,12 +689,9 @@ struct engineBase_t {
 				for ( uint32_t y = 0; y < shotH; ++y ) {
 					for ( uint32_t x = 0; x < shotW; ++x ) {
 						size_t base = ( size_t( y ) * shotW + x ) * 4;
-						uint8_t r =
-						    uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 0 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
-						uint8_t g =
-						    uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 1 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
-						uint8_t b =
-						    uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 2 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
+						uint8_t r = uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 0 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
+						uint8_t g = uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 1 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
+						uint8_t b = uint8_t( std::clamp( glm::unpackHalf1x16( src[ base + 2 ] ), 0.0f, 1.0f ) * 255.0f + 0.5f );
 						fullImg.setAt( x, y, { { r, g, b, 255 } } );
 					}
 				}
@@ -752,9 +708,9 @@ struct engineBase_t {
 
 		VkPresentInfoKHR presentInfo{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
 		presentInfo.swapchainCount = 1;
-		presentInfo.pSwapchains	   = &vkCtx.swapchain;
-		presentInfo.pImageIndices  = &imgIdx;
-		VkResult pres		   = vkQueuePresentKHR( vkCtx.graphicsQueue, &presentInfo );
+		presentInfo.pSwapchains = &vkCtx.swapchain;
+		presentInfo.pImageIndices = &imgIdx;
+		VkResult pres = vkQueuePresentKHR( vkCtx.graphicsQueue, &presentInfo );
 		if ( pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR ) resizePending = true;
 
 		vkCtx.frameNumber++;
@@ -768,37 +724,37 @@ struct engineBase_t {
 			lastTime = now;
 			if ( profileFramePending || oneshotMode ) {
 				profileFramePending = false;
-				profileFrameActive  = true;
+				profileFrameActive = true;
 				cui::profiler_t::instance().reset();
 			}
 			int frameProfId = profileFrameActive ? cui::profiler_t::instance().begin( "Frame Total" ) : -1;
-			auto frameT0	= cui::profiler_t::clock_t::now();
+			auto frameT0 = cui::profiler_t::clock_t::now();
 			processEvents();
 			if ( resizePending ) handleResize();
 			gui.update( dt, input, drawExtent, terminal.active );
 			if ( walrus.active ) {
-				walrus.springK	 = terminal.cvars[ "spring_walrus" ].data.x;
-				walrus.damping	 = terminal.cvars[ "damping_walrus" ].data.x;
+				walrus.springK = terminal.cvars[ "spring_walrus" ].data.x;
+				walrus.damping = terminal.cvars[ "damping_walrus" ].data.x;
 				walrus.nodeScale = terminal.cvars[ "nodeScale_walrus" ].data.x;
-				auto getCol	 = [ & ]( const char* name ) -> glm::ivec3 {
-					     const auto& d = terminal.cvars[ name ].data;
-					     return { int( d.x ), int( d.y ), int( d.z ) };
+				auto getCol = [ & ]( const char* name ) -> glm::ivec3 {
+					const auto& d = terminal.cvars[ name ].data;
+					return { int( d.x ), int( d.y ), int( d.z ) };
 				};
-				walrus.theme.bg	     = getCol( "colBg_walrus" );
-				walrus.theme.border  = getCol( "colBorder_walrus" );
-				walrus.theme.header  = getCol( "colHeader_walrus" );
-				walrus.theme.meta    = getCol( "colMeta_walrus" );
-				walrus.theme.text    = getCol( "colText_walrus" );
+				walrus.theme.bg = getCol( "colBg_walrus" );
+				walrus.theme.border = getCol( "colBorder_walrus" );
+				walrus.theme.header = getCol( "colHeader_walrus" );
+				walrus.theme.meta = getCol( "colMeta_walrus" );
+				walrus.theme.text = getCol( "colText_walrus" );
 				walrus.theme.lineNum = getCol( "colLineNum_walrus" );
 				walrus.theme.keyword = getCol( "colKeyword_walrus" );
-				walrus.theme.type    = getCol( "colType_walrus" );
-				walrus.theme.str     = getCol( "colString_walrus" );
+				walrus.theme.type = getCol( "colType_walrus" );
+				walrus.theme.str = getCol( "colString_walrus" );
 				walrus.theme.comment = getCol( "colComment_walrus" );
-				walrus.theme.number  = getCol( "colNumber_walrus" );
+				walrus.theme.number = getCol( "colNumber_walrus" );
 				walrus.theme.preproc = getCol( "colPreproc_walrus" );
 				if ( !terminal.active && input.getState4( MOUSE_BUTTON_LEFT ) == KEYSTATE_RISING ) {
 					pickPending = true;
-					pickPixel   = input.getMousePos();
+					pickPixel = input.getMousePos();
 				}
 				walrus.update( dt, input, terminal.active );
 				walrus.buildPrimitives( spheres, lines, capsules );
@@ -846,4 +802,3 @@ struct engineBase_t {
 };
 
 #endif
-

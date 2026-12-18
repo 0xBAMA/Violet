@@ -19,8 +19,8 @@ layout( location = 0 ) out vec4 outColor;
 
 void main() {
 	lineVert_t v = verts[ gl_VertexIndex ];
-	vec4 clip    = cam.viewProj * vec4( v.pos.xyz, 1.0 );
-	clip.z	     = clip.w - clip.z;
-	gl_Position  = clip;
-	outColor     = v.color;
+	vec4 clip = cam.viewProj * vec4( v.pos.xyz, 1.0 );
+	clip.z = clip.w - clip.z;
+	gl_Position = clip;
+	outColor = v.color;
 }

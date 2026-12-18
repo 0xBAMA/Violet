@@ -18,7 +18,7 @@ shared vec4 sNodes[ 4096 ];
 
 void main() {
 	uint tid = gl_LocalInvocationID.x;
-	uint n	 = min( pc.nodeCount, 4096u );
+	uint n = min( pc.nodeCount, 4096u );
 	if ( n <= 1u ) return;
 
 	float discR = max( 0.04, uintBitsToFloat( pc.param0 ) );
@@ -30,14 +30,14 @@ void main() {
 	// 4 relaxation iterations per frame so variable saliency radii settle smoothly without jitter
 	for ( int iter = 0; iter < 4; ++iter ) {
 		for ( uint i = tid; i < n; i += 128u ) {
-			vec2 p_i   = sNodes[ i ].xy;
-			float r_i  = sNodes[ i ].w;
+			vec2 p_i = sNodes[ i ].xy;
+			float r_i = sNodes[ i ].w;
 			vec2 force = vec2( 0.0 );
 
 			for ( uint j = 0u; j < n; ++j ) {
 				if ( i == j ) continue;
-				vec2 diff    = p_i - sNodes[ j ].xy;
-				float dist   = length( diff );
+				vec2 diff = p_i - sNodes[ j ].xy;
+				float dist = length( diff );
 				float target = ( r_i + sNodes[ j ].w ) * 1.95;
 				if ( dist < target ) {
 					vec2 dir = ( dist > 1e-5 ) ? ( diff / dist ) : vec2( cos( float( i + j ) ), sin( float( i + j ) ) );

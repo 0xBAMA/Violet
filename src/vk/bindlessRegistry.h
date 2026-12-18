@@ -15,9 +15,9 @@
 #include <volk.h>
 
 struct bindlessRegistry_t {
-	VkDevice device		      = VK_NULL_HANDLE;
-	VkDescriptorPool pool	      = VK_NULL_HANDLE;
-	VkDescriptorSetLayout layout  = VK_NULL_HANDLE;
+	VkDevice device = VK_NULL_HANDLE;
+	VkDescriptorPool pool = VK_NULL_HANDLE;
+	VkDescriptorSetLayout layout = VK_NULL_HANDLE;
 	VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
 
 	std::array< VkSampler, bindless::DEFAULT_SAMPLER_COUNT > samplers{};
@@ -30,46 +30,36 @@ struct bindlessRegistry_t {
 		device = dev;
 
 		// 1. Descriptor pool with UPDATE_AFTER_BIND
-		const std::array< VkDescriptorPoolSize, 3 > poolSizes = { { { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES },
-									    { VK_DESCRIPTOR_TYPE_SAMPLER, bindless::MAX_BINDLESS_SAMPLERS },
-									    { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, bindless::MAX_BINDLESS_STORAGE } } };
+		const std::array< VkDescriptorPoolSize, 3 > poolSizes = { { { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES }, { VK_DESCRIPTOR_TYPE_SAMPLER, bindless::MAX_BINDLESS_SAMPLERS }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, bindless::MAX_BINDLESS_STORAGE } } };
 
 		VkDescriptorPoolCreateInfo poolInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
-		poolInfo.flags	       = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
-		poolInfo.maxSets       = 1;
+		poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
+		poolInfo.maxSets = 1;
 		poolInfo.poolSizeCount = uint32_t( poolSizes.size() );
-		poolInfo.pPoolSizes    = poolSizes.data();
+		poolInfo.pPoolSizes = poolSizes.data();
 		vkCreateDescriptorPool( device, &poolInfo, nullptr, &pool );
 
 		// 2. Descriptor set layout with PARTIALLY_BOUND + UPDATE_AFTER_BIND
-		const std::array< VkDescriptorSetLayoutBinding, 3 > bindings = {
-		    { { bindless::BINDING_SAMPLED_IMAGES, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES, VK_SHADER_STAGE_ALL,
-			nullptr },
-		      { bindless::BINDING_SAMPLERS, VK_DESCRIPTOR_TYPE_SAMPLER, bindless::MAX_BINDLESS_SAMPLERS, VK_SHADER_STAGE_ALL, nullptr },
-		      { bindless::BINDING_STORAGE_IMAGES, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, bindless::MAX_BINDLESS_STORAGE, VK_SHADER_STAGE_ALL,
-			nullptr } } };
+		const std::array< VkDescriptorSetLayoutBinding, 3 > bindings = { { { bindless::BINDING_SAMPLED_IMAGES, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES, VK_SHADER_STAGE_ALL, nullptr }, { bindless::BINDING_SAMPLERS, VK_DESCRIPTOR_TYPE_SAMPLER, bindless::MAX_BINDLESS_SAMPLERS, VK_SHADER_STAGE_ALL, nullptr }, { bindless::BINDING_STORAGE_IMAGES, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, bindless::MAX_BINDLESS_STORAGE, VK_SHADER_STAGE_ALL, nullptr } } };
 
-		const std::array< VkDescriptorBindingFlags, 3 > bindingFlags = {
-		    { VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
-		      VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT,
-		      VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT } };
+		const std::array< VkDescriptorBindingFlags, 3 > bindingFlags = { { VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT } };
 
 		VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO };
-		flagsInfo.bindingCount	= uint32_t( bindingFlags.size() );
+		flagsInfo.bindingCount = uint32_t( bindingFlags.size() );
 		flagsInfo.pBindingFlags = bindingFlags.data();
 
 		VkDescriptorSetLayoutCreateInfo layoutInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO };
-		layoutInfo.pNext	= &flagsInfo;
-		layoutInfo.flags	= VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
+		layoutInfo.pNext = &flagsInfo;
+		layoutInfo.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
 		layoutInfo.bindingCount = uint32_t( bindings.size() );
-		layoutInfo.pBindings	= bindings.data();
+		layoutInfo.pBindings = bindings.data();
 		vkCreateDescriptorSetLayout( device, &layoutInfo, nullptr, &layout );
 
 		// 3. Allocate the single global descriptor set
 		VkDescriptorSetAllocateInfo allocInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO };
-		allocInfo.descriptorPool     = pool;
+		allocInfo.descriptorPool = pool;
 		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts	     = &layout;
+		allocInfo.pSetLayouts = &layout;
 		vkAllocateDescriptorSets( device, &allocInfo, &descriptorSet );
 
 		createDefaultSamplers();
@@ -83,40 +73,30 @@ struct bindlessRegistry_t {
 			VkBorderColor border;
 		};
 
-		const samplerSpec_t specs[ bindless::DEFAULT_SAMPLER_COUNT ] = {
-		    { VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-		      VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK },
-		    { VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK },
-		    { VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-		      VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK },
-		    { VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK },
-		    { VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
-		      VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK },
-		    { VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
-		      VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE } };
+		const samplerSpec_t specs[ bindless::DEFAULT_SAMPLER_COUNT ] = { { VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK }, { VK_FILTER_NEAREST, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK }, { VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK }, { VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_LINEAR, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK }, { VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK }, { VK_FILTER_LINEAR, VK_SAMPLER_MIPMAP_MODE_NEAREST, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER, VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE } };
 
 		for ( uint32_t i = 0; i < bindless::DEFAULT_SAMPLER_COUNT; ++i ) {
 			VkSamplerCreateInfo info{ VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO };
-			info.magFilter	  = specs[ i ].filter;
-			info.minFilter	  = specs[ i ].filter;
-			info.mipmapMode	  = specs[ i ].mip;
+			info.magFilter = specs[ i ].filter;
+			info.minFilter = specs[ i ].filter;
+			info.mipmapMode = specs[ i ].mip;
 			info.addressModeU = specs[ i ].addr;
 			info.addressModeV = specs[ i ].addr;
 			info.addressModeW = specs[ i ].addr;
-			info.borderColor  = specs[ i ].border;
-			info.maxLod	  = VK_LOD_CLAMP_NONE;
+			info.borderColor = specs[ i ].border;
+			info.maxLod = VK_LOD_CLAMP_NONE;
 			vkCreateSampler( device, &info, nullptr, &samplers[ i ] );
 
 			VkDescriptorImageInfo imgInfo{};
 			imgInfo.sampler = samplers[ i ];
 
 			VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-			write.dstSet	      = descriptorSet;
-			write.dstBinding      = bindless::BINDING_SAMPLERS;
+			write.dstSet = descriptorSet;
+			write.dstBinding = bindless::BINDING_SAMPLERS;
 			write.dstArrayElement = i;
 			write.descriptorCount = 1;
-			write.descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLER;
-			write.pImageInfo      = &imgInfo;
+			write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+			write.pImageInfo = &imgInfo;
 			vkUpdateDescriptorSets( device, 1, &write, 0, nullptr );
 		}
 	}
@@ -134,16 +114,16 @@ struct bindlessRegistry_t {
 		}
 
 		VkDescriptorImageInfo imgInfo{};
-		imgInfo.imageView   = view;
+		imgInfo.imageView = view;
 		imgInfo.imageLayout = imgLayout;
 
 		VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-		write.dstSet	      = descriptorSet;
-		write.dstBinding      = bindless::BINDING_SAMPLED_IMAGES;
+		write.dstSet = descriptorSet;
+		write.dstBinding = bindless::BINDING_SAMPLED_IMAGES;
 		write.dstArrayElement = slot;
 		write.descriptorCount = 1;
-		write.descriptorType  = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-		write.pImageInfo      = &imgInfo;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+		write.pImageInfo = &imgInfo;
 		vkUpdateDescriptorSets( device, 1, &write, 0, nullptr );
 		return ( slot );
 	}
@@ -161,16 +141,16 @@ struct bindlessRegistry_t {
 		}
 
 		VkDescriptorImageInfo imgInfo{};
-		imgInfo.imageView   = view;
+		imgInfo.imageView = view;
 		imgInfo.imageLayout = imgLayout;
 
 		VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
-		write.dstSet	      = descriptorSet;
-		write.dstBinding      = bindless::BINDING_STORAGE_IMAGES;
+		write.dstSet = descriptorSet;
+		write.dstBinding = bindless::BINDING_STORAGE_IMAGES;
 		write.dstArrayElement = slot;
 		write.descriptorCount = 1;
-		write.descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-		write.pImageInfo      = &imgInfo;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+		write.pImageInfo = &imgInfo;
 		vkUpdateDescriptorSets( device, 1, &write, 0, nullptr );
 		return ( slot );
 	}

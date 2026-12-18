@@ -12,21 +12,21 @@ using glm::ivec2;
 
 struct window_t {
 	SDL_Window* handle = nullptr;
-	ivec2 size	   = ivec2( 0 );
-	bool fullscreen	   = false;
-	bool borderless	   = false;
+	ivec2 size = ivec2( 0 );
+	bool fullscreen = false;
+	bool borderless = false;
 
 	bool init( const char* title = "Violet", int width = 0, int height = 0, int margin = 50, bool startHidden = false ) {
 		SDL_Rect bounds = { 0, 0, 1280, 720 };
 		SDL_GetDisplayUsableBounds( SDL_GetPrimaryDisplay(), &bounds );
 		if ( width <= 0 || height <= 0 ) {
-			width  = glm::max( bounds.w - margin * 2, 320 );
+			width = glm::max( bounds.w - margin * 2, 320 );
 			height = glm::max( bounds.h - margin * 2, 240 );
 		}
-		const int posX	      = bounds.x + ( bounds.w - width ) / 2;
-		const int posY	      = bounds.y + ( bounds.h - height ) / 2;
+		const int posX = bounds.x + ( bounds.w - width ) / 2;
+		const int posY = bounds.y + ( bounds.h - height ) / 2;
 		SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN;
-		handle		      = SDL_CreateWindow( title, width, height, flags );
+		handle = SDL_CreateWindow( title, width, height, flags );
 		if ( !handle ) {
 			fmt::print( stderr, "Window creation failed: {}\n", SDL_GetError() );
 			return ( false );

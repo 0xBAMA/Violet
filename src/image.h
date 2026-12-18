@@ -1,4 +1,4 @@
-// =============================================================================
+﻿// =============================================================================
 // image.h - Templated CPU Image Container, STB I/O & Filtered CPU Samplers
 // =============================================================================
 #ifndef IMAGE_H
@@ -20,7 +20,9 @@ using color4u_t = std::array< uint8_t, 4 >;
 #include <type_traits>
 #include <vector>
 
+// clang-format off
 enum class samplerMode_t { NEAREST, LINEAR, BICUBIC };
+// clang-format on
 
 template < typename T, int N > class image_t {
 	static_assert( N >= 1 && N <= 4, "image_t supports 1 to 4 channels" );
@@ -44,7 +46,7 @@ public:
 		float* rgba = nullptr;
 		int w = 0, h = 0;
 		if ( LoadEXR( &rgba, &w, &h, path.c_str(), nullptr ) != TINYEXR_SUCCESS || !rgba ) return ( false );
-		width  = uint32_t( w );
+		width = uint32_t( w );
 		height = uint32_t( h );
 		pixels.resize( size_t( width ) * height * N );
 		for ( size_t i = 0; i < size_t( width ) * height; ++i ) {
@@ -74,7 +76,7 @@ public:
 				fmt::print( stderr, "image_t: failed to load '{}'\n", path );
 				return ( false );
 			}
-			width  = uint32_t( w );
+			width = uint32_t( w );
 			height = uint32_t( h );
 			pixels.assign( raw, raw + size_t( width ) * height * N );
 			stbi_image_free( raw );
@@ -85,7 +87,7 @@ public:
 				fmt::print( stderr, "image_t: failed to load '{}'\n", path );
 				return ( false );
 			}
-			width  = uint32_t( w );
+			width = uint32_t( w );
 			height = uint32_t( h );
 			pixels.assign( raw, raw + size_t( width ) * height * N );
 			stbi_image_free( raw );
@@ -122,13 +124,11 @@ public:
 		std::vector< T > resized( size_t( newW ) * newH * N );
 		constexpr auto layout = ( N == 1 ) ? STBIR_1CHANNEL : ( N == 2 ) ? STBIR_2CHANNEL : ( N == 3 ) ? STBIR_RGB : STBIR_RGBA;
 		if constexpr ( std::is_same_v< T, uint8_t > ) {
-			stbir_resize_uint8_linear( pixels.data(), int( width ), int( height ), 0, resized.data(), int( newW ), int( newH ), 0,
-						   layout );
+			stbir_resize_uint8_linear( pixels.data(), int( width ), int( height ), 0, resized.data(), int( newW ), int( newH ), 0, layout );
 		} else {
-			stbir_resize_float_linear( pixels.data(), int( width ), int( height ), 0, resized.data(), int( newW ), int( newH ), 0,
-						   layout );
+			stbir_resize_float_linear( pixels.data(), int( width ), int( height ), 0, resized.data(), int( newW ), int( newH ), 0, layout );
 		}
-		width  = newW;
+		width = newW;
 		height = newH;
 		pixels = std::move( resized );
 	}
@@ -156,7 +156,7 @@ public:
 		if ( width == 0 || height == 0 ) return ( c );
 		const uint32_t cx = uint32_t( std::clamp( x, 0, int32_t( width ) - 1 ) );
 		const uint32_t cy = uint32_t( std::clamp( y, 0, int32_t( height ) - 1 ) );
-		const size_t idx  = ( size_t( cy ) * width + cx ) * N;
+		const size_t idx = ( size_t( cy ) * width + cx ) * N;
 		for ( int ch = 0; ch < N; ++ch )
 			c[ ch ] = pixels[ idx + ch ];
 		return ( c );
@@ -183,28 +183,25 @@ public:
 			const color_t c00 = getAt( x0, y0 ), c10 = getAt( x0 + 1, y0 ), c01 = getAt( x0, y0 + 1 ), c11 = getAt( x0 + 1, y0 + 1 );
 			color_t out{};
 			for ( int ch = 0; ch < N; ++ch ) {
-				const float val = glm::mix( glm::mix( float( c00[ ch ] ), float( c10[ ch ] ), fx ),
-							    glm::mix( float( c01[ ch ] ), float( c11[ ch ] ), fx ), fy );
-				out[ ch ]	= std::is_same_v< T, uint8_t > ? uint8_t( std::clamp( val, 0.0f, 255.0f ) + 0.5f ) : T( val );
+				const float val = glm::mix( glm::mix( float( c00[ ch ] ), float( c10[ ch ] ), fx ), glm::mix( float( c01[ ch ] ), float( c11[ ch ] ), fx ), fy );
+				out[ ch ] = std::is_same_v< T, uint8_t > ? uint8_t( std::clamp( val, 0.0f, 255.0f ) + 0.5f ) : T( val );
 			}
 			return ( out );
 		}
 
 		auto catmull = []( float p0, float p1, float p2, float p3, float t ) -> float {
 			const float t2 = t * t, t3 = t2 * t;
-			return ( 0.5f * ( ( 2.0f * p1 ) + ( -p0 + p2 ) * t + ( 2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 ) * t2 +
-					  ( -p0 + 3.0f * p1 - 3.0f * p2 + p3 ) * t3 ) );
+			return ( 0.5f * ( ( 2.0f * p1 ) + ( -p0 + p2 ) * t + ( 2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 ) * t2 + ( -p0 + 3.0f * p1 - 3.0f * p2 + p3 ) * t3 ) );
 		};
 
 		color_t out{};
 		for ( int ch = 0; ch < N; ++ch ) {
 			float rows[ 4 ];
 			for ( int j = -1; j <= 2; ++j ) {
-				rows[ j + 1 ] = catmull( float( getAt( x0 - 1, y0 + j )[ ch ] ), float( getAt( x0, y0 + j )[ ch ] ),
-							 float( getAt( x0 + 1, y0 + j )[ ch ] ), float( getAt( x0 + 2, y0 + j )[ ch ] ), fx );
+				rows[ j + 1 ] = catmull( float( getAt( x0 - 1, y0 + j )[ ch ] ), float( getAt( x0, y0 + j )[ ch ] ), float( getAt( x0 + 1, y0 + j )[ ch ] ), float( getAt( x0 + 2, y0 + j )[ ch ] ), fx );
 			}
 			const float val = catmull( rows[ 0 ], rows[ 1 ], rows[ 2 ], rows[ 3 ], fy );
-			out[ ch ]	= std::is_same_v< T, uint8_t > ? uint8_t( std::clamp( val, 0.0f, 255.0f ) + 0.5f ) : T( val );
+			out[ ch ] = std::is_same_v< T, uint8_t > ? uint8_t( std::clamp( val, 0.0f, 255.0f ) + 0.5f ) : T( val );
 		}
 		return ( out );
 	}
@@ -215,7 +212,7 @@ public:
 	T* data() { return ( pixels.data() ); }
 
 private:
-	uint32_t width	= 0;
+	uint32_t width = 0;
 	uint32_t height = 0;
 	std::vector< T > pixels;
 };

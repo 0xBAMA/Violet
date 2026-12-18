@@ -53,36 +53,36 @@ float stepParam( float w, inout float m, inout float v, float g, float decay, ui
 		return w - adamAlpha * m / ( sqrt( v ) + 1e-8 );
 	} else if ( opt == 2u ) {
 		float grad = g + decay * w;
-		m	   = momentum * m + learningRate * grad;
+		m = momentum * m + learningRate * grad;
 		return w - ( momentum * m + learningRate * grad );
 	} else if ( opt == 3u ) {
-		float rho  = clamp( momentum, 0.5, 0.995 );
+		float rho = clamp( momentum, 0.5, 0.995 );
 		float grad = g + decay * w;
-		v	   = rho * v + ( 1.0 - rho ) * ( grad * grad );
+		v = rho * v + ( 1.0 - rho ) * ( grad * grad );
 		return w - learningRate * grad / ( sqrt( v ) + 1e-8 );
 	} else if ( opt == 4u ) {
-		float b1     = clamp( momentum, 0.5, 0.95 );
+		float b1 = clamp( momentum, 0.5, 0.95 );
 		float interp = b1 * m + ( 1.0 - b1 ) * g;
-		float sgn    = ( interp > 0.0 ) ? 1.0 : ( ( interp < 0.0 ) ? -1.0 : 0.0 );
-		m	     = 0.99 * m + 0.01 * g;
+		float sgn = ( interp > 0.0 ) ? 1.0 : ( ( interp < 0.0 ) ? -1.0 : 0.0 );
+		m = 0.99 * m + 0.01 * g;
 		return w - learningRate * ( sgn + decay * w );
 	}
 	float grad = g + decay * w;
-	m	   = momentum * m + learningRate * grad;
+	m = momentum * m + learningRate * grad;
 	return w - m;
 }
 
 void main() {
-	uint gid   = gl_GlobalInvocationID.x;
+	uint gid = gl_GlobalInvocationID.x;
 	float invB = 1.0 / float( max( 1u, pc.batchSize ) );
 
 	if ( gid < pc.totalWeights ) {
 		float gSum = 0.0;
 		for ( uint b = 0u; b < pc.batchSize; ++b )
 			gSum += gradW[ b * pc.totalWeights + gid ];
-		float m		 = weightMom[ gid ];
-		float v		 = weightVel[ gid ];
-		weights[ gid ]	 = stepParam( weights[ gid ], m, v, gSum * invB, weightDecay, pc.optType );
+		float m = weightMom[ gid ];
+		float v = weightVel[ gid ];
+		weights[ gid ] = stepParam( weights[ gid ], m, v, gSum * invB, weightDecay, pc.optType );
 		weightMom[ gid ] = m;
 		weightVel[ gid ] = v;
 	}
@@ -91,9 +91,9 @@ void main() {
 		float bSum = 0.0;
 		for ( uint b = 0u; b < pc.batchSize; ++b )
 			bSum += gradB[ b * pc.totalBiases + gid ];
-		float m	       = biasMom[ gid ];
-		float v	       = biasVel[ gid ];
-		biases[ gid ]  = stepParam( biases[ gid ], m, v, bSum * invB, 0.0, pc.optType );
+		float m = biasMom[ gid ];
+		float v = biasVel[ gid ];
+		biases[ gid ] = stepParam( biases[ gid ], m, v, bSum * invB, 0.0, pc.optType );
 		biasMom[ gid ] = m;
 		biasVel[ gid ] = v;
 	}

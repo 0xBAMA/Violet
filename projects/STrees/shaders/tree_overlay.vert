@@ -23,8 +23,8 @@ cam;
 layout( location = 0 ) out vec4 vColor;
 void main() {
 	lineVert_t lv = v[ gl_VertexIndex ];
-	vColor	      = lv.color;
-	vec4 clp      = cam.viewProj * vec4( lv.pos.xyz, 1.0 );
-	clp.z	      = clp.w - clp.z;
-	gl_Position   = clp;
+	vColor = lv.color;
+	vec4 clp = cam.viewProj * vec4( lv.pos.xyz, 1.0 );
+	clp.z = clp.w - clp.z;
+	gl_Position = clp;
 }

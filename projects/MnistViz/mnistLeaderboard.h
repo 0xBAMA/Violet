@@ -21,17 +21,17 @@ struct savedModelEntry_t {
 	float dropoutRate = 0.0f;
 	std::string name;
 	std::string timestamp;
-	float accuracy		    = 0.0f;
-	float loss		    = 0.0f;
-	uint32_t correct	    = 0;
-	uint32_t total		    = 0;
-	uint32_t epoch		    = 0;
-	size_t paramCount	    = 0;
-	float learningRate	    = 0.015f;
-	float momentum		    = 0.90f;
-	float weightDecay	    = 0.0001f;
+	float accuracy = 0.0f;
+	float loss = 0.0f;
+	uint32_t correct = 0;
+	uint32_t total = 0;
+	uint32_t epoch = 0;
+	size_t paramCount = 0;
+	float learningRate = 0.015f;
+	float momentum = 0.90f;
+	float weightDecay = 0.0001f;
 	activationType_e activation = activationType_e::RELU;
-	optimizerType_e optimizer   = optimizerType_e::SGD_MOMENTUM;
+	optimizerType_e optimizer = optimizerType_e::SGD_MOMENTUM;
 	std::vector< uint32_t > topology;
 	std::vector< std::vector< float > > layerWeights;
 	std::vector< std::vector< float > > layerBiases;
@@ -58,20 +58,20 @@ struct mnistLeaderboard_t {
 		return vals;
 	}
 
-	float cachedMinAcc     = 98.0f;
-	float cachedMinLoss    = 1e9f;
+	float cachedMinAcc = 98.0f;
+	float cachedMinLoss = 1e9f;
 	size_t cachedMinParams = size_t( -1 );
 
 	void refreshCutoffCache() {
 		if ( entries.size() < 50 ) {
-			cachedMinAcc	= 98.0f;
-			cachedMinLoss	= 1e9f;
+			cachedMinAcc = 98.0f;
+			cachedMinLoss = 1e9f;
 			cachedMinParams = size_t( -1 );
 		} else {
 			const auto& worst = entries.back();
-			cachedMinAcc	  = worst.accuracy;
-			cachedMinLoss	  = worst.loss;
-			cachedMinParams	  = worst.paramCount;
+			cachedMinAcc = worst.accuracy;
+			cachedMinLoss = worst.loss;
+			cachedMinParams = worst.paramCount;
 		}
 	}
 
@@ -101,10 +101,8 @@ struct mnistLeaderboard_t {
 			buf += "  - name: \"" + e.name + "\"\n";
 			buf += "    timestamp: \"" + e.timestamp + "\"\n";
 			buf += fmt::format( "    accuracy: {:.4f}\n    loss: {:.6f}\n", e.accuracy, e.loss );
-			buf += fmt::format( "    correct: {}\n    total: {}\n    epoch: {}\n    params: {}\n", e.correct, e.total, e.epoch,
-					    e.paramCount );
-			buf += fmt::format( "    lr: {:.6f}\n    momentum: {:.6f}\n    weightDecay: {:.6f}\n    activation: {}\n", e.learningRate,
-					    e.momentum, e.weightDecay, int( e.activation ) );
+			buf += fmt::format( "    correct: {}\n    total: {}\n    epoch: {}\n    params: {}\n", e.correct, e.total, e.epoch, e.paramCount );
+			buf += fmt::format( "    lr: {:.6f}\n    momentum: {:.6f}\n    weightDecay: {:.6f}\n    activation: {}\n", e.learningRate, e.momentum, e.weightDecay, int( e.activation ) );
 			buf += "    topology: [";
 			for ( size_t i = 0; i < e.topology.size(); ++i ) {
 				if ( i > 0 ) buf += ", ";
@@ -163,8 +161,8 @@ struct mnistLeaderboard_t {
 			std::string s = line.substr( ind );
 			if ( s.rfind( "- name:", 0 ) == 0 ) {
 				if ( inModel && !cur.topology.empty() ) finalizeModel();
-				cur	 = {};
-				inModel	 = true;
+				cur = {};
+				inModel = true;
 				cur.name = trimStr( s.substr( 7 ) );
 			} else if ( !inModel ) {
 				continue;
@@ -214,8 +212,7 @@ struct mnistLeaderboard_t {
 		return ( paramCount <= cachedMinParams );
 	}
 
-	bool recordModel( const cpuNeuralNet_t& net, const std::string& runTimestamp, float accuracy, float lossVal, uint32_t correct, uint32_t total,
-			  uint32_t epoch, const std::filesystem::path& yamlPath, bool allowDuplicate = false ) {
+	bool recordModel( const cpuNeuralNet_t& net, const std::string& runTimestamp, float accuracy, float lossVal, uint32_t correct, uint32_t total, uint32_t epoch, const std::filesystem::path& yamlPath, bool allowDuplicate = false ) {
 		size_t pCount = 0;
 		for ( const auto& layer : net.layers )
 			pCount += layer.weights.size() + layer.biases.size();
@@ -223,26 +220,26 @@ struct mnistLeaderboard_t {
 		if ( !qualifiesForLeaderboard( accuracy, lossVal, pCount ) ) return false;
 
 		savedModelEntry_t e{};
-		e.timestamp    = runTimestamp;
-		e.accuracy     = accuracy;
-		e.loss	       = lossVal;
-		e.correct      = correct;
-		e.total	       = total;
-		e.epoch	       = epoch;
+		e.timestamp = runTimestamp;
+		e.accuracy = accuracy;
+		e.loss = lossVal;
+		e.correct = correct;
+		e.total = total;
+		e.epoch = epoch;
 		e.learningRate = net.learningRate;
-		e.momentum     = net.momentum;
-		e.weightDecay  = net.weightDecay;
-		e.dropoutRate  = net.dropoutRate;
-		e.activation   = net.hiddenAct;
-		e.optimizer    = net.optimizer;
-		e.topology     = net.topology;
-		e.name	       = fmt::format( "{:.2f}% | {} [Ep{}]", accuracy, activationName( net.hiddenAct ), epoch );
-		e.paramCount   = pCount;
+		e.momentum = net.momentum;
+		e.weightDecay = net.weightDecay;
+		e.dropoutRate = net.dropoutRate;
+		e.activation = net.hiddenAct;
+		e.optimizer = net.optimizer;
+		e.topology = net.topology;
+		e.name = fmt::format( "{:.2f}% | {} [Ep{}]", accuracy, activationName( net.hiddenAct ), epoch );
+		e.paramCount = pCount;
 		e.layerWeights.resize( net.layers.size() );
 		e.layerBiases.resize( net.layers.size() );
 		for ( size_t l = 0; l < net.layers.size(); ++l ) {
 			e.layerWeights[ l ] = net.layers[ l ].weights;
-			e.layerBiases[ l ]  = net.layers[ l ].biases;
+			e.layerBiases[ l ] = net.layers[ l ].biases;
 		}
 		bool replaced = false;
 		if ( !allowDuplicate ) {
@@ -274,16 +271,16 @@ struct mnistLeaderboard_t {
 			if ( l >= e.layerBiases.size() || e.layerBiases[ l ].size() != expectedB ) return ( false );
 		}
 
-		net.hiddenAct	 = e.activation;
-		net.optimizer	 = e.optimizer;
+		net.hiddenAct = e.activation;
+		net.optimizer = e.optimizer;
 		net.learningRate = e.learningRate;
-		net.momentum	 = e.momentum;
-		net.weightDecay	 = e.weightDecay;
-		net.dropoutRate	 = e.dropoutRate;
+		net.momentum = e.momentum;
+		net.weightDecay = e.weightDecay;
+		net.dropoutRate = e.dropoutRate;
 		net.init( e.topology );
 		for ( size_t l = 0; l < net.layers.size(); ++l ) {
 			net.layers[ l ].weights = e.layerWeights[ l ];
-			net.layers[ l ].biases	= e.layerBiases[ l ];
+			net.layers[ l ].biases = e.layerBiases[ l ];
 		}
 		return ( true );
 	}

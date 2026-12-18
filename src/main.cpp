@@ -16,10 +16,10 @@ struct sdlLauncher_t {
 		SDL_FRect rect{};
 	};
 
-	SDL_Window* window     = nullptr;
+	SDL_Window* window = nullptr;
 	SDL_Renderer* renderer = nullptr;
-	float scrollOffsetY    = 0.0f;
-	float maxScrollY       = 0.0f;
+	float scrollOffsetY = 0.0f;
+	float maxScrollY = 0.0f;
 	std::string hoveredName;
 	std::unordered_map< std::string, SDL_Texture* > thumbTextures;
 
@@ -29,7 +29,7 @@ struct sdlLauncher_t {
 		std::filesystem::path fullPath = std::filesystem::path( PROJECT_ROOT_DIR ) / "thumbnails" / key;
 		if ( !std::filesystem::exists( fullPath ) ) fullPath = std::filesystem::path( PROJECT_ROOT_DIR ) / "thumbnails" / "folderIcon.png";
 		int w = 0, h = 0, ch = 0;
-		stbi_uc* pixels	 = stbi_load( fullPath.string().c_str(), &w, &h, &ch, 4 );
+		stbi_uc* pixels = stbi_load( fullPath.string().c_str(), &w, &h, &ch, 4 );
 		SDL_Texture* tex = nullptr;
 		if ( pixels && w > 0 && h > 0 ) {
 			SDL_Surface* surf = SDL_CreateSurfaceFrom( w, h, SDL_PIXELFORMAT_RGBA32, pixels, w * 4 );
@@ -73,19 +73,19 @@ struct sdlLauncher_t {
 					scrollOffsetY = std::clamp( scrollOffsetY - ev.wheel.y * 44.0f, 0.0f, maxScrollY );
 			}
 
-			float padX     = std::max( 24.0f, float( winW ) * 0.05f );
-			float gapX     = std::max( 16.0f, float( winW ) * 0.025f );
-			float tileW    = std::max( 110.0f, ( float( winW ) - padX * 2.0f - gapX * 3.0f ) / 4.0f );
-			float tileH    = tileW * 9.0f / 16.0f;
+			float padX = std::max( 24.0f, float( winW ) * 0.05f );
+			float gapX = std::max( 16.0f, float( winW ) * 0.025f );
+			float tileW = std::max( 110.0f, ( float( winW ) - padX * 2.0f - gapX * 3.0f ) / 4.0f );
+			float tileH = tileW * 9.0f / 16.0f;
 			float rowStepY = tileH + 34.0f;
-			int demoRows   = int( ( demos.size() + 3 ) / 4 );
+			int demoRows = int( ( demos.size() + 3 ) / 4 );
 			float demoTopY = 76.0f;
 			float projHdrY = demoTopY + float( demoRows ) * rowStepY + 18.0f;
 			float projTopY = projHdrY + 26.0f;
 			float projRowH = 46.0f;
-			float totalH   = projTopY + float( projects.size() ) * projRowH + 40.0f;
-			maxScrollY     = std::max( 0.0f, totalH - float( winH ) );
-			scrollOffsetY  = std::clamp( scrollOffsetY, 0.0f, maxScrollY );
+			float totalH = projTopY + float( projects.size() ) * projRowH + 40.0f;
+			maxScrollY = std::max( 0.0f, totalH - float( winH ) );
+			scrollOffsetY = std::clamp( scrollOffsetY, 0.0f, maxScrollY );
 
 			std::vector< hitEntry_t > hits;
 			hoveredName.clear();
@@ -104,7 +104,7 @@ struct sdlLauncher_t {
 			}
 
 			static bool prevDown = false;
-			bool currDown	     = ( SDL_GetMouseState( nullptr, nullptr ) & SDL_BUTTON_LMASK ) != 0;
+			bool currDown = ( SDL_GetMouseState( nullptr, nullptr ) & SDL_BUTTON_LMASK ) != 0;
 			if ( currDown && !prevDown && !hoveredName.empty() ) {
 				if ( const auto* entry = projectRegistry_t::instance().findEntry( hoveredName ) ) {
 					if ( entry->kind == projectKind_e::DEMO ) {
@@ -112,7 +112,7 @@ struct sdlLauncher_t {
 						if ( SDL_Process* proc = SDL_CreateProcess( args, false ) ) SDL_DestroyProcess( proc );
 					} else {
 						chosenProject = entry->name;
-						running	      = false;
+						running = false;
 					}
 				}
 			}
@@ -182,7 +182,7 @@ struct sdlLauncher_t {
 
 int main( int argc, char* argv[] ) {
 	std::filesystem::current_path( PROJECT_ROOT_DIR );
-	auto& registry		= projectRegistry_t::instance();
+	auto& registry = projectRegistry_t::instance();
 	std::string activeEntry = "Launcher";
 	std::string thumbOut;
 	bool oneshot = false;
@@ -214,12 +214,12 @@ int main( int argc, char* argv[] ) {
 			activeEntry = "Launcher";
 			continue;
 		}
-		auto appInstance	      = entry->createFn();
+		auto appInstance = entry->createFn();
 		appInstance->autoThumbOutPath = thumbOut;
-		appInstance->oneshotMode      = oneshot;
-		std::string title	      = "Violet - " + entry->name;
-		int initW		      = thumbOut.empty() ? 0 : appInstance->thumbCaptureW;
-		int initH		      = thumbOut.empty() ? 0 : appInstance->thumbCaptureH;
+		appInstance->oneshotMode = oneshot;
+		std::string title = "Violet - " + entry->name;
+		int initW = thumbOut.empty() ? 0 : appInstance->thumbCaptureW;
+		int initH = thumbOut.empty() ? 0 : appInstance->thumbCaptureH;
 		if ( !appInstance->init( title.c_str(), initW, initH ) ) return ( 1 );
 		appInstance->terminal.activeProjectName = entry->name;
 		appInstance->codeInspector.loadFiles( entry->name, entry->sourceFiles );

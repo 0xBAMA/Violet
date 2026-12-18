@@ -7,8 +7,7 @@ struct dynaPaintDemo_t : public engineBase_t {
 		paintApp.init( &vkCtx, &pipelines, &gui, &text, textures );
 		paintApp.setOpen( true );
 		gui.postRender = [ this ]( VkCommandBuffer cmd, frameData_t& fd ) {
-			if ( paintApp.open && !terminal.active )
-				paintApp.recordCanvasPasses( cmd, fd.descriptors, drawImage, genSeed(), uint32_t( vkCtx.frameNumber ) );
+			if ( paintApp.open && !terminal.active ) paintApp.recordCanvasPasses( cmd, fd.descriptors, drawImage, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		};
 	}
 	void onUpdate( float dt ) override {
@@ -25,6 +24,4 @@ struct dynaPaintDemo_t : public engineBase_t {
 	void onShutdown() override { paintApp.shutdown(); }
 };
 } // namespace
-VIOLET_REGISTER_DEMO( "DynaDraw Paint", "Calligraphic velocity-sensitive ribbon & bristle canvas", "dynaDraw.png", dynaPaintDemo_t,
-		      "projects/Demos/DynaDrawPaint/dynaPaintDemo.cpp", "projects/Demos/DynaDrawPaint/dynaPaint.h",
-		      "projects/Demos/DynaDrawPaint/shaders/paintStroke.comp" );
+VIOLET_REGISTER_DEMO( "DynaDraw Paint", "Calligraphic velocity-sensitive ribbon & bristle canvas", "dynaDraw.png", dynaPaintDemo_t, "projects/Demos/DynaDrawPaint/dynaPaintDemo.cpp", "projects/Demos/DynaDrawPaint/dynaPaint.h", "projects/Demos/DynaDrawPaint/shaders/paintStroke.comp" );

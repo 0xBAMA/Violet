@@ -6,9 +6,9 @@
 
 #ifndef PI_DEFINED
 #define PI_DEFINED
-const float pi	   = 3.14159265358979323846f;
+const float pi = 3.14159265358979323846f;
 const float piHalf = pi * 0.5f;
-const float tau	   = 2.0f * pi;
+const float tau = 2.0f * pi;
 const float sqrtpi = 1.7724538509f;
 #endif
 
@@ -43,12 +43,11 @@ mat2 rotate2D( float a ) {
 }
 
 mat3 rotate3D( float angle, vec3 axis ) {
-	const vec3 a  = normalize( axis );
+	const vec3 a = normalize( axis );
 	const float s = sin( angle );
 	const float c = cos( angle );
 	const float r = 1.0f - c;
-	return mat3( a.x * a.x * r + c, a.y * a.x * r + a.z * s, a.z * a.x * r - a.y * s, a.x * a.y * r - a.z * s, a.y * a.y * r + c,
-		     a.z * a.y * r + a.x * s, a.x * a.z * r + a.y * s, a.y * a.z * r - a.x * s, a.z * a.z * r + c );
+	return mat3( a.x * a.x * r + c, a.y * a.x * r + a.z * s, a.z * a.x * r - a.y * s, a.x * a.y * r - a.z * s, a.y * a.y * r + c, a.z * a.y * r + a.x * s, a.x * a.z * r + a.y * s, a.y * a.z * r - a.x * s, a.z * a.z * r + c );
 }
 
 bool checkerBoard( float scale, vec3 p ) {

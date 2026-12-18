@@ -47,18 +47,17 @@ struct creatureSystem_t {
 			if ( u01( rng ) > 0.55f ) continue;
 			float ang = u01( rng ) * 6.28318f;
 			float rad = 0.008f + u01( rng ) * 0.016f;
-			glm::vec3 tp( std::clamp( tr.basePos.x + std::cos( ang ) * rad, -0.46f, 0.46f ), tr.basePos.y - 0.004f,
-				      std::clamp( tr.basePos.z + std::sin( ang ) * rad, -0.46f, 0.46f ) );
+			glm::vec3 tp( std::clamp( tr.basePos.x + std::cos( ang ) * rad, -0.46f, 0.46f ), tr.basePos.y - 0.004f, std::clamp( tr.basePos.z + std::sin( ang ) * rad, -0.46f, 0.46f ) );
 			tubers.push_back( { tp, 0.65f + u01( rng ) * 0.35f, false } );
 		}
 
 		// 1. Diggers (14 ground foragers)
 		for ( int i = 0; i < 14; ++i ) {
-			float fx    = 0.12f + u01( rng ) * 0.76f;
-			float fz    = 0.12f + u01( rng ) * 0.76f;
+			float fx = 0.12f + u01( rng ) * 0.76f;
+			float fz = 0.12f + u01( rng ) * 0.76f;
 			uint32_t gx = uint32_t( fx * float( worldMaps_t::DIM_XZ ) );
 			uint32_t gz = uint32_t( fz * float( worldMaps_t::DIM_XZ ) );
-			float sy    = world.exactSurfY[ world.idx( gx, gz ) ] / 256.0f;
+			float sy = world.exactSurfY[ world.idx( gx, gz ) ] / 256.0f;
 			creatures.push_back( { glm::vec3( fx - 0.5f, sy, fz - 0.5f ), glm::vec3( 0.0f ), 0u, 0.8f, 0.0f, 0u, u01( rng ) * 6.28f } );
 		}
 
@@ -66,21 +65,17 @@ struct creatureSystem_t {
 		for ( int i = 0; i < 18; ++i ) {
 			float fx = 0.10f + u01( rng ) * 0.80f;
 			float fz = 0.10f + u01( rng ) * 0.80f;
-			creatures.push_back( { glm::vec3( fx - 0.5f, 0.16f + u01( rng ) * 0.06f, fz - 0.5f ),
-					       glm::vec3( std::cos( float( i ) ) * 0.03f, 0.0f, std::sin( float( i ) ) * 0.03f ), 1u, 0.85f, 0.0f, 0u,
-					       u01( rng ) * 6.28f } );
+			creatures.push_back( { glm::vec3( fx - 0.5f, 0.16f + u01( rng ) * 0.06f, fz - 0.5f ), glm::vec3( std::cos( float( i ) ) * 0.03f, 0.0f, std::sin( float( i ) ) * 0.03f ), 1u, 0.85f, 0.0f, 0u, u01( rng ) * 6.28f } );
 		}
 
 		// 3. Swimmers (16 stream & pond fish/amphibians)
 		for ( uint32_t gz = 16; gz < worldMaps_t::DIM_XZ - 16 && creatures.size() < 48; gz += 20 ) {
 			for ( uint32_t gx = 16; gx < worldMaps_t::DIM_XZ - 16 && creatures.size() < 48; gx += 20 ) {
 				size_t ci = world.idx( gx, gz );
-				float wd  = hydroDepth[ size_t( gz / 4u ) * hydroW + size_t( gx / 4u ) ];
+				float wd = hydroDepth[ size_t( gz / 4u ) * hydroW + size_t( gx / 4u ) ];
 				if ( wd > 0.14f ) {
 					float sy = ( world.exactSurfY[ ci ] + wd * 0.5f ) / 256.0f;
-					creatures.push_back( { glm::vec3( float( gx ) / float( worldMaps_t::DIM_XZ ) - 0.5f, sy,
-									  float( gz ) / float( worldMaps_t::DIM_XZ ) - 0.5f ),
-							       glm::vec3( 0.01f, 0.0f, 0.01f ), 2u, 0.85f, 0.0f, 2u, u01( rng ) * 6.28f } );
+					creatures.push_back( { glm::vec3( float( gx ) / float( worldMaps_t::DIM_XZ ) - 0.5f, sy, float( gz ) / float( worldMaps_t::DIM_XZ ) - 0.5f ), glm::vec3( 0.01f, 0.0f, 0.01f ), 2u, 0.85f, 0.0f, 2u, u01( rng ) * 6.28f } );
 				}
 			}
 		}
@@ -103,10 +98,9 @@ struct creatureSystem_t {
 			}
 		}
 	}
-	bool stepCreatures( worldMaps_t& world, const std::vector< float >& hydroDepth, uint32_t hydroW, forestSystem_t& forest, float dtSec,
-			    float simSpeed, uint32_t frameSeed ) {
+	bool stepCreatures( worldMaps_t& world, const std::vector< float >& hydroDepth, uint32_t hydroW, forestSystem_t& forest, float dtSec, float simSpeed, uint32_t frameSeed ) {
 		if ( simSpeed <= 0.0f ) return false;
-		float dt	= std::min( dtSec, 0.05f ) * simSpeed;
+		float dt = std::min( dtSec, 0.05f ) * simSpeed;
 		bool plantedNew = false;
 		std::mt19937 rng( frameSeed ^ 0x71D3A49u );
 		std::uniform_real_distribution< float > u01( 0.0f, 1.0f );
@@ -119,10 +113,7 @@ struct creatureSystem_t {
 			if ( tr.growthStage >= 6 ) {
 				float ang = u01( rng ) * 6.28318f;
 				float rad = 0.008f + u01( rng ) * 0.015f;
-				tubers.push_back(
-				    { glm::vec3( std::clamp( tr.basePos.x + std::cos( ang ) * rad, -0.46f, 0.46f ), tr.basePos.y - 0.004f,
-						 std::clamp( tr.basePos.z + std::sin( ang ) * rad, -0.46f, 0.46f ) ),
-				      0.8f, false } );
+				tubers.push_back( { glm::vec3( std::clamp( tr.basePos.x + std::cos( ang ) * rad, -0.46f, 0.46f ), tr.basePos.y - 0.004f, std::clamp( tr.basePos.z + std::sin( ang ) * rad, -0.46f, 0.46f ) ), 0.8f, false } );
 			}
 		}
 
@@ -133,10 +124,8 @@ struct creatureSystem_t {
 				// DIGGER: Gradient ascent on subsurface tuber scent grid
 				int sx = std::clamp( int( ( cr.pos.x + 0.5f ) * float( SCENT_N ) ), 1, int( SCENT_N ) - 2 );
 				int sz = std::clamp( int( ( cr.pos.z + 0.5f ) * float( SCENT_N ) ), 1, int( SCENT_N ) - 2 );
-				float gX =
-				    scentGrid[ size_t( sz ) * SCENT_N + size_t( sx + 1 ) ] - scentGrid[ size_t( sz ) * SCENT_N + size_t( sx - 1 ) ];
-				float gZ =
-				    scentGrid[ size_t( sz + 1 ) * SCENT_N + size_t( sx ) ] - scentGrid[ size_t( sz - 1 ) * SCENT_N + size_t( sx ) ];
+				float gX = scentGrid[ size_t( sz ) * SCENT_N + size_t( sx + 1 ) ] - scentGrid[ size_t( sz ) * SCENT_N + size_t( sx - 1 ) ];
+				float gZ = scentGrid[ size_t( sz + 1 ) * SCENT_N + size_t( sx ) ] - scentGrid[ size_t( sz - 1 ) * SCENT_N + size_t( sx ) ];
 				glm::vec2 steer( gX, gZ );
 				if ( glm::length( steer ) > 1e-4f )
 					steer = glm::normalize( steer );
@@ -148,17 +137,14 @@ struct creatureSystem_t {
 				cr.pos.x = std::clamp( cr.pos.x + cr.vel.x * dt, -0.47f, 0.47f );
 				cr.pos.z = std::clamp( cr.pos.z + cr.vel.z * dt, -0.47f, 0.47f );
 
-				uint32_t gx = uint32_t(
-				    std::clamp( int( ( cr.pos.x + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 0, int( worldMaps_t::DIM_XZ ) - 1 ) );
-				uint32_t gz = uint32_t(
-				    std::clamp( int( ( cr.pos.z + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 0, int( worldMaps_t::DIM_XZ ) - 1 ) );
+				uint32_t gx = uint32_t( std::clamp( int( ( cr.pos.x + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 0, int( worldMaps_t::DIM_XZ ) - 1 ) );
+				uint32_t gz = uint32_t( std::clamp( int( ( cr.pos.z + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 0, int( worldMaps_t::DIM_XZ ) - 1 ) );
 				cr.pos.y = world.exactSurfY[ world.idx( gx, gz ) ] / 256.0f;
 
 				for ( auto& tb : tubers ) {
-					if ( !tb.harvested &&
-					     glm::distance( glm::vec2( cr.pos.x, cr.pos.z ), glm::vec2( tb.pos.x, tb.pos.z ) ) < 0.012f ) {
-						tb.harvested	  = true;
-						cr.seedPayload	  = 1.0f;
+					if ( !tb.harvested && glm::distance( glm::vec2( cr.pos.x, cr.pos.z ), glm::vec2( tb.pos.x, tb.pos.z ) ) < 0.012f ) {
+						tb.harvested = true;
+						cr.seedPayload = 1.0f;
 						cr.carriedSpecies = 0u;
 						break;
 					}
@@ -167,29 +153,26 @@ struct creatureSystem_t {
 					if ( forest.trySpawnTree( world, cr.pos.x + 0.5f, cr.pos.z + 0.5f, 0.22f, rng, true ) ) {
 						for ( int fz = -6; fz <= 6; ++fz )
 							for ( int fx = -6; fx <= 6; ++fx ) {
-								size_t fi = world.idx(
-								    uint32_t( std::clamp( int( gx ) + fx, 0, int( worldMaps_t::DIM_XZ ) - 1 ) ),
-								    uint32_t( std::clamp( int( gz ) + fz, 0, int( worldMaps_t::DIM_XZ ) - 1 ) ) );
+								size_t fi = world.idx( uint32_t( std::clamp( int( gx ) + fx, 0, int( worldMaps_t::DIM_XZ ) - 1 ) ), uint32_t( std::clamp( int( gz ) + fz, 0, int( worldMaps_t::DIM_XZ ) - 1 ) ) );
 								world.soilFertility[ fi ] = std::min( 1.45f, world.soilFertility[ fi ] + 0.18f );
 							}
 						cr.seedPayload = 0.0f;
-						plantedNew     = true;
+						plantedNew = true;
 					}
 				}
 			} else if ( cr.guild == 1u ) {
 				// FLIER: Pollinate canopies, eat ripe berries, and disperse seeds across ridges
-				glm::vec3 target =
-				    cr.pos + glm::vec3( std::cos( cr.phase * 0.12f ) * 0.05f, 0.0f, std::sin( cr.phase * 0.12f ) * 0.05f );
+				glm::vec3 target = cr.pos + glm::vec3( std::cos( cr.phase * 0.12f ) * 0.05f, 0.0f, std::sin( cr.phase * 0.12f ) * 0.05f );
 				bool hasFruitTarget = false;
 				for ( auto& fr : forest.fruits ) {
 					if ( fr.eaten ) continue;
 					float d = glm::distance( cr.pos, fr.pos );
 					if ( d < 0.14f ) {
-						target	       = fr.pos;
+						target = fr.pos;
 						hasFruitTarget = true;
 						if ( d < 0.012f ) {
-							fr.eaten	  = true;
-							cr.seedPayload	  = 1.0f;
+							fr.eaten = true;
+							cr.seedPayload = 1.0f;
 							cr.carriedSpecies = fr.species;
 						}
 						break;
@@ -197,13 +180,13 @@ struct creatureSystem_t {
 				}
 				if ( !hasFruitTarget && !forest.trees.empty() ) {
 					const auto& tr = forest.trees[ size_t( cr.phase * 0.08f ) % forest.trees.size() ];
-					target	       = tr.basePos + glm::vec3( 0.0f, 0.0045f * float( tr.growthStage ), 0.0f );
+					target = tr.basePos + glm::vec3( 0.0f, 0.0045f * float( tr.growthStage ), 0.0f );
 					if ( glm::distance( cr.pos, target ) < 0.025f ) {
 						const_cast< treeInstance_t& >( tr ).pollination = std::min( 1.0f, tr.pollination + dt * 0.4f );
 					}
 				}
 				glm::vec3 desired = glm::normalize( target - cr.pos + glm::vec3( 1e-5f ) ) * 0.020f;
-				cr.vel		  = glm::mix( cr.vel, desired, 0.08f );
+				cr.vel = glm::mix( cr.vel, desired, 0.08f );
 				cr.pos += cr.vel * dt;
 				cr.pos.x = std::clamp( cr.pos.x, -0.48f, 0.48f );
 				cr.pos.z = std::clamp( cr.pos.z, -0.48f, 0.48f );
@@ -211,49 +194,40 @@ struct creatureSystem_t {
 
 				if ( cr.seedPayload > 0.0f && u01( rng ) < dt * 0.45f && forest.trees.size() < 165u ) {
 					if ( forest.trySpawnTree( world, cr.pos.x + 0.5f, cr.pos.z + 0.5f, 0.22f, rng, false ) ) {
-						uint32_t pgx = uint32_t( std::clamp( int( ( cr.pos.x + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 0,
-										     int( worldMaps_t::DIM_XZ ) - 1 ) );
-						uint32_t pgz = uint32_t( std::clamp( int( ( cr.pos.z + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 0,
-										     int( worldMaps_t::DIM_XZ ) - 1 ) );
+						uint32_t pgx = uint32_t( std::clamp( int( ( cr.pos.x + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 0, int( worldMaps_t::DIM_XZ ) - 1 ) );
+						uint32_t pgz = uint32_t( std::clamp( int( ( cr.pos.z + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 0, int( worldMaps_t::DIM_XZ ) - 1 ) );
 						for ( int fz = -6; fz <= 6; ++fz )
 							for ( int fx = -6; fx <= 6; ++fx ) {
-								size_t fi = world.idx(
-								    uint32_t( std::clamp( int( pgx ) + fx, 0, int( worldMaps_t::DIM_XZ ) - 1 ) ),
-								    uint32_t( std::clamp( int( pgz ) + fz, 0, int( worldMaps_t::DIM_XZ ) - 1 ) ) );
+								size_t fi = world.idx( uint32_t( std::clamp( int( pgx ) + fx, 0, int( worldMaps_t::DIM_XZ ) - 1 ) ), uint32_t( std::clamp( int( pgz ) + fz, 0, int( worldMaps_t::DIM_XZ ) - 1 ) ) );
 								world.soilFertility[ fi ] = std::min( 1.45f, world.soilFertility[ fi ] + 0.18f );
 							}
 						cr.seedPayload = 0.0f;
-						plantedNew     = true;
+						plantedNew = true;
 					}
 				}
 			} else {
 				// SWIMMER: Swim along stream channel & graze riparian banks
-				uint32_t gx = uint32_t(
-				    std::clamp( int( ( cr.pos.x + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 2, int( worldMaps_t::DIM_XZ ) - 3 ) );
-				uint32_t gz = uint32_t(
-				    std::clamp( int( ( cr.pos.z + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 2, int( worldMaps_t::DIM_XZ ) - 3 ) );
+				uint32_t gx = uint32_t( std::clamp( int( ( cr.pos.x + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 2, int( worldMaps_t::DIM_XZ ) - 3 ) );
+				uint32_t gz = uint32_t( std::clamp( int( ( cr.pos.z + 0.5f ) * float( worldMaps_t::DIM_XZ ) ), 2, int( worldMaps_t::DIM_XZ ) - 3 ) );
 				float bestD = -1.0f;
 				glm::vec2 bestDir( std::cos( cr.phase * 0.2f ), std::sin( cr.phase * 0.2f ) );
 				for ( int dz = -2; dz <= 2; ++dz ) {
 					for ( int dx = -2; dx <= 2; ++dx ) {
 						if ( dx == 0 && dz == 0 ) continue;
-						float wd =
-						    hydroDepth[ size_t( std::clamp( int( gz ) + dz, 0, int( worldMaps_t::DIM_XZ ) - 1 ) / 4 ) *
-								    hydroW +
-								size_t( std::clamp( int( gx ) + dx, 0, int( worldMaps_t::DIM_XZ ) - 1 ) / 4 ) ];
+						float wd = hydroDepth[ size_t( std::clamp( int( gz ) + dz, 0, int( worldMaps_t::DIM_XZ ) - 1 ) / 4 ) * hydroW + size_t( std::clamp( int( gx ) + dx, 0, int( worldMaps_t::DIM_XZ ) - 1 ) / 4 ) ];
 						if ( wd > bestD ) {
-							bestD	= wd;
+							bestD = wd;
 							bestDir = glm::normalize( glm::vec2( float( dx ), float( dz ) ) );
 						}
 					}
 				}
-				cr.vel.x  = glm::mix( cr.vel.x, bestDir.x * 0.026f, 0.14f );
-				cr.vel.z  = glm::mix( cr.vel.z, bestDir.y * 0.026f, 0.14f );
-				cr.pos.x  = std::clamp( cr.pos.x + cr.vel.x * dt, -0.47f, 0.47f );
-				cr.pos.z  = std::clamp( cr.pos.z + cr.vel.z * dt, -0.47f, 0.47f );
+				cr.vel.x = glm::mix( cr.vel.x, bestDir.x * 0.026f, 0.14f );
+				cr.vel.z = glm::mix( cr.vel.z, bestDir.y * 0.026f, 0.14f );
+				cr.pos.x = std::clamp( cr.pos.x + cr.vel.x * dt, -0.47f, 0.47f );
+				cr.pos.z = std::clamp( cr.pos.z + cr.vel.z * dt, -0.47f, 0.47f );
 				size_t ci = world.idx( gx, gz );
-				float wd  = hydroDepth[ size_t( gz / 4u ) * hydroW + size_t( gx / 4u ) ];
-				cr.pos.y  = ( world.exactSurfY[ ci ] + std::max( 0.05f, wd * 0.55f ) ) / 256.0f;
+				float wd = hydroDepth[ size_t( gz / 4u ) * hydroW + size_t( gx / 4u ) ];
+				cr.pos.y = ( world.exactSurfY[ ci ] + std::max( 0.05f, wd * 0.55f ) ) / 256.0f;
 			}
 		}
 
@@ -275,9 +249,7 @@ struct creatureSystem_t {
 
 		for ( const auto& cr : creatures ) {
 			if ( hideGround && cr.guild != 0u ) continue;
-			glm::vec3 fwd = ( glm::length( glm::vec2( cr.vel.x, cr.vel.z ) ) > 1e-5f )
-					    ? glm::normalize( glm::vec3( cr.vel.x, 0.0f, cr.vel.z ) )
-					    : glm::vec3( 1.0f, 0.0f, 0.0f );
+			glm::vec3 fwd = ( glm::length( glm::vec2( cr.vel.x, cr.vel.z ) ) > 1e-5f ) ? glm::normalize( glm::vec3( cr.vel.x, 0.0f, cr.vel.z ) ) : glm::vec3( 1.0f, 0.0f, 0.0f );
 			glm::vec3 side( -fwd.z, 0.0f, fwd.x );
 			glm::vec3 up( 0.0f, 1.0f, 0.0f );
 
@@ -290,8 +262,8 @@ struct creatureSystem_t {
 				outVerts.push_back( { cr.pos - fwd * len - side * wid + up * 0.0012f, up, col * 0.9f } );
 			} else if ( cr.guild == 1u ) {
 				// Flier (bright azure/gold canopy bird with flapping wings)
-				float flap    = std::sin( cr.phase ) * 0.0032f;
-				float span    = 0.0065f;
+				float flap = std::sin( cr.phase ) * 0.0032f;
+				float span = 0.0065f;
 				glm::vec3 col = cr.seedPayload > 0.0f ? glm::vec3( 0.98f, 0.68f, 0.18f ) : glm::vec3( 0.26f, 0.72f, 0.96f );
 				outVerts.push_back( { cr.pos + fwd * 0.0045f, up, col * 1.15f } );
 				outVerts.push_back( { cr.pos - fwd * 0.0030f, up, col * 0.85f } );

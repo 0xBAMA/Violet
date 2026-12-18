@@ -13,15 +13,15 @@ layout( push_constant ) uniform PushConstants {
 pc;
 
 void main() {
-	ivec2 px   = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 px = ivec2( gl_GlobalInvocationID.xy );
 	ivec2 size = imageSize( drawImg );
 	if ( px.x >= size.x || px.y >= size.y ) return;
 
-	vec4 curr  = imageLoad( drawImg, px );
+	vec4 curr = imageLoad( drawImg, px );
 	bool reset = ( pc.param1 & 1u ) != 0u;
-	vec4 prev  = reset ? curr : imageLoad( accumImg, px );
+	vec4 prev = reset ? curr : imageLoad( accumImg, px );
 
-	float alpha   = clamp( uintBitsToFloat( pc.param0 ), 0.001, 1.0 );
+	float alpha = clamp( uintBitsToFloat( pc.param0 ), 0.001, 1.0 );
 	vec4 resolved = reset ? curr : mix( prev, curr, alpha );
 
 	imageStore( accumImg, px, resolved );

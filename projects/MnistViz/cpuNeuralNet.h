@@ -60,7 +60,7 @@ inline const char* activationName( activationType_e act ) {
 }
 
 struct nnLayer_t {
-	uint32_t inputSize  = 0;
+	uint32_t inputSize = 0;
 	uint32_t outputSize = 0;
 	std::vector< float > weights;
 	std::vector< float > weightMomentum;
@@ -70,9 +70,9 @@ struct nnLayer_t {
 	std::vector< float > biasVel;
 
 	void init( uint32_t inSize, uint32_t outSize, uint32_t seed = 1337u, bool useXavier = false ) {
-		inputSize  = inSize;
+		inputSize = inSize;
 		outputSize = outSize;
-		size_t n   = size_t( inSize ) * size_t( outSize );
+		size_t n = size_t( inSize ) * size_t( outSize );
 		weights.resize( n );
 		weightMomentum.assign( n, 0.0f );
 		weightVel.assign( n, 0.0f );
@@ -108,7 +108,7 @@ struct threadScratch_t {
 		gradWeights.resize( count );
 		gradBiases.resize( count );
 		for ( size_t i = 0; i < count; ++i ) {
-			uint32_t inDim	= topology[ i ];
+			uint32_t inDim = topology[ i ];
 			uint32_t outDim = topology[ i + 1 ];
 			preActivations[ i ].assign( outDim, 0.0f );
 			activations[ i ].assign( outDim, 0.0f );
@@ -116,7 +116,7 @@ struct threadScratch_t {
 			gradWeights[ i ].assign( size_t( inDim ) * size_t( outDim ), 0.0f );
 			gradBiases[ i ].assign( outDim, 0.0f );
 		}
-		lossAccum    = 0.0f;
+		lossAccum = 0.0f;
 		correctAccum = 0u;
 	}
 
@@ -125,22 +125,22 @@ struct threadScratch_t {
 			std::fill( gw.begin(), gw.end(), 0.0f );
 		for ( auto& gb : gradBiases )
 			std::fill( gb.begin(), gb.end(), 0.0f );
-		lossAccum    = 0.0f;
+		lossAccum = 0.0f;
 		correctAccum = 0u;
 	}
 };
 
 struct cpuNeuralNet_t {
-	float dropoutRate	   = 0.0f;
-	float labelSmoothing	   = 0.05f;
-	bool augmentData	   = true;
-	optimizerType_e optimizer  = optimizerType_e::SGD_MOMENTUM;
-	uint64_t adamStep	   = 0;
-	float learningRate	   = 0.005f;
-	float momentum		   = 0.90f;
-	float weightDecay	   = 0.0001f;
+	float dropoutRate = 0.0f;
+	float labelSmoothing = 0.05f;
+	bool augmentData = true;
+	optimizerType_e optimizer = optimizerType_e::SGD_MOMENTUM;
+	uint64_t adamStep = 0;
+	float learningRate = 0.005f;
+	float momentum = 0.90f;
+	float weightDecay = 0.0001f;
 	activationType_e hiddenAct = activationType_e::RELU;
-	uint32_t workerCount	   = 4u;
+	uint32_t workerCount = 4u;
 
 	std::vector< uint32_t > topology = { 784u, 256u, 10u };
 	std::vector< nnLayer_t > layers;
@@ -152,15 +152,15 @@ struct cpuNeuralNet_t {
 	std::mutex poolMtx;
 	std::condition_variable cvStart;
 	std::condition_variable cvDone;
-	uint64_t jobGeneration		= 0;
-	uint32_t activeJobWorkers	= 0;
-	uint32_t completedJobWorkers	= 0;
+	uint64_t jobGeneration = 0;
+	uint32_t activeJobWorkers = 0;
+	uint32_t completedJobWorkers = 0;
 	const mnistSample_t* jobSamples = nullptr;
-	const uint32_t* jobIndices	= nullptr;
-	size_t jobDatasetSize		= 0;
-	size_t jobStartCursor		= 0;
-	size_t jobBatchCount		= 0;
-	bool jobEvalMode		= false;
+	const uint32_t* jobIndices = nullptr;
+	size_t jobDatasetSize = 0;
+	size_t jobStartCursor = 0;
+	size_t jobBatchCount = 0;
+	bool jobEvalMode = false;
 
 	cpuNeuralNet_t() {
 		uint32_t hw = std::thread::hardware_concurrency();
@@ -183,8 +183,7 @@ struct cpuNeuralNet_t {
 	void ensurePoolSize( uint32_t desiredThreads ) {
 		uint32_t maxHw = std::max( 1u, std::thread::hardware_concurrency() );
 		desiredThreads = std::clamp( desiredThreads, 1u, maxHw );
-		if ( desiredThreads == workerCount && threadScratch.size() == desiredThreads &&
-		     workers.size() == size_t( desiredThreads > 1 ? desiredThreads - 1 : 0 ) ) {
+		if ( desiredThreads == workerCount && threadScratch.size() == desiredThreads && workers.size() == size_t( desiredThreads > 1 ? desiredThreads - 1 : 0 ) ) {
 			return;
 		}
 
@@ -247,8 +246,8 @@ struct cpuNeuralNet_t {
 
 	void init( std::vector< uint32_t > dims = { 784u, 256u, 10u } ) {
 		if ( dims.size() < 2 ) dims = { 784u, 256u, 10u };
-		adamStep     = 0;
-		topology     = std::move( dims );
+		adamStep = 0;
+		topology = std::move( dims );
 		size_t count = topology.size() - 1;
 		layers.resize( count );
 		preActivations.resize( count );
@@ -295,11 +294,11 @@ struct cpuNeuralNet_t {
 			case activationType_e::SIGMOID:
 				return a * ( 1.0f - a );
 			case activationType_e::GELU: {
-				float z2    = z * z;
-				float u	    = std::clamp( 0.7978845608f * ( z + 0.044715f * z * z2 ), -20.0f, 20.0f );
-				float th    = std::tanh( u );
+				float z2 = z * z;
+				float u = std::clamp( 0.7978845608f * ( z + 0.044715f * z * z2 ), -20.0f, 20.0f );
+				float th = std::tanh( u );
 				float sech2 = 1.0f - th * th;
-				float du    = 0.7978845608f * ( 1.0f + 0.134145f * z2 );
+				float du = 0.7978845608f * ( 1.0f + 0.134145f * z2 );
 				return 0.5f * ( 1.0f + th ) + 0.5f * z * sech2 * du;
 			}
 			default:
@@ -307,22 +306,21 @@ struct cpuNeuralNet_t {
 		}
 	}
 
-	static void forwardLinear( const nnLayer_t& layer, std::span< const float > input, std::span< float > preOut, std::span< float > actOut,
-				   bool isHidden, activationType_e actType ) {
+	static void forwardLinear( const nnLayer_t& layer, std::span< const float > input, std::span< float > preOut, std::span< float > actOut, bool isHidden, activationType_e actType ) {
 		std::copy( layer.biases.begin(), layer.biases.end(), preOut.begin() );
 		const uint32_t outDim = layer.outputSize;
-		float* dst	      = preOut.data();
+		float* dst = preOut.data();
 		for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
 			const float x = input[ j ];
 			if ( x == 0.0f ) continue;
 			const float* wRow = &layer.weights[ size_t( j ) * outDim ];
-			uint32_t i	  = 0;
+			uint32_t i = 0;
 #if defined( __AVX2__ )
 			const __m256 vx = _mm256_set1_ps( x );
 			for ( ; i + 8u <= outDim; i += 8u ) {
 				__m256 acc = _mm256_loadu_ps( dst + i );
-				__m256 wv  = _mm256_loadu_ps( wRow + i );
-				acc	   = _mm256_fmadd_ps( vx, wv, acc );
+				__m256 wv = _mm256_loadu_ps( wRow + i );
+				acc = _mm256_fmadd_ps( vx, wv, acc );
 				_mm256_storeu_ps( dst + i, acc );
 			}
 #endif
@@ -341,7 +339,7 @@ struct cpuNeuralNet_t {
 
 	static void softmax( std::span< float > logits ) {
 		float maxVal = *std::max_element( logits.begin(), logits.end() );
-		float sum    = 0.0f;
+		float sum = 0.0f;
 		for ( float& v : logits ) {
 			v = std::exp( v - maxVal );
 			sum += v;
@@ -352,29 +350,28 @@ struct cpuNeuralNet_t {
 		}
 	}
 
-	static void accumulateBackward( const nnLayer_t& layer, std::span< const float > input, std::span< const float > outGrad,
-					std::span< float > inGrad, std::span< float > gradW, std::span< float > gradB ) {
+	static void accumulateBackward( const nnLayer_t& layer, std::span< const float > input, std::span< const float > outGrad, std::span< float > inGrad, std::span< float > gradW, std::span< float > gradB ) {
 		const uint32_t outDim = layer.outputSize;
-		const float* ogPtr    = outGrad.data();
+		const float* ogPtr = outGrad.data();
 
 		if ( !inGrad.empty() ) {
 			for ( uint32_t j = 0; j < layer.inputSize; ++j ) {
 				const float* wRow = &layer.weights[ size_t( j ) * outDim ];
-				float acc	  = 0.0f;
-				uint32_t i	  = 0;
+				float acc = 0.0f;
+				uint32_t i = 0;
 #if defined( __AVX2__ )
 				__m256 vsum = _mm256_setzero_ps();
 				for ( ; i + 8u <= outDim; i += 8u ) {
 					__m256 gv = _mm256_loadu_ps( ogPtr + i );
 					__m256 wv = _mm256_loadu_ps( wRow + i );
-					vsum	  = _mm256_fmadd_ps( gv, wv, vsum );
+					vsum = _mm256_fmadd_ps( gv, wv, vsum );
 				}
 				__m128 hi = _mm256_extractf128_ps( vsum, 1 );
 				__m128 lo = _mm256_castps256_ps128( vsum );
 				__m128 s4 = _mm_add_ps( lo, hi );
 				__m128 s2 = _mm_add_ps( s4, _mm_movehl_ps( s4, s4 ) );
 				__m128 s1 = _mm_add_ss( s2, _mm_shuffle_ps( s2, s2, 1 ) );
-				acc	  = _mm_cvtss_f32( s1 );
+				acc = _mm_cvtss_f32( s1 );
 #endif
 				for ( ; i < outDim; ++i ) {
 					acc += ogPtr[ i ] * wRow[ i ];
@@ -387,13 +384,13 @@ struct cpuNeuralNet_t {
 			const float x = input[ j ];
 			if ( x == 0.0f ) continue;
 			float* gwRow = &gradW[ size_t( j ) * outDim ];
-			uint32_t i   = 0;
+			uint32_t i = 0;
 #if defined( __AVX2__ )
 			const __m256 vx = _mm256_set1_ps( x );
 			for ( ; i + 8u <= outDim; i += 8u ) {
 				__m256 gwv = _mm256_loadu_ps( gwRow + i );
-				__m256 gv  = _mm256_loadu_ps( ogPtr + i );
-				gwv	   = _mm256_fmadd_ps( gv, vx, gwv );
+				__m256 gv = _mm256_loadu_ps( ogPtr + i );
+				gwv = _mm256_fmadd_ps( gv, vx, gwv );
 				_mm256_storeu_ps( gwRow + i, gwv );
 			}
 #endif
@@ -454,9 +451,9 @@ struct cpuNeuralNet_t {
 		// 2. Combine elastic warp with subtle affine shift & rotation
 		float shiftX = nextF() * 1.25f;
 		float shiftY = nextF() * 1.25f;
-		float angle  = nextF() * 0.12f;
-		float cosA   = std::cos( angle );
-		float sinA   = std::sin( angle );
+		float angle = nextF() * 0.12f;
+		float cosA = std::cos( angle );
+		float sinA = std::sin( angle );
 
 		for ( int y = 0; y < 28; ++y ) {
 			float dy = float( y ) - 13.5f;
@@ -464,15 +461,13 @@ struct cpuNeuralNet_t {
 				float dx = float( x ) - 13.5f;
 				float sx = 13.5f + dx * cosA - dy * sinA + shiftX + fieldX[ y * 28 + x ];
 				float sy = 13.5f + dx * sinA + dy * cosA + shiftY + fieldY[ y * 28 + x ];
-				int x0	 = int( std::floor( sx ) );
-				int y0	 = int( std::floor( sy ) );
+				int x0 = int( std::floor( sx ) );
+				int y0 = int( std::floor( sy ) );
 				float fx = sx - float( x0 );
 				float fy = sy - float( y0 );
-				auto at	 = [ & ]( int ix, int iy ) -> float {
-					 return ( ix >= 0 && ix < 28 && iy >= 0 && iy < 28 ) ? src[ size_t( iy * 28 + ix ) ] : 0.0f;
-				};
-				float v0	  = std::lerp( at( x0, y0 ), at( x0 + 1, y0 ), fx );
-				float v1	  = std::lerp( at( x0, y0 + 1 ), at( x0 + 1, y0 + 1 ), fx );
+				auto at = [ & ]( int ix, int iy ) -> float { return ( ix >= 0 && ix < 28 && iy >= 0 && iy < 28 ) ? src[ size_t( iy * 28 + ix ) ] : 0.0f; };
+				float v0 = std::lerp( at( x0, y0 ), at( x0 + 1, y0 ), fx );
+				float v1 = std::lerp( at( x0, y0 + 1 ), at( x0 + 1, y0 + 1 ), fx );
 				dst[ y * 28 + x ] = std::lerp( v0, v1, fy );
 			}
 		}
@@ -484,17 +479,17 @@ struct cpuNeuralNet_t {
 			ts.zeroGrads();
 		} else {
 			ts.correctAccum = 0u;
-			ts.lossAccum	= 0.0f;
+			ts.lossAccum = 0.0f;
 		}
 
 		size_t start = ( jobBatchCount * size_t( tid ) ) / size_t( numWorkers );
-		size_t end   = ( jobBatchCount * size_t( tid + 1 ) ) / size_t( numWorkers );
+		size_t end = ( jobBatchCount * size_t( tid + 1 ) ) / size_t( numWorkers );
 		size_t lastL = layers.size() - 1;
 
 		for ( size_t k = start; k < end; ++k ) {
-			size_t rawIdx		    = ( jobStartCursor + k ) % jobDatasetSize;
+			size_t rawIdx = ( jobStartCursor + k ) % jobDatasetSize;
 			const mnistSample_t& sample = jobSamples[ jobIndices ? jobIndices[ rawIdx ] : rawIdx ];
-			uint32_t augSeed	    = uint32_t( ( rawIdx + 1u ) * 747796405u + adamStep * 2891336453u + tid * 1337u );
+			uint32_t augSeed = uint32_t( ( rawIdx + 1u ) * 747796405u + adamStep * 2891336453u + tid * 1337u );
 			std::array< float, 28 * 28 > augPix{};
 			const float* inPix = sample.pixels.data();
 			if ( !jobEvalMode && augmentData ) {
@@ -503,8 +498,7 @@ struct cpuNeuralNet_t {
 			}
 
 			for ( size_t l = 0; l < layers.size(); ++l ) {
-				std::span< const float > in =
-				    ( l == 0 ) ? std::span< const float >( inPix, 784u ) : std::span< const float >( ts.activations[ l - 1 ] );
+				std::span< const float > in = ( l == 0 ) ? std::span< const float >( inPix, 784u ) : std::span< const float >( ts.activations[ l - 1 ] );
 				bool isHidden = ( l < lastL );
 				forwardLinear( layers[ l ], in, ts.preActivations[ l ], ts.activations[ l ], isHidden, hiddenAct );
 			}
@@ -525,18 +519,14 @@ struct cpuNeuralNet_t {
 			ts.lossAccum += -std::log( std::max( 1e-10f, outProb[ sample.label ] ) );
 
 			for ( int l = int( lastL ); l >= 0; --l ) {
-				std::span< const float > in =
-				    ( l == 0 ) ? std::span< const float >( inPix, 784u ) : std::span< const float >( ts.activations[ l - 1 ] );
+				std::span< const float > in = ( l == 0 ) ? std::span< const float >( inPix, 784u ) : std::span< const float >( ts.activations[ l - 1 ] );
 				std::span< float > prevGrad = ( l > 0 ) ? std::span< float >( ts.gradients[ l - 1 ] ) : std::span< float >{};
 				accumulateBackward( layers[ l ], in, ts.gradients[ l ], prevGrad, ts.gradWeights[ l ], ts.gradBiases[ l ] );
 				if ( l > 0 ) {
 					const auto& prevPre = ts.preActivations[ l - 1 ];
 					const auto& prevAct = ts.activations[ l - 1 ];
 					for ( uint32_t i = 0; i < prevGrad.size(); ++i ) {
-						prevGrad[ i ] =
-						    ( dropoutRate > 0.001f && prevAct[ i ] == 0.0f )
-							? 0.0f
-							: ( prevGrad[ i ] * evalActivationDeriv( prevPre[ i ], prevAct[ i ], hiddenAct ) );
+						prevGrad[ i ] = ( dropoutRate > 0.001f && prevAct[ i ] == 0.0f ) ? 0.0f : ( prevGrad[ i ] * evalActivationDeriv( prevPre[ i ], prevAct[ i ], hiddenAct ) );
 					}
 				}
 			}
@@ -550,13 +540,13 @@ struct cpuNeuralNet_t {
 
 		{
 			std::lock_guard lk( poolMtx );
-			jobSamples	    = testSet.data();
-			jobIndices	    = nullptr;
-			jobDatasetSize	    = testSet.size();
-			jobStartCursor	    = 0;
-			jobBatchCount	    = testSet.size();
-			jobEvalMode	    = true;
-			activeJobWorkers    = activeThreads;
+			jobSamples = testSet.data();
+			jobIndices = nullptr;
+			jobDatasetSize = testSet.size();
+			jobStartCursor = 0;
+			jobBatchCount = testSet.size();
+			jobEvalMode = true;
+			activeJobWorkers = activeThreads;
 			completedJobWorkers = 0;
 			jobGeneration++;
 		}
@@ -575,7 +565,7 @@ struct cpuNeuralNet_t {
 		}
 
 		uint32_t totalCorrect = 0u;
-		float totalLoss	      = 0.0f;
+		float totalLoss = 0.0f;
 		for ( uint32_t t = 0; t < activeThreads; ++t ) {
 			totalCorrect += threadScratch[ t ].correctAccum;
 			totalLoss += threadScratch[ t ].lossAccum;
@@ -584,20 +574,19 @@ struct cpuNeuralNet_t {
 		return { totalCorrect, totalLoss / float( denom ) };
 	}
 
-	float trainBatch( std::span< const mnistSample_t > trainSet, size_t startCursor, size_t batchSize,
-			  std::span< const uint32_t > indices = {} ) {
+	float trainBatch( std::span< const mnistSample_t > trainSet, size_t startCursor, size_t batchSize, std::span< const uint32_t > indices = {} ) {
 		if ( trainSet.empty() || batchSize == 0 || layers.empty() ) return 0.0f;
 		uint32_t activeThreads = std::min< uint32_t >( workerCount, uint32_t( batchSize ) );
 		ensurePoolSize( workerCount );
 
 		{
 			std::lock_guard lk( poolMtx );
-			jobSamples	    = trainSet.data();
-			jobDatasetSize	    = trainSet.size();
-			jobStartCursor	    = startCursor;
-			jobBatchCount	    = batchSize;
-			jobEvalMode	    = false;
-			activeJobWorkers    = activeThreads;
+			jobSamples = trainSet.data();
+			jobDatasetSize = trainSet.size();
+			jobStartCursor = startCursor;
+			jobBatchCount = batchSize;
+			jobEvalMode = false;
+			activeJobWorkers = activeThreads;
 			completedJobWorkers = 0;
 			jobGeneration++;
 		}
@@ -615,36 +604,36 @@ struct cpuNeuralNet_t {
 			}
 		}
 
-		float invBatch	= 1.0f / float( batchSize );
+		float invBatch = 1.0f / float( batchSize );
 		float totalLoss = 0.0f;
 		for ( uint32_t t = 0; t < activeThreads; ++t ) {
 			totalLoss += threadScratch[ t ].lossAccum;
 		}
 
 		for ( size_t l = 0; l < layers.size(); ++l ) {
-			auto& layer	= layers[ l ];
-			size_t wCount	= layer.weights.size();
+			auto& layer = layers[ l ];
+			size_t wCount = layer.weights.size();
 			uint32_t outDim = layer.outputSize;
-			float* wPtr	= layer.weights.data();
-			float* wmPtr	= layer.weightMomentum.data();
+			float* wPtr = layer.weights.data();
+			float* wmPtr = layer.weightMomentum.data();
 
 			size_t idx = 0;
 #if defined( __AVX2__ )
 			const __m256 vInvBatch = _mm256_set1_ps( invBatch );
-			const __m256 vDecay    = _mm256_set1_ps( weightDecay );
-			const __m256 vMom      = _mm256_set1_ps( momentum );
-			const __m256 vLr       = _mm256_set1_ps( learningRate );
+			const __m256 vDecay = _mm256_set1_ps( weightDecay );
+			const __m256 vMom = _mm256_set1_ps( momentum );
+			const __m256 vLr = _mm256_set1_ps( learningRate );
 
 			for ( ; idx + 8 <= wCount; idx += 8 ) {
 				__m256 vgSum = _mm256_setzero_ps();
 				for ( uint32_t t = 0; t < activeThreads; ++t ) {
 					vgSum = _mm256_add_ps( vgSum, _mm256_loadu_ps( threadScratch[ t ].gradWeights[ l ].data() + idx ) );
 				}
-				__m256 vw    = _mm256_loadu_ps( wPtr + idx );
-				__m256 vwm   = _mm256_loadu_ps( wmPtr + idx );
+				__m256 vw = _mm256_loadu_ps( wPtr + idx );
+				__m256 vwm = _mm256_loadu_ps( wmPtr + idx );
 				__m256 vgrad = _mm256_fmadd_ps( vgSum, vInvBatch, _mm256_mul_ps( vDecay, vw ) );
-				vwm	     = _mm256_fmadd_ps( vMom, vwm, _mm256_mul_ps( vLr, vgrad ) );
-				vw	     = _mm256_sub_ps( vw, vwm );
+				vwm = _mm256_fmadd_ps( vMom, vwm, _mm256_mul_ps( vLr, vgrad ) );
+				vw = _mm256_sub_ps( vw, vwm );
 				_mm256_storeu_ps( wmPtr + idx, vwm );
 				_mm256_storeu_ps( wPtr + idx, vw );
 			}
@@ -654,7 +643,7 @@ struct cpuNeuralNet_t {
 				for ( uint32_t t = 0; t < activeThreads; ++t ) {
 					gSum += threadScratch[ t ].gradWeights[ l ][ idx ];
 				}
-				float grad   = gSum * invBatch + weightDecay * wPtr[ idx ];
+				float grad = gSum * invBatch + weightDecay * wPtr[ idx ];
 				wmPtr[ idx ] = momentum * wmPtr[ idx ] + learningRate * grad;
 				wPtr[ idx ] -= wmPtr[ idx ];
 			}
@@ -664,7 +653,7 @@ struct cpuNeuralNet_t {
 				for ( uint32_t t = 0; t < activeThreads; ++t ) {
 					bSum += threadScratch[ t ].gradBiases[ l ][ i ];
 				}
-				float grad		= bSum * invBatch;
+				float grad = bSum * invBatch;
 				layer.biasMomentum[ i ] = momentum * layer.biasMomentum[ i ] + learningRate * grad;
 				layer.biases[ i ] -= layer.biasMomentum[ i ];
 			}
@@ -676,17 +665,16 @@ struct cpuNeuralNet_t {
 	struct esResult_t {
 		uint32_t bestSeed = 0u;
 		uint32_t bestHits = 0u;
-		float bestLoss	  = 1e9f;
+		float bestLoss = 1e9f;
 	};
 
-	esResult_t esSearchParallel( std::span< const mnistSample_t > testSet, size_t probeOffset, size_t probeCount, int numCandidates,
-				     float jitterStd, uint32_t baseSeed ) {
+	esResult_t esSearchParallel( std::span< const mnistSample_t > testSet, size_t probeOffset, size_t probeCount, int numCandidates, float jitterStd, uint32_t baseSeed ) {
 		esResult_t best{};
 		if ( testSet.empty() || layers.empty() || numCandidates <= 0 ) return best;
 
 		size_t evalCount = std::min( probeCount, testSet.size() );
-		size_t startOff	 = probeOffset % testSet.size();
-		uint32_t numT	 = std::min< uint32_t >( workerCount, uint32_t( numCandidates ) );
+		size_t startOff = probeOffset % testSet.size();
+		uint32_t numT = std::min< uint32_t >( workerCount, uint32_t( numCandidates ) );
 		ensurePoolSize( workerCount );
 
 		std::vector< esResult_t > threadBest( numT );
@@ -695,7 +683,7 @@ struct cpuNeuralNet_t {
 
 		auto workerFn = [ & ]( uint32_t tid ) {
 			int cStart = ( numCandidates * int( tid ) ) / int( numT );
-			int cEnd   = ( numCandidates * int( tid + 1 ) ) / int( numT );
+			int cEnd = ( numCandidates * int( tid + 1 ) ) / int( numT );
 			if ( cStart >= cEnd ) return;
 
 			std::vector< nnLayer_t > localLayers = layers;
@@ -716,14 +704,14 @@ struct cpuNeuralNet_t {
 
 				for ( size_t l = 0; l < localLayers.size(); ++l ) {
 					const float* srcW = layers[ l ].weights.data();
-					float* dstW	  = localLayers[ l ].weights.data();
-					size_t wn	  = localLayers[ l ].weights.size();
+					float* dstW = localLayers[ l ].weights.data();
+					size_t wn = localLayers[ l ].weights.size();
 					for ( size_t i = 0; i < wn; ++i )
 						dstW[ i ] = srcW[ i ] + dist( rng );
 
 					const float* srcB = layers[ l ].biases.data();
-					float* dstB	  = localLayers[ l ].biases.data();
-					size_t bn	  = localLayers[ l ].biases.size();
+					float* dstB = localLayers[ l ].biases.data();
+					size_t bn = localLayers[ l ].biases.size();
 					for ( size_t i = 0; i < bn; ++i )
 						dstB[ i ] = srcB[ i ] + dist( rng ) * 0.25f;
 				}
@@ -733,19 +721,17 @@ struct cpuNeuralNet_t {
 				for ( size_t k = 0; k < evalCount; ++k ) {
 					const auto& sample = testSet[ ( startOff + k ) % testSet.size() ];
 					for ( size_t l = 0; l < localLayers.size(); ++l ) {
-						std::span< const float > in = ( l == 0 ) ? std::span< const float >( sample.pixels )
-											 : std::span< const float >( localAct[ l - 1 ] );
+						std::span< const float > in = ( l == 0 ) ? std::span< const float >( sample.pixels ) : std::span< const float >( localAct[ l - 1 ] );
 						forwardLinear( localLayers[ l ], in, localPre[ l ], localAct[ l ], l < lastL, hiddenAct );
 					}
 					softmax( localAct[ lastL ] );
 					const auto& probs = localAct[ lastL ];
-					uint8_t pred	  = uint8_t( std::distance( probs.begin(), std::max_element( probs.begin(), probs.end() ) ) );
+					uint8_t pred = uint8_t( std::distance( probs.begin(), std::max_element( probs.begin(), probs.end() ) ) );
 					if ( pred == sample.label ) hits++;
 					lossSum += -std::log( std::max( 1e-10f, probs[ sample.label ] ) );
 				}
 				float avgL = lossSum / float( evalCount );
-				if ( localBest.bestSeed == 0u || hits > localBest.bestHits ||
-				     ( hits == localBest.bestHits && avgL < localBest.bestLoss ) ) {
+				if ( localBest.bestSeed == 0u || hits > localBest.bestHits || ( hits == localBest.bestHits && avgL < localBest.bestLoss ) ) {
 					localBest = { candSeed, hits, avgL };
 				}
 			}
@@ -772,24 +758,24 @@ struct cpuNeuralNet_t {
 		std::vector< uint32_t > topology;
 		std::vector< nnLayer_t > layers;
 		activationType_e hiddenAct = activationType_e::RELU;
-		optimizerType_e optimizer  = optimizerType_e::SGD_MOMENTUM;
-		float learningRate	   = 0.005f;
-		float momentum		   = 0.90f;
-		float weightDecay	   = 0.0001f;
-		float dropoutRate	   = 0.0f;
+		optimizerType_e optimizer = optimizerType_e::SGD_MOMENTUM;
+		float learningRate = 0.005f;
+		float momentum = 0.90f;
+		float weightDecay = 0.0001f;
+		float dropoutRate = 0.0f;
 	};
 
 	netSnapshot_t saveSnapshot() const { return { topology, layers, hiddenAct, optimizer, learningRate, momentum, weightDecay, dropoutRate }; }
 
 	void restoreSnapshot( const netSnapshot_t& s ) {
-		hiddenAct    = s.hiddenAct;
-		optimizer    = s.optimizer;
+		hiddenAct = s.hiddenAct;
+		optimizer = s.optimizer;
 		learningRate = s.learningRate;
-		momentum     = s.momentum;
-		weightDecay  = s.weightDecay;
-		dropoutRate  = s.dropoutRate;
-		topology     = s.topology;
-		layers	     = s.layers;
+		momentum = s.momentum;
+		weightDecay = s.weightDecay;
+		dropoutRate = s.dropoutRate;
+		topology = s.topology;
+		layers = s.layers;
 		size_t count = layers.size();
 		preActivations.resize( count );
 		activations.resize( count );
@@ -805,7 +791,7 @@ struct cpuNeuralNet_t {
 	uint8_t predict( std::span< const float > pixels ) {
 		for ( size_t l = 0; l < layers.size(); ++l ) {
 			std::span< const float > in = ( l == 0 ) ? pixels : std::span< const float >( activations[ l - 1 ] );
-			bool isHidden		    = ( l + 1 < layers.size() );
+			bool isHidden = ( l + 1 < layers.size() );
 			forwardLinear( layers[ l ], in, preActivations[ l ], activations[ l ], isHidden, hiddenAct );
 		}
 		softmax( activations.back() );
@@ -848,20 +834,20 @@ struct cpuNeuralNet_t {
 	bool addNeuronToLayer( size_t hiddenIdx, std::mt19937& rng, int strategy = -1, std::string* outDesc = nullptr ) {
 		// hiddenIdx is in [0 .. layers.size() - 2] (between layers[hiddenIdx] and layers[hiddenIdx + 1])
 		if ( hiddenIdx + 1 >= layers.size() || topology[ hiddenIdx + 1 ] >= 2048u ) return ( false );
-		auto& inL	= layers[ hiddenIdx ];
-		auto& outL	= layers[ hiddenIdx + 1 ];
+		auto& inL = layers[ hiddenIdx ];
+		auto& outL = layers[ hiddenIdx + 1 ];
 		uint32_t oldDim = inL.outputSize;
 		uint32_t newDim = oldDim + 1u;
 
 		int maxMode = ( inL.inputSize == 784u ) ? 3 : 2;
-		int mode    = ( strategy >= 0 && strategy <= maxMode ) ? strategy : std::uniform_int_distribution< int >( 0, maxMode )( rng );
+		int mode = ( strategy >= 0 && strategy <= maxMode ) ? strategy : std::uniform_int_distribution< int >( 0, maxMode )( rng );
 		if ( mode == 2 && inL.inputSize == 784u && strategy < 0 ) {
 			mode = std::uniform_int_distribution< int >( 2, 3 )( rng );
 		}
 		if ( oldDim < 2u && mode == 1 ) mode = 0;
 
-		bool xavier    = ( hiddenAct == activationType_e::TANH || hiddenAct == activationType_e::SIGMOID );
-		float scaleIn  = std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( inL.inputSize + newDim ) : inL.inputSize ) ) );
+		bool xavier = ( hiddenAct == activationType_e::TANH || hiddenAct == activationType_e::SIGMOID );
+		float scaleIn = std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( inL.inputSize + newDim ) : inL.inputSize ) ) );
 		float scaleOut = std::sqrt( 2.0f / float( std::max( 1u, xavier ? ( newDim + outL.outputSize ) : newDim ) ) );
 		std::normal_distribution< float > distIn( 0.0f, scaleIn * 0.5f );
 		std::normal_distribution< float > distOut( 0.0f, scaleOut * 0.5f );
@@ -889,13 +875,13 @@ struct cpuNeuralNet_t {
 			float alpha = std::uniform_real_distribution< float >( 0.25f, 0.75f )( rng );
 
 			for ( uint32_t j = 0; j < inL.inputSize; ++j ) {
-				float wA    = inL.weights[ size_t( j ) * oldDim + pA ];
-				float wB    = inL.weights[ size_t( j ) * oldDim + pB ];
+				float wA = inL.weights[ size_t( j ) * oldDim + pA ];
+				float wB = inL.weights[ size_t( j ) * oldDim + pB ];
 				newCol[ j ] = std::lerp( wA, wB, alpha ) + jitterIn( rng );
 			}
 			for ( uint32_t k = 0; k < outL.outputSize; ++k ) {
-				float wA    = outL.weights[ size_t( pA ) * outL.outputSize + k ];
-				float wB    = outL.weights[ size_t( pB ) * outL.outputSize + k ];
+				float wA = outL.weights[ size_t( pA ) * outL.outputSize + k ];
+				float wB = outL.weights[ size_t( pB ) * outL.outputSize + k ];
 				newRow[ k ] = ( std::lerp( wA, wB, alpha ) + jitterOut( rng ) ) * 0.75f;
 			}
 			newBias = std::lerp( inL.biases[ pA ], inL.biases[ pB ], alpha ) + std::normal_distribution< float >( 0.0f, 0.01f )( rng );
@@ -912,9 +898,9 @@ struct cpuNeuralNet_t {
 			for ( int y = 0; y < 28; ++y ) {
 				int srcY = ( ( y - dy ) % 28 + 28 ) % 28;
 				for ( int x = 0; x < 28; ++x ) {
-					int srcX       = ( ( x - dx ) % 28 + 28 ) % 28;
-					size_t dstJ    = size_t( y * 28 + x );
-					size_t srcJ    = size_t( srcY * 28 + srcX );
+					int srcX = ( ( x - dx ) % 28 + 28 ) % 28;
+					size_t dstJ = size_t( y * 28 + x );
+					size_t srcJ = size_t( srcY * 28 + srcX );
 					newCol[ dstJ ] = inL.weights[ srcJ * oldDim + srcIdx ] + jitterIn( rng );
 				}
 			}
@@ -948,7 +934,7 @@ struct cpuNeuralNet_t {
 			std::copy_n( &inL.weights[ size_t( j ) * oldDim ], oldDim, &nextInW[ size_t( j ) * newDim ] );
 			nextInW[ size_t( j ) * newDim + oldDim ] = newCol[ j ];
 		}
-		inL.weights    = std::move( nextInW );
+		inL.weights = std::move( nextInW );
 		inL.outputSize = newDim;
 		inL.biases.push_back( newBias );
 		inL.weightMomentum.assign( inL.weights.size(), 0.0f );
@@ -961,7 +947,7 @@ struct cpuNeuralNet_t {
 		for ( uint32_t k = 0; k < outL.outputSize; ++k ) {
 			nextOutW[ size_t( oldDim ) * outL.outputSize + k ] = newRow[ k ];
 		}
-		outL.weights   = std::move( nextOutW );
+		outL.weights = std::move( nextOutW );
 		outL.inputSize = newDim;
 		outL.weightMomentum.assign( outL.weights.size(), 0.0f );
 		outL.weightVel.assign( outL.weights.size(), 0.0f );
@@ -978,8 +964,8 @@ struct cpuNeuralNet_t {
 
 	bool removeNeuronAtIndex( size_t hiddenIdx, uint32_t drop ) {
 		if ( hiddenIdx + 1 >= layers.size() || topology[ hiddenIdx + 1 ] <= 4u ) return false;
-		auto& inL	= layers[ hiddenIdx ];
-		auto& outL	= layers[ hiddenIdx + 1 ];
+		auto& inL = layers[ hiddenIdx ];
+		auto& outL = layers[ hiddenIdx + 1 ];
 		uint32_t oldDim = inL.outputSize;
 		if ( drop >= oldDim ) return false;
 		uint32_t newDim = oldDim - 1u;
@@ -987,11 +973,11 @@ struct cpuNeuralNet_t {
 		std::vector< float > nextInW( size_t( inL.inputSize ) * newDim );
 		for ( uint32_t j = 0; j < inL.inputSize; ++j ) {
 			const float* srcRow = &inL.weights[ size_t( j ) * oldDim ];
-			float* dstRow	    = &nextInW[ size_t( j ) * newDim ];
+			float* dstRow = &nextInW[ size_t( j ) * newDim ];
 			if ( drop > 0u ) std::copy_n( srcRow, drop, dstRow );
 			if ( drop + 1u < oldDim ) std::copy_n( srcRow + drop + 1u, oldDim - drop - 1u, dstRow + drop );
 		}
-		inL.weights    = std::move( nextInW );
+		inL.weights = std::move( nextInW );
 		inL.outputSize = newDim;
 		inL.biases.erase( inL.biases.begin() + drop );
 		inL.weightMomentum.assign( inL.weights.size(), 0.0f );
@@ -1002,10 +988,9 @@ struct cpuNeuralNet_t {
 		std::vector< float > nextOutW( size_t( newDim ) * outL.outputSize );
 		if ( drop > 0u ) std::copy_n( outL.weights.data(), size_t( drop ) * outL.outputSize, nextOutW.data() );
 		if ( drop + 1u < oldDim ) {
-			std::copy_n( outL.weights.data() + size_t( drop + 1u ) * outL.outputSize, size_t( oldDim - drop - 1u ) * outL.outputSize,
-				     nextOutW.data() + size_t( drop ) * outL.outputSize );
+			std::copy_n( outL.weights.data() + size_t( drop + 1u ) * outL.outputSize, size_t( oldDim - drop - 1u ) * outL.outputSize, nextOutW.data() + size_t( drop ) * outL.outputSize );
 		}
-		outL.weights   = std::move( nextOutW );
+		outL.weights = std::move( nextOutW );
 		outL.inputSize = newDim;
 		outL.weightMomentum.assign( outL.weights.size(), 0.0f );
 		outL.weightVel.assign( outL.weights.size(), 0.0f );
@@ -1022,9 +1007,9 @@ struct cpuNeuralNet_t {
 
 	bool removeWeakestNeuronFromLayer( size_t hiddenIdx, std::mt19937& rng, float jitterBlend = 0.15f ) {
 		if ( hiddenIdx + 1 >= layers.size() || topology[ hiddenIdx + 1 ] <= 4u ) return false;
-		const auto& inL	  = layers[ hiddenIdx ];
-		const auto& outL  = layers[ hiddenIdx + 1 ];
-		uint32_t dim	  = inL.outputSize;
+		const auto& inL = layers[ hiddenIdx ];
+		const auto& outL = layers[ hiddenIdx + 1 ];
+		uint32_t dim = inL.outputSize;
 		uint32_t bestDrop = 0u;
 		float lowestScore = 1e30f;
 		std::uniform_real_distribution< float > noiseDist( 1.0f - jitterBlend, 1.0f + jitterBlend );
@@ -1035,7 +1020,7 @@ struct cpuNeuralNet_t {
 				float w = inL.weights[ size_t( j ) * dim + i ];
 				inNormSq += w * w;
 			}
-			float outNormSq	    = 0.0f;
+			float outNormSq = 0.0f;
 			const float* outRow = &outL.weights[ size_t( i ) * outL.outputSize ];
 			for ( uint32_t k = 0; k < outL.outputSize; ++k ) {
 				outNormSq += outRow[ k ] * outRow[ k ];
@@ -1043,7 +1028,7 @@ struct cpuNeuralNet_t {
 			float impact = std::sqrt( inNormSq * outNormSq ) * noiseDist( rng );
 			if ( impact < lowestScore ) {
 				lowestScore = impact;
-				bestDrop    = i;
+				bestDrop = i;
 			}
 		}
 		return removeNeuronAtIndex( hiddenIdx, bestDrop );
@@ -1051,8 +1036,8 @@ struct cpuNeuralNet_t {
 
 	bool removeNeuronFromLayer( size_t hiddenIdx, std::mt19937& rng ) {
 		if ( hiddenIdx + 1 >= layers.size() || topology[ hiddenIdx + 1 ] <= 4u ) return false;
-		auto& inL	= layers[ hiddenIdx ];
-		auto& outL	= layers[ hiddenIdx + 1 ];
+		auto& inL = layers[ hiddenIdx ];
+		auto& outL = layers[ hiddenIdx + 1 ];
 		uint32_t oldDim = inL.outputSize;
 		uint32_t newDim = oldDim - 1u;
 		std::uniform_int_distribution< uint32_t > pickDist( 0u, oldDim - 1u );
@@ -1061,11 +1046,11 @@ struct cpuNeuralNet_t {
 		std::vector< float > nextInW( size_t( inL.inputSize ) * newDim );
 		for ( uint32_t j = 0; j < inL.inputSize; ++j ) {
 			const float* srcRow = &inL.weights[ size_t( j ) * oldDim ];
-			float* dstRow	    = &nextInW[ size_t( j ) * newDim ];
+			float* dstRow = &nextInW[ size_t( j ) * newDim ];
 			if ( drop > 0u ) std::copy_n( srcRow, drop, dstRow );
 			if ( drop + 1u < oldDim ) std::copy_n( srcRow + drop + 1u, oldDim - drop - 1u, dstRow + drop );
 		}
-		inL.weights    = std::move( nextInW );
+		inL.weights = std::move( nextInW );
 		inL.outputSize = newDim;
 		inL.biases.erase( inL.biases.begin() + drop );
 		inL.weightMomentum.assign( inL.weights.size(), 0.0f );
@@ -1074,10 +1059,9 @@ struct cpuNeuralNet_t {
 		std::vector< float > nextOutW( size_t( newDim ) * outL.outputSize );
 		if ( drop > 0u ) std::copy_n( outL.weights.data(), size_t( drop ) * outL.outputSize, nextOutW.data() );
 		if ( drop + 1u < oldDim ) {
-			std::copy_n( outL.weights.data() + size_t( drop + 1u ) * outL.outputSize, size_t( oldDim - drop - 1u ) * outL.outputSize,
-				     nextOutW.data() + size_t( drop ) * outL.outputSize );
+			std::copy_n( outL.weights.data() + size_t( drop + 1u ) * outL.outputSize, size_t( oldDim - drop - 1u ) * outL.outputSize, nextOutW.data() + size_t( drop ) * outL.outputSize );
 		}
-		outL.weights   = std::move( nextOutW );
+		outL.weights = std::move( nextOutW );
 		outL.inputSize = newDim;
 		outL.weightMomentum.assign( outL.weights.size(), 0.0f );
 		outL.biasMomentum.assign( outL.outputSize, 0.0f );
@@ -1092,8 +1076,8 @@ struct cpuNeuralNet_t {
 	bool insertHiddenLayer( size_t layerIdx, uint32_t newWidth, std::mt19937& rng ) {
 		// Splits layers[layerIdx] (inDim -> outDim) into (inDim -> newWidth) + (newWidth -> outDim)
 		if ( layerIdx >= layers.size() || layers.size() >= 8 ) return false;
-		newWidth	= std::clamp( newWidth, 4u, 1024u );
-		uint32_t inDim	= layers[ layerIdx ].inputSize;
+		newWidth = std::clamp( newWidth, 4u, 1024u );
+		uint32_t inDim = layers[ layerIdx ].inputSize;
 		uint32_t outDim = layers[ layerIdx ].outputSize;
 
 		nnLayer_t first{};
@@ -1127,9 +1111,9 @@ struct cpuNeuralNet_t {
 		// Collapses hidden layer (hiddenIdx + 1) by composing W_merged = W1 * W2
 		( void )rng;
 		if ( layers.size() <= 1 || hiddenIdx + 1 >= layers.size() ) return false;
-		const auto& l1	= layers[ hiddenIdx ];
-		const auto& l2	= layers[ hiddenIdx + 1 ];
-		uint32_t inDim	= l1.inputSize;
+		const auto& l1 = layers[ hiddenIdx ];
+		const auto& l2 = layers[ hiddenIdx + 1 ];
+		uint32_t inDim = l1.inputSize;
 		uint32_t midDim = l1.outputSize;
 		uint32_t outDim = l2.outputSize;
 
@@ -1138,9 +1122,9 @@ struct cpuNeuralNet_t {
 		std::fill( merged.weights.begin(), merged.weights.end(), 0.0f );
 		for ( uint32_t j = 0; j < inDim; ++j ) {
 			const float* w1Row = &l1.weights[ size_t( j ) * midDim ];
-			float* dstRow	   = &merged.weights[ size_t( j ) * outDim ];
+			float* dstRow = &merged.weights[ size_t( j ) * outDim ];
 			for ( uint32_t m = 0; m < midDim; ++m ) {
-				float a		   = w1Row[ m ];
+				float a = w1Row[ m ];
 				const float* w2Row = &l2.weights[ size_t( m ) * outDim ];
 				for ( uint32_t k = 0; k < outDim; ++k ) {
 					dstRow[ k ] += a * w2Row[ k ];
@@ -1182,8 +1166,7 @@ struct cpuNeuralNet_t {
 		if ( calibN > 0 ) {
 			for ( size_t s = 0; s < calibN; ++s ) {
 				for ( size_t l = 0; l < layers.size(); ++l ) {
-					std::span< const float > in = ( l == 0 ) ? std::span< const float >( calibSet[ s ].pixels )
-										 : std::span< const float >( activations[ l - 1 ] );
+					std::span< const float > in = ( l == 0 ) ? std::span< const float >( calibSet[ s ].pixels ) : std::span< const float >( activations[ l - 1 ] );
 					forwardLinear( layers[ l ], in, preActivations[ l ], activations[ l ], l < numHidden, hiddenAct );
 					if ( l < numHidden ) {
 						for ( uint32_t i = 0; i < activations[ l ].size(); ++i )
@@ -1197,16 +1180,16 @@ struct cpuNeuralNet_t {
 					v *= invN;
 		}
 
-		bool found	  = false;
-		size_t bestLayer  = 0;
+		bool found = false;
+		size_t bestLayer = 0;
 		uint32_t bestNode = 0;
-		float lowestImp	  = 1e30f;
+		float lowestImp = 1e30f;
 
 		for ( size_t h = 0; h < numHidden; ++h ) {
 			if ( topology[ h + 1 ] <= 4u ) continue;
-			const auto& inL	 = layers[ h ];
+			const auto& inL = layers[ h ];
 			const auto& outL = layers[ h + 1 ];
-			uint32_t dim	 = inL.outputSize;
+			uint32_t dim = inL.outputSize;
 
 			for ( uint32_t i = 0; i < dim; ++i ) {
 				float inSq = 0.0f;
@@ -1214,18 +1197,18 @@ struct cpuNeuralNet_t {
 					float w = inL.weights[ size_t( j ) * dim + i ];
 					inSq += w * w;
 				}
-				float outSq	    = 0.0f;
+				float outSq = 0.0f;
 				const float* outRow = &outL.weights[ size_t( i ) * outL.outputSize ];
 				for ( uint32_t k = 0; k < outL.outputSize; ++k )
 					outSq += outRow[ k ] * outRow[ k ];
 
 				float actScale = ( calibN > 0 ) ? ( 0.15f + meanAct[ h ][ i ] ) : 1.0f;
-				float imp      = std::sqrt( inSq * outSq ) * actScale;
+				float imp = std::sqrt( inSq * outSq ) * actScale;
 				if ( imp < lowestImp ) {
 					lowestImp = imp;
 					bestLayer = h;
-					bestNode  = i;
-					found	  = true;
+					bestNode = i;
+					found = true;
 				}
 			}
 		}
@@ -1233,21 +1216,21 @@ struct cpuNeuralNet_t {
 
 		// Bias compensation: fold pruned neuron's average output into downstream biases
 		if ( calibN > 0 ) {
-			auto& outL	    = layers[ bestLayer + 1 ];
+			auto& outL = layers[ bestLayer + 1 ];
 			const float* outRow = &outL.weights[ size_t( bestNode ) * outL.outputSize ];
-			float avgA	    = meanAct[ bestLayer ][ bestNode ];
+			float avgA = meanAct[ bestLayer ][ bestNode ];
 			for ( uint32_t k = 0; k < outL.outputSize; ++k )
 				outL.biases[ k ] += avgA * outRow[ k ];
 		}
 
 		outLayerIdx = bestLayer;
-		outScore    = lowestImp;
+		outScore = lowestImp;
 		return removeNeuronAtIndex( bestLayer, bestNode );
 	}
 	int prunePercentageScattered( std::span< const mnistSample_t > calibSet, float fraction, uint32_t seed = 0u ) {
 		if ( layers.size() < 2 || fraction <= 0.0f ) return 0;
 		size_t numHidden = layers.size() - 1;
-		fraction	 = std::clamp( fraction, 0.005f, 0.50f );
+		fraction = std::clamp( fraction, 0.005f, 0.50f );
 
 		// 1. Measure mean activation per hidden neuron across up to 256 calibration images
 		std::vector< std::vector< float > > meanAct( numHidden );
@@ -1262,8 +1245,7 @@ struct cpuNeuralNet_t {
 		if ( calibN > 0 ) {
 			for ( size_t s = 0; s < calibN; ++s ) {
 				for ( size_t l = 0; l < layers.size(); ++l ) {
-					std::span< const float > in = ( l == 0 ) ? std::span< const float >( calibSet[ s ].pixels )
-										 : std::span< const float >( activations[ l - 1 ] );
+					std::span< const float > in = ( l == 0 ) ? std::span< const float >( calibSet[ s ].pixels ) : std::span< const float >( activations[ l - 1 ] );
 					forwardLinear( layers[ l ], in, preActivations[ l ], activations[ l ], l < numHidden, hiddenAct );
 					if ( l < numHidden ) {
 						for ( uint32_t i = 0; i < activations[ l ].size(); ++i )
@@ -1291,8 +1273,8 @@ struct cpuNeuralNet_t {
 		pool.reserve( totalHiddenNeurons );
 
 		for ( size_t h = 0; h < numHidden; ++h ) {
-			uint32_t curDim	 = topology[ h + 1 ];
-			const auto& inL	 = layers[ h ];
+			uint32_t curDim = topology[ h + 1 ];
+			const auto& inL = layers[ h ];
 			const auto& outL = layers[ h + 1 ];
 
 			for ( uint32_t i = 0; i < curDim; ++i ) {
@@ -1301,7 +1283,7 @@ struct cpuNeuralNet_t {
 					float w = inL.weights[ size_t( j ) * curDim + i ];
 					inSq += w * w;
 				}
-				float outSq	    = 0.0f;
+				float outSq = 0.0f;
 				const float* outRow = &outL.weights[ size_t( i ) * outL.outputSize ];
 				for ( uint32_t k = 0; k < outL.outputSize; ++k )
 					outSq += outRow[ k ] * outRow[ k ];
@@ -1337,9 +1319,9 @@ struct cpuNeuralNet_t {
 			std::sort( toDrop.rbegin(), toDrop.rend() );
 			for ( uint32_t dropIdx : toDrop ) {
 				if ( calibN > 0 ) {
-					auto& nextL	    = layers[ h + 1 ];
+					auto& nextL = layers[ h + 1 ];
 					const float* outRow = &nextL.weights[ size_t( dropIdx ) * nextL.outputSize ];
-					float avgA	    = meanAct[ h ][ dropIdx ];
+					float avgA = meanAct[ h ][ dropIdx ];
 					for ( uint32_t k = 0; k < nextL.outputSize; ++k )
 						nextL.biases[ k ] += avgA * outRow[ k ];
 				}

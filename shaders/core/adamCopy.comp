@@ -13,7 +13,7 @@ pc;
 
 void main() {
 	ivec2 loc = ivec2( gl_GlobalInvocationID.xy );
-	ivec2 sz  = ivec2( pc.packedSize & 0xFFFFu, ( pc.packedSize >> 16u ) & 0xFFFFu );
+	ivec2 sz = ivec2( pc.packedSize & 0xFFFFu, ( pc.packedSize >> 16u ) & 0xFFFFu );
 	if ( ( pc.flags & 1u ) != 0u ) {
 		if ( loc.x < imageSize( adamMip0 ).x && loc.y < imageSize( adamMip0 ).y ) {
 			imageStore( adamMip0, loc, vec4( 0.0 ) );

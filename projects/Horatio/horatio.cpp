@@ -16,7 +16,7 @@ struct horatioApp_t : public engineBase_t {
 
 	void onRecord( VkCommandBuffer cmd ) override {
 		// command buffer recording - primarily for rendering
-		VkClearColorValue clearBlack  = { { 0.032f, 0.024f, 0.056f, 1.0f } };
+		VkClearColorValue clearBlack = { { 0.032f, 0.024f, 0.056f, 1.0f } };
 		VkImageSubresourceRange range = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
 		vkCmdClearColorImage( cmd, drawImage.image, VK_IMAGE_LAYOUT_GENERAL, &clearBlack, 1, &range );
 	}

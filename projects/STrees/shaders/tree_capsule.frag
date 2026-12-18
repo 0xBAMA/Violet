@@ -24,9 +24,9 @@ layout( location = 1 ) flat in uint inCapIdx;
 layout( location = 0 ) out vec4 outColor;
 
 vec4 intersectTaperedCapsule( vec3 ro, vec3 rd, vec3 pa, vec3 pb, float ra, float rb ) {
-	vec3 ba	 = pb - pa;
-	vec3 oa	 = ro - pa;
-	vec3 ob	 = ro - pb;
+	vec3 ba = pb - pa;
+	vec3 oa = ro - pa;
+	vec3 ob = ro - pb;
 	float rr = ra - rb;
 	float m0 = dot( ba, ba );
 	float m1 = dot( ba, oa );
@@ -51,10 +51,10 @@ vec4 intersectTaperedCapsule( vec3 ro, vec3 rd, vec3 pa, vec3 pb, float ra, floa
 		}
 	}
 
-	float h1    = m3 * m3 - m5 + ra * ra;
-	float h2    = m6 * m6 - m7 + rb * rb;
+	float h1 = m3 * m3 - m5 + ra * ra;
+	float h2 = m6 * m6 - m7 + rb * rb;
 	float tBest = 1e20;
-	vec3 nBest  = vec3( 0.0, 1.0, 0.0 );
+	vec3 nBest = vec3( 0.0, 1.0, 0.0 );
 	if ( h1 > 0.0 && ra > 1e-6 ) {
 		float t1 = -m3 - sqrt( h1 );
 		if ( t1 > 0.0 && t1 < tBest ) {
@@ -75,19 +75,19 @@ vec4 intersectTaperedCapsule( vec3 ro, vec3 rd, vec3 pa, vec3 pb, float ra, floa
 
 void main() {
 	treeCapsule_t c = capsules[ inCapIdx ];
-	vec3 ro		= cam.eyePos.xyz;
-	vec3 rd		= normalize( inWorldPos - ro );
+	vec3 ro = cam.eyePos.xyz;
+	vec3 rd = normalize( inWorldPos - ro );
 
 	vec4 hit = intersectTaperedCapsule( ro, rd, c.aRadius.xyz, c.bRadius.xyz, c.aRadius.w, c.bRadius.w );
 	if ( hit.x <= 0.0 ) discard;
 
 	vec3 hitPos = ro + rd * hit.x;
-	vec3 n	    = normalize( hit.yzw );
-	vec3 ba	    = c.bRadius.xyz - c.aRadius.xyz;
-	float u	    = clamp( dot( hitPos - c.aRadius.xyz, ba ) / max( dot( ba, ba ), 1e-6 ), 0.0, 1.0 );
+	vec3 n = normalize( hit.yzw );
+	vec3 ba = c.bRadius.xyz - c.aRadius.xyz;
+	float u = clamp( dot( hitPos - c.aRadius.xyz, ba ) / max( dot( ba, ba ), 1e-6 ), 0.0, 1.0 );
 
 	vec3 baseCol = mix( c.colorA.rgb, c.colorB.rgb, u );
-	float kind   = c.colorA.a;
+	float kind = c.colorA.a;
 
 	float grain = sin( u * 38.0 + dot( hitPos, vec3( 140.0, 45.0, 140.0 ) ) ) * 0.5 + 0.5;
 	if ( kind < 1.5 ) {
@@ -97,11 +97,11 @@ void main() {
 	}
 
 	vec3 sunDir = normalize( vec3( 0.45, 0.82, 0.35 ) );
-	float ndl   = max( dot( n, sunDir ), 0.0 );
-	float rim   = pow( max( 1e-5, 1.0 - max( dot( n, -rd ), 0.0 ) ), 3.0 );
-	vec3 lit    = baseCol * ( 0.34 + 0.78 * ndl ) + vec3( 0.14, 0.16, 0.12 ) * rim * ( kind > 1.5 ? 0.8 : 0.25 );
+	float ndl = max( dot( n, sunDir ), 0.0 );
+	float rim = pow( max( 1e-5, 1.0 - max( dot( n, -rd ), 0.0 ) ), 3.0 );
+	vec3 lit = baseCol * ( 0.34 + 0.78 * ndl ) + vec3( 0.14, 0.16, 0.12 ) * rim * ( kind > 1.5 ? 0.8 : 0.25 );
 
 	vec4 clipPos = cam.viewProj * vec4( hitPos, 1.0 );
 	gl_FragDepth = clamp( ( clipPos.w - clipPos.z ) / clipPos.w, 0.0001, 0.9999 );
-	outColor     = vec4( lit, 1.0 );
+	outColor = vec4( lit, 1.0 );
 }

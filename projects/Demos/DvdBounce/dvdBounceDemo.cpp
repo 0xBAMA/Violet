@@ -12,37 +12,37 @@ struct dvdBounceDemo_t : public engineBase_t {
 			logoTexId = textures.uploadRGBA8( "dvdLogoDemo", img );
 		}
 		rasterConfig_t cfg{};
-		cfg.name	    = "DvdLogoDemo";
-		cfg.shaderPathVert  = PROJECT_ROOT_DIR "/projects/Demos/DvdBounce/shaders/dvdLogo.vert";
-		cfg.shaderPathFrag  = PROJECT_ROOT_DIR "/projects/Demos/DvdBounce/shaders/dvdLogo.frag";
-		cfg.drawImage	    = &drawImage;
-		cfg.depthImage	    = &depthImage;
-		cfg.clearColor	    = true;
+		cfg.name = "DvdLogoDemo";
+		cfg.shaderPathVert = PROJECT_ROOT_DIR "/projects/Demos/DvdBounce/shaders/dvdLogo.vert";
+		cfg.shaderPathFrag = PROJECT_ROOT_DIR "/projects/Demos/DvdBounce/shaders/dvdLogo.frag";
+		cfg.drawImage = &drawImage;
+		cfg.depthImage = &depthImage;
+		cfg.clearColor = true;
 		cfg.clearColorValue = { 1.0f, 1.0f, 1.0f, 1.0f };
-		cfg.blendMode	    = blendMode_t::ALPHA;
+		cfg.blendMode = blendMode_t::ALPHA;
 		cfg.depthTest = cfg.depthWrite = false;
-		cfg.dispatch		       = []( VkCommandBuffer c ) { vkCmdDraw( c, 6, 1, 0, 0 ); };
+		cfg.dispatch = []( VkCommandBuffer c ) { vkCmdDraw( c, 6, 1, 0, 0 ); };
 		pipelines.add( cfg );
 	}
 	void onUpdate( float dt ) override {
 		pos += vel * dt;
 		bool bounce = false;
 		if ( pos.x < 0.18f ) {
-			pos.x  = 0.18f;
-			vel.x  = -vel.x;
+			pos.x = 0.18f;
+			vel.x = -vel.x;
 			bounce = true;
 		} else if ( pos.x > 0.82f ) {
-			pos.x  = 0.82f;
-			vel.x  = -vel.x;
+			pos.x = 0.82f;
+			vel.x = -vel.x;
 			bounce = true;
 		}
 		if ( pos.y < 0.11f ) {
-			pos.y  = 0.11f;
-			vel.y  = -vel.y;
+			pos.y = 0.11f;
+			vel.y = -vel.y;
 			bounce = true;
 		} else if ( pos.y > 0.89f ) {
-			pos.y  = 0.89f;
-			vel.y  = -vel.y;
+			pos.y = 0.89f;
+			vel.y = -vel.y;
 			bounce = true;
 		}
 		if ( bounce ) tintSeed = genSeed();
@@ -57,6 +57,4 @@ struct dvdBounceDemo_t : public engineBase_t {
 	}
 };
 } // namespace
-VIOLET_REGISTER_DEMO( "Bouncing DVD", "Bindless texture sampling with edge-bounce tinting", "dvdBounce.png", dvdBounceDemo_t,
-		      "projects/Demos/DvdBounce/dvdBounceDemo.cpp", "projects/Demos/DvdBounce/shaders/dvdLogo.vert",
-		      "projects/Demos/DvdBounce/shaders/dvdLogo.frag" );
+VIOLET_REGISTER_DEMO( "Bouncing DVD", "Bindless texture sampling with edge-bounce tinting", "dvdBounce.png", dvdBounceDemo_t, "projects/Demos/DvdBounce/dvdBounceDemo.cpp", "projects/Demos/DvdBounce/shaders/dvdLogo.vert", "projects/Demos/DvdBounce/shaders/dvdLogo.frag" );

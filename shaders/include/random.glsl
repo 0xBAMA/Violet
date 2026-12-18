@@ -22,9 +22,9 @@ float normalizedRandomFloat() {
 
 uint rng_state = 0u;
 uint PCGHash() {
-	rng_state  = rng_state * 747796405u + 2891336453u;
+	rng_state = rng_state * 747796405u + 2891336453u;
 	uint state = rng_state;
-	uint word  = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
+	uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
 	return ( word >> 22u ) ^ word;
 }
 
@@ -60,9 +60,9 @@ float normalDistributionRand() {
 
 vec3 cosWeightedRandomHemisphereDirection( const vec3 n ) {
 	vec2 rv2 = rFloat2();
-	vec3 up	 = ( abs( n.y ) < 0.999f ) ? vec3( 0.0f, 1.0f, 0.0f ) : vec3( 1.0f, 0.0f, 0.0f );
-	vec3 uu	 = normalize( cross( n, up ) );
-	vec3 vv	 = cross( uu, n );
+	vec3 up = ( abs( n.y ) < 0.999f ) ? vec3( 0.0f, 1.0f, 0.0f ) : vec3( 1.0f, 0.0f, 0.0f );
+	vec3 uu = normalize( cross( n, up ) );
+	vec3 vv = cross( uu, n );
 	float ra = sqrt( rv2.y );
 	float rx = ra * cos( tau * rv2.x );
 	float ry = ra * sin( tau * rv2.x );
@@ -84,14 +84,14 @@ vec2 circleOffset() {
 
 float sdHexagon( vec2 p, float s, float r ) {
 	const vec3 k = vec3( -0.866025404f, 0.5f, 0.577350269f );
-	p	     = abs( p );
+	p = abs( p );
 	p -= 2.0f * min( dot( k.xy, p ), 0.0f ) * k.xy;
 	p -= vec2( clamp( p.x, -k.z * s, k.z * s ), s );
 	return length( p ) * sign( p.y ) - r;
 }
 
 vec2 uniformSampleHexagon( vec2 u ) {
-	u	= 2.0f * u - 1.0f;
+	u = 2.0f * u - 1.0f;
 	float a = sqrt( 3.0f ) - sqrt( max( 0.0f, 3.0f - 2.25f * abs( u.x ) ) );
 	return vec2( sign( u.x ) * a, u.y * ( 1.0f - a / sqrt( 3.0f ) ) );
 }
@@ -101,7 +101,7 @@ vec2 uniformSampleHexagon() {
 
 vec2 randHeart( float rand1, float rand2 ) {
 	vec2 c = randCircle( rand1, rand2 );
-	c      = mat2( 1.0f, 1.0f, -0.577f, 0.577f ) * c;
+	c = mat2( 1.0f, 1.0f, -0.577f, 0.577f ) * c;
 	if ( c.x < 0.0f ) c.y = -c.y;
 	return c;
 }
@@ -110,10 +110,10 @@ vec2 heartOffset() {
 }
 
 vec2 randRose( float n, float rand1, float rand2 ) {
-	float u	    = pi * rand1;
-	float v	    = sqrt( rand2 );
-	float ui    = pi / n * floor( 2.0f * n / pi * u );
-	float uf    = mod( u, pi / ( 2.0f * n ) ) - pi / ( 4.0f * n );
+	float u = pi * rand1;
+	float v = sqrt( rand2 );
+	float ui = pi / n * floor( 2.0f * n / pi * u );
+	float uf = mod( u, pi / ( 2.0f * n ) ) - pi / ( 4.0f * n );
 	float theta = 0.0f;
 	for ( int iter = 0; iter < 9; iter++ ) {
 		float cdf = 0.5f * theta + sin( 2.0f * n * theta ) / ( 4.0f * n );
@@ -140,20 +140,20 @@ vec2 ringBokeh() {
 }
 
 vec2 randPolygon( float n, float rand1, float rand2 ) {
-	float u	 = n * rand1;
+	float u = n * rand1;
 	float ui = floor( u );
 	float uf = fract( u );
-	vec2 v0	 = vec2( cos( tau * ui / n ), sin( tau * ui / n ) );
-	vec2 v1	 = vec2( cos( tau * ( ui + 1.0f ) / n ), sin( tau * ( ui + 1.0f ) / n ) );
+	vec2 v0 = vec2( cos( tau * ui / n ), sin( tau * ui / n ) );
+	vec2 v1 = vec2( cos( tau * ( ui + 1.0f ) / n ), sin( tau * ( ui + 1.0f ) / n ) );
 	return sqrt( rand2 ) * mix( v0, v1, uf );
 }
 
 vec2 randStar( float n, float rand1, float rand2 ) {
-	float u	 = n * rand1;
+	float u = n * rand1;
 	float ui = floor( u );
 	float uf = fract( u );
-	vec2 v0	 = vec2( cos( tau * ui / n ), sin( tau * ui / n ) );
-	vec2 v1	 = vec2( cos( tau * ( ui + 1.0f ) / n ), sin( tau * ( ui + 1.0f ) / n ) );
+	vec2 v0 = vec2( cos( tau * ui / n ), sin( tau * ui / n ) );
+	vec2 v1 = vec2( cos( tau * ( ui + 1.0f ) / n ), sin( tau * ( ui + 1.0f ) / n ) );
 	return ( v0 * rand2 + v1 * uf ) / ( n * sin( tau / n ) / pi );
 }
 

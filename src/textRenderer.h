@@ -20,24 +20,24 @@
 #include <vector>
 
 namespace cp437 {
-constexpr uint8_t TOP_LEFT_DOUBLE     = 201;
-constexpr uint8_t TOP_RIGHT_DOUBLE    = 187;
-constexpr uint8_t BOTTOM_LEFT_DOUBLE  = 200;
+constexpr uint8_t TOP_LEFT_DOUBLE = 201;
+constexpr uint8_t TOP_RIGHT_DOUBLE = 187;
+constexpr uint8_t BOTTOM_LEFT_DOUBLE = 200;
 constexpr uint8_t BOTTOM_RIGHT_DOUBLE = 188;
-constexpr uint8_t VERTICAL_DOUBLE     = 186;
-constexpr uint8_t HORIZONTAL_DOUBLE   = 205;
+constexpr uint8_t VERTICAL_DOUBLE = 186;
+constexpr uint8_t HORIZONTAL_DOUBLE = 205;
 
-constexpr uint8_t TOP_LEFT_SINGLE     = 218;
-constexpr uint8_t TOP_RIGHT_SINGLE    = 191;
-constexpr uint8_t BOTTOM_LEFT_SINGLE  = 192;
+constexpr uint8_t TOP_LEFT_SINGLE = 218;
+constexpr uint8_t TOP_RIGHT_SINGLE = 191;
+constexpr uint8_t BOTTOM_LEFT_SINGLE = 192;
 constexpr uint8_t BOTTOM_RIGHT_SINGLE = 217;
-constexpr uint8_t VERTICAL_SINGLE     = 179;
-constexpr uint8_t HORIZONTAL_SINGLE   = 196;
+constexpr uint8_t VERTICAL_SINGLE = 179;
+constexpr uint8_t HORIZONTAL_SINGLE = 196;
 
-constexpr uint8_t FILL_0   = 32;
-constexpr uint8_t FILL_25  = 176;
-constexpr uint8_t FILL_50  = 177;
-constexpr uint8_t FILL_75  = 178;
+constexpr uint8_t FILL_0 = 32;
+constexpr uint8_t FILL_25 = 176;
+constexpr uint8_t FILL_50 = 177;
+constexpr uint8_t FILL_75 = 178;
 constexpr uint8_t FILL_100 = 219;
 } // namespace cp437
 
@@ -45,23 +45,21 @@ struct cChar_t {
 	uint8_t r = 255, g = 255, b = 255, glyph = 0;
 	cChar_t() = default;
 	explicit cChar_t( uint8_t ch ) : glyph( ch ) {}
-	cChar_t( glm::ivec3 col, uint8_t ch )
-	    : r( uint8_t( std::clamp( col.r, 0, 255 ) ) ), g( uint8_t( std::clamp( col.g, 0, 255 ) ) ), b( uint8_t( std::clamp( col.b, 0, 255 ) ) ),
-	      glyph( ch ) {}
+	cChar_t( glm::ivec3 col, uint8_t ch ) : r( uint8_t( std::clamp( col.r, 0, 255 ) ) ), g( uint8_t( std::clamp( col.g, 0, 255 ) ) ), b( uint8_t( std::clamp( col.b, 0, 255 ) ) ), glyph( ch ) {}
 };
 
 struct fontFace_t {
 	std::string textureName;
 	uint32_t sampledIndex = bindless::INVALID_HANDLE;
-	glm::ivec2 glyphSize  = { 8, 16 };
+	glm::ivec2 glyphSize = { 8, 16 };
 };
 
 struct textLayer_t {
 	std::string name, fontName;
 	uint32_t cols = 0, rows = 0;
-	int zOrder	      = 0;
-	uint32_t scale	      = 1;
-	glm::ivec2 offsetPx   = { 0, 0 };
+	int zOrder = 0;
+	uint32_t scale = 1;
+	glm::ivec2 offsetPx = { 0, 0 };
 	glm::ivec4 clipRectPx = { 0, 0, 0x7FFF, 0x7FFF };
 	bool visible = true, dirty = true;
 	std::vector< cChar_t > buffer;
@@ -94,7 +92,7 @@ struct textLayer_t {
 		std::scoped_lock lk( bufferMtx );
 		if ( pos.x < cols && pos.y < rows ) {
 			buffer[ size_t( pos.y ) * cols + pos.x ] = cChar_t( color, glyph );
-			dirty					 = true;
+			dirty = true;
 		}
 	}
 
@@ -102,7 +100,7 @@ struct textLayer_t {
 		std::scoped_lock lk( bufferMtx );
 		if ( pos.x < cols && pos.y < rows ) {
 			buffer[ size_t( pos.y ) * cols + pos.x ] = c;
-			dirty					 = true;
+			dirty = true;
 		}
 	}
 
@@ -124,7 +122,7 @@ struct textLayer_t {
 			} else {
 				if ( cur.x < cols && cur.y < rows ) {
 					buffer[ size_t( cur.y ) * cols + cur.x ] = cChar_t( color, c );
-					dirty					 = true;
+					dirty = true;
 				}
 				cur.x++;
 			}
@@ -136,9 +134,7 @@ struct textLayer_t {
 		}
 	}
 
-	void writeString( glm::uvec2 pos, const std::string& str, glm::ivec3 color = { 255, 255, 255 } ) {
-		writeString( pos, { cols, rows }, str, color );
-	}
+	void writeString( glm::uvec2 pos, const std::string& str, glm::ivec3 color = { 255, 255, 255 } ) { writeString( pos, { cols, rows }, str, color ); }
 
 	void writeCCharVector( glm::uvec2 minB, glm::uvec2 maxB, const std::vector< cChar_t >& vec ) {
 		std::scoped_lock lk( bufferMtx );
@@ -154,7 +150,7 @@ struct textLayer_t {
 			} else {
 				if ( cur.x < cols && cur.y < rows ) {
 					buffer[ size_t( cur.y ) * cols + cur.x ] = ch;
-					dirty					 = true;
+					dirty = true;
 				}
 				cur.x++;
 			}
@@ -176,9 +172,7 @@ struct textLayer_t {
 		dirty = true;
 	}
 
-	template < typename... Args > void writeFmt( glm::uvec2 pos, glm::ivec3 color, fmt::format_string< Args... > fmtStr, Args&&... args ) {
-		writeString( pos, fmt::format( fmtStr, std::forward< Args >( args )... ), color );
-	}
+	template < typename... Args > void writeFmt( glm::uvec2 pos, glm::ivec3 color, fmt::format_string< Args... > fmtStr, Args&&... args ) { writeString( pos, fmt::format( fmtStr, std::forward< Args >( args )... ), color ); }
 
 	void drawBox( glm::uvec2 min, glm::uvec2 max, glm::ivec3 color = { 255, 255, 255 }, bool doubleBorder = true ) {
 		if ( min.x >= max.x || min.y >= max.y ) return;
@@ -204,22 +198,21 @@ struct textLayer_t {
 };
 
 struct textRenderer_t {
-	vulkanContext_t* vkCtx	     = nullptr;
+	vulkanContext_t* vkCtx = nullptr;
 	bindlessRegistry_t* bindless = nullptr;
-	textureManager_t* textures   = nullptr;
+	textureManager_t* textures = nullptr;
 	pipelineManager_t* pipelines = nullptr;
-	allocatedImage_t* targetImg  = nullptr;
-	VkExtent2D screenSize	     = { 0, 0 };
+	allocatedImage_t* targetImg = nullptr;
+	VkExtent2D screenSize = { 0, 0 };
 
 	std::unordered_map< std::string, fontFace_t > fonts;
 	std::vector< std::unique_ptr< textLayer_t > > layers;
 	std::unordered_map< std::string, size_t > layerLookup;
 
 	void allocateLayerImage( textLayer_t& layer ) {
-		layer.gpuImage	   = vkCtx->createImage( { layer.cols, layer.rows, 1 }, VK_FORMAT_R8G8B8A8_UNORM,
-							 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "TextLayer_" + layer.name );
+		layer.gpuImage = vkCtx->createImage( { layer.cols, layer.rows, 1 }, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "TextLayer_" + layer.name );
 		layer.sampledIndex = bindless->registerSampledImage( layer.gpuImage.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
-		layer.dirty	   = true;
+		layer.dirty = true;
 	}
 
 	void destroyLayerImage( textLayer_t& layer ) {
@@ -230,18 +223,17 @@ struct textRenderer_t {
 		vkCtx->destroyImage( layer.gpuImage );
 	}
 
-	void init( vulkanContext_t* ctx, bindlessRegistry_t* reg, textureManager_t* tm, pipelineManager_t* pm, allocatedImage_t* drawImg,
-		   VkExtent2D extent ) {
-		vkCtx	   = ctx;
-		bindless   = reg;
-		textures   = tm;
-		pipelines  = pm;
-		targetImg  = drawImg;
+	void init( vulkanContext_t* ctx, bindlessRegistry_t* reg, textureManager_t* tm, pipelineManager_t* pm, allocatedImage_t* drawImg, VkExtent2D extent ) {
+		vkCtx = ctx;
+		bindless = reg;
+		textures = tm;
+		pipelines = pm;
+		targetImg = drawImg;
 		screenSize = extent;
 
 		computeConfig_t cfg{};
-		cfg.name	= "Core_TextRenderer";
-		cfg.shaderPath	= PROJECT_ROOT_DIR "/shaders/core/font.comp";
+		cfg.name = "Core_TextRenderer";
+		cfg.shaderPath = PROJECT_ROOT_DIR "/shaders/core/font.comp";
 		cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return ( resource_t( targetImg ) ); } } };
 		pipelines->add( cfg );
 	}
@@ -250,7 +242,7 @@ struct textRenderer_t {
 		image4u_t img( pngPath );
 		if ( img.getWidth() == 0 || img.getHeight() == 0 ) return ( false );
 		const std::string texName = "FontAtlas_" + fontName;
-		uint32_t idx		  = textures->uploadRGBA8( texName, img, false );
+		uint32_t idx = textures->uploadRGBA8( texName, img, false );
 		if ( idx == bindless::INVALID_HANDLE ) return ( false );
 		fonts[ fontName ] = fontFace_t{ texName, idx, { int( img.getWidth() / 16 ), int( img.getHeight() / 16 ) } };
 		return ( true );
@@ -259,13 +251,13 @@ struct textRenderer_t {
 	textLayer_t& addLayer( const std::string& layerName, const std::string& fontName, glm::ivec2 offsetPx = { 0, 0 }, int zOrder = 0 ) {
 		if ( auto it = layerLookup.find( layerName ); it != layerLookup.end() ) return ( *layers[ it->second ] );
 		const fontFace_t& face = fonts.at( fontName );
-		auto layer	       = std::make_unique< textLayer_t >();
-		layer->name	       = layerName;
-		layer->fontName	       = fontName;
-		layer->zOrder	       = zOrder;
-		layer->offsetPx	       = offsetPx;
-		layer->cols	       = std::max( 1u, uint32_t( screenSize.width ) / uint32_t( std::max( 1, face.glyphSize.x ) ) );
-		layer->rows	       = std::max( 1u, uint32_t( screenSize.height ) / uint32_t( std::max( 1, face.glyphSize.y ) ) );
+		auto layer = std::make_unique< textLayer_t >();
+		layer->name = layerName;
+		layer->fontName = fontName;
+		layer->zOrder = zOrder;
+		layer->offsetPx = offsetPx;
+		layer->cols = std::max( 1u, uint32_t( screenSize.width ) / uint32_t( std::max( 1, face.glyphSize.x ) ) );
+		layer->rows = std::max( 1u, uint32_t( screenSize.height ) / uint32_t( std::max( 1, face.glyphSize.y ) ) );
 		layer->buffer.resize( size_t( layer->cols ) * layer->rows );
 		allocateLayerImage( *layer );
 		size_t idx = layers.size();
@@ -285,11 +277,10 @@ struct textRenderer_t {
 		std::vector< textLayer_t* > ordered;
 		for ( auto& lp : layers )
 			ordered.push_back( lp.get() );
-		std::stable_sort( ordered.begin(), ordered.end(),
-				  []( const textLayer_t* a, const textLayer_t* b ) { return ( a->zOrder < b->zOrder ); } );
+		std::stable_sort( ordered.begin(), ordered.end(), []( const textLayer_t* a, const textLayer_t* b ) { return ( a->zOrder < b->zOrder ); } );
 		for ( textLayer_t* layerPtr : ordered ) {
 			auto& layer = *layerPtr;
-			auto it	    = fonts.find( layer.fontName );
+			auto it = fonts.find( layer.fontName );
 			if ( it == fonts.end() ) continue;
 			uint32_t newCols = std::max( 1u, screenSize.width / uint32_t( std::max( 1, it->second.glyphSize.x ) ) );
 			uint32_t newRows = std::max( 1u, screenSize.height / uint32_t( std::max( 1, it->second.glyphSize.y ) ) );
@@ -300,10 +291,10 @@ struct textRenderer_t {
 				for ( uint32_t x = 0; x < std::min( layer.cols, newCols ); ++x )
 					newBuf[ size_t( y ) * newCols + x ] = layer.buffer[ size_t( y ) * layer.cols + x ];
 			destroyLayerImage( layer );
-			layer.cols   = newCols;
-			layer.rows   = newRows;
+			layer.cols = newCols;
+			layer.rows = newRows;
 			layer.buffer = std::move( newBuf );
-			layer.dirty  = true;
+			layer.dirty = true;
 			allocateLayerImage( layer );
 		}
 	}
@@ -315,8 +306,7 @@ struct textRenderer_t {
 		ordered.reserve( layers.size() );
 		for ( auto& lp : layers )
 			ordered.push_back( lp.get() );
-		std::stable_sort( ordered.begin(), ordered.end(),
-				  []( const textLayer_t* a, const textLayer_t* b ) { return ( a->zOrder < b->zOrder ); } );
+		std::stable_sort( ordered.begin(), ordered.end(), []( const textLayer_t* a, const textLayer_t* b ) { return ( a->zOrder < b->zOrder ); } );
 		for ( textLayer_t* layerPtr : ordered ) {
 			auto& layer = *layerPtr;
 			if ( !layer.visible ) continue;
@@ -330,38 +320,34 @@ struct textRenderer_t {
 				}
 			}
 			const uint32_t fontId = fontIt->second.sampledIndex & 0xFFFFu, dataId = layer.sampledIndex & 0xFFFFu;
-			const uint32_t sc		     = std::max( 1u, layer.scale ) & 0xFFu;
-			const uint32_t offX		     = uint32_t( int16_t( layer.offsetPx.x ) ) & 0xFFFFu;
-			const uint32_t offY		     = uint32_t( int16_t( layer.offsetPx.y ) ) & 0xFFFFu;
-			const uint32_t cx0		     = uint32_t( std::clamp( layer.clipRectPx.x, 0, 65535 ) );
-			const uint32_t cy0		     = uint32_t( std::clamp( layer.clipRectPx.y, 0, 65535 ) );
-			const uint32_t cx1		     = uint32_t( std::clamp( layer.clipRectPx.z, 0, 65535 ) );
+			const uint32_t sc = std::max( 1u, layer.scale ) & 0xFFu;
+			const uint32_t offX = uint32_t( int16_t( layer.offsetPx.x ) ) & 0xFFFFu;
+			const uint32_t offY = uint32_t( int16_t( layer.offsetPx.y ) ) & 0xFFFFu;
+			const uint32_t cx0 = uint32_t( std::clamp( layer.clipRectPx.x, 0, 65535 ) );
+			const uint32_t cy0 = uint32_t( std::clamp( layer.clipRectPx.y, 0, 65535 ) );
+			const uint32_t cx1 = uint32_t( std::clamp( layer.clipRectPx.z, 0, 65535 ) );
 			pipe->computeCfg.updatePushConstants = [ fontId, dataId, offX, offY, cx0, cy0, cx1 ]( VkCommandBuffer c, pipeline_t& p ) {
 				p.pushConstants.wangSeed = ( p.pushConstants.wangSeed & 0xFFFF0000u ) | cx0;
-				p.pushConstants.frame	 = cy0 | ( cx1 << 16u );
-				p.pushConstants.param0	 = fontId | ( dataId << 16u );
-				p.pushConstants.param1	 = offX | ( offY << 16u );
-				vkCmdPushConstants( c, p.layout,
-						    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0,
-						    sizeof( pushConstants_t ), &p.pushConstants );
+				p.pushConstants.frame = cy0 | ( cx1 << 16u );
+				p.pushConstants.param0 = fontId | ( dataId << 16u );
+				p.pushConstants.param1 = offX | ( offY << 16u );
+				vkCmdPushConstants( c, p.layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof( pushConstants_t ), &p.pushConstants );
 			};
-			pipe->computeCfg.dispatch = [ extent ]( VkCommandBuffer c ) {
-				vkCmdDispatch( c, ( extent.width + 7 ) / 8, ( extent.height + 7 ) / 8, 1 );
-			};
+			pipe->computeCfg.dispatch = [ extent ]( VkCommandBuffer c ) { vkCmdDispatch( c, ( extent.width + 7 ) / 8, ( extent.height + 7 ) / 8, 1 ); };
 			pipe->invoke( cmd, vkCtx->device, frameAlloc, ( seed & 0xFFFFu ) | ( sc << 16u ), frame );
 
 			VkImageMemoryBarrier2 b{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
-			b.srcStageMask	   = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-			b.srcAccessMask	   = VK_ACCESS_2_SHADER_WRITE_BIT;
-			b.dstStageMask	   = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-			b.dstAccessMask	   = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
-			b.oldLayout	   = VK_IMAGE_LAYOUT_GENERAL;
-			b.newLayout	   = VK_IMAGE_LAYOUT_GENERAL;
-			b.image		   = targetImg->image;
+			b.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+			b.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
+			b.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+			b.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+			b.oldLayout = VK_IMAGE_LAYOUT_GENERAL;
+			b.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+			b.image = targetImg->image;
 			b.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 			VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
 			dep.imageMemoryBarrierCount = 1;
-			dep.pImageMemoryBarriers    = &b;
+			dep.pImageMemoryBarriers = &b;
 			vkCmdPipelineBarrier2( cmd, &dep );
 		}
 	}

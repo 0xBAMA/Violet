@@ -23,21 +23,21 @@ struct codeFileTab_t {
 struct codeTabHit_t {
 	int tabIndex = -1;
 	int colStart = 0;
-	int colEnd   = 0;
+	int colEnd = 0;
 };
 
 struct codeInspector_t {
-	bool visible	  = false;
-	bool resizing	  = false;
-	bool edgeHovered  = false;
-	float leftRatio	  = 0.56f;
-	int activeTab	  = 0;
-	int hoveredTab	  = -1;
+	bool visible = false;
+	bool resizing = false;
+	bool edgeHovered = false;
+	float leftRatio = 0.56f;
+	int activeTab = 0;
+	int hoveredTab = -1;
 	int tabScrollCols = 0;
-	int maxTabScroll  = 0;
+	int maxTabScroll = 0;
 	float wheelAccumY = 0.0f;
-	uint32_t viewW	  = 48;
-	uint32_t viewH	  = 24;
+	uint32_t viewW = 48;
+	uint32_t viewH = 24;
 	glm::ivec4 boxCells{ 0, 0, 0, 0 };
 	std::vector< codeTabHit_t > tabHits;
 	walrusTheme_t theme{};
@@ -58,9 +58,9 @@ struct codeInspector_t {
 	}
 
 	void loadFiles( const std::string& displayTitle, const std::vector< std::string >& relativePaths ) {
-		title	      = displayTitle;
-		activeTab     = 0;
-		hoveredTab    = -1;
+		title = displayTitle;
+		activeTab = 0;
+		hoveredTab = -1;
 		tabScrollCols = 0;
 		tabs.clear();
 		for ( const auto& relPath : relativePaths ) {
@@ -68,7 +68,7 @@ struct codeInspector_t {
 			std::ifstream inFile( fullPath, std::ios::binary );
 			if ( !inFile.is_open() ) continue;
 			codeFileTab_t tabEntry{};
-			tabEntry.relPath  = relPath;
+			tabEntry.relPath = relPath;
 			tabEntry.fileName = fullPath.filename().string();
 			std::string rawLine;
 			while ( std::getline( inFile, rawLine ) ) {
@@ -81,11 +81,11 @@ struct codeInspector_t {
 
 	void clampActiveScroll() {
 		if ( tabs.empty() ) return;
-		activeTab      = std::clamp( activeTab, 0, int( tabs.size() ) - 1 );
-		auto& curTab   = tabs[ activeTab ];
-		int maxY       = std::max( 0, int( curTab.lines.size() ) - int( viewH ) );
+		activeTab = std::clamp( activeTab, 0, int( tabs.size() ) - 1 );
+		auto& curTab = tabs[ activeTab ];
+		int maxY = std::max( 0, int( curTab.lines.size() ) - int( viewH ) );
 		curTab.scrollY = std::clamp( curTab.scrollY, 0, maxY );
-		int maxX       = 0;
+		int maxX = 0;
 		for ( const auto& rowLine : curTab.lines )
 			maxX = std::max( maxX, int( rowLine.size() ) - int( viewW ) );
 		curTab.scrollX = std::clamp( curTab.scrollX, 0, std::max( 0, maxX ) );
@@ -94,36 +94,36 @@ struct codeInspector_t {
 	bool isMouseOnEdge( const inputHandler_t& input ) const {
 		if ( !visible || boxCells.z <= boxCells.x ) return ( false );
 		ivec2 mousePx = input.getMousePos();
-		int edgePx    = boxCells.x * 8 + 4;
-		int cellY     = mousePx.y / 16;
+		int edgePx = boxCells.x * 8 + 4;
+		int cellY = mousePx.y / 16;
 		return ( std::abs( mousePx.x - edgePx ) <= 12 && cellY >= boxCells.y && cellY <= boxCells.w );
 	}
 
 	bool isMouseInside( const inputHandler_t& input ) const {
 		if ( !visible || boxCells.z <= boxCells.x ) return ( false );
 		ivec2 mousePx = input.getMousePos();
-		int cellX     = mousePx.x / 8;
-		int cellY     = mousePx.y / 16;
+		int cellX = mousePx.x / 8;
+		int cellY = mousePx.y / 16;
 		return ( cellX >= boxCells.x && cellX <= boxCells.z && cellY >= boxCells.y && cellY <= boxCells.w );
 	}
 	void update( const inputHandler_t& input, bool consoleOpen ) {
 		if ( consoleOpen || tabs.empty() ) {
-			resizing    = false;
+			resizing = false;
 			edgeHovered = false;
-			hoveredTab  = -1;
+			hoveredTab = -1;
 			return;
 		}
 		if ( input.getState4( KEY_C ) == KEYSTATE_RISING && !input.ctrlHeld() ) {
-			visible	 = !visible;
+			visible = !visible;
 			resizing = false;
 			return;
 		}
 		if ( !visible ) return;
 
-		ivec2 mousePx	= input.getMousePos();
-		int cellX	= mousePx.x / 8;
-		int cellY	= mousePx.y / 16;
-		int tabBarRow	= boxCells.y + 1;
+		ivec2 mousePx = input.getMousePos();
+		int cellX = mousePx.x / 8;
+		int cellY = mousePx.y / 16;
+		int tabBarRow = boxCells.y + 1;
 		bool overTabBar = ( boxCells.z > boxCells.x && cellY == tabBarRow && cellX > boxCells.x && cellX < boxCells.z );
 
 		hoveredTab = -1;
@@ -153,7 +153,7 @@ struct codeInspector_t {
 
 		vec2 wheel = input.getMouseWheel();
 		if ( overTabBar && ( wheel.y != 0.0f || wheel.x != 0.0f ) ) {
-			float delta   = ( wheel.x != 0.0f ) ? wheel.x : wheel.y;
+			float delta = ( wheel.x != 0.0f ) ? wheel.x : wheel.y;
 			tabScrollCols = std::clamp( tabScrollCols - int( std::round( delta * 6.0f ) ), 0, std::max( 0, maxTabScroll ) );
 			return;
 		}
@@ -173,7 +173,7 @@ struct codeInspector_t {
 			}
 		}
 		if ( input.getState4( KEY_TAB ) == KEYSTATE_RISING && tabs.size() > 1 ) {
-			int step  = input.shiftHeld() ? -1 : 1;
+			int step = input.shiftHeld() ? -1 : 1;
 			activeTab = ( activeTab + step + int( tabs.size() ) ) % int( tabs.size() );
 		}
 		if ( input.getState4( KEY_PAGEUP ) == KEYSTATE_RISING ) curTab.scrollY -= int( std::max( 1u, viewH - 2 ) );
@@ -205,21 +205,20 @@ struct codeInspector_t {
 
 		if ( !visible ) {
 			std::string pill = " [C] Show Userspace Code ";
-			uint32_t x1	 = fgLayer->cols - 2;
-			uint32_t x0	 = ( x1 > pill.size() ) ? ( x1 - uint32_t( pill.size() ) ) : 1u;
+			uint32_t x1 = fgLayer->cols - 2;
+			uint32_t x0 = ( x1 > pill.size() ) ? ( x1 - uint32_t( pill.size() ) ) : 1u;
 			bgLayer->drawRectConstant( { x0, 1 }, { x1, 1 }, cChar_t( theme.bg, cp437::FILL_100 ) );
 			fgLayer->writeString( { x0, 1 }, pill, theme.header );
 			boxCells = { int( x0 ), 1, int( x1 ), 1 };
 			return;
 		}
 
-		uint32_t x0 =
-		    std::clamp( uint32_t( std::round( float( fgLayer->cols ) * leftRatio ) ), 12u, fgLayer->cols > 28u ? fgLayer->cols - 26u : 12u );
+		uint32_t x0 = std::clamp( uint32_t( std::round( float( fgLayer->cols ) * leftRatio ) ), 12u, fgLayer->cols > 28u ? fgLayer->cols - 26u : 12u );
 		uint32_t x1 = fgLayer->cols - 2;
 		uint32_t y0 = 2;
 		uint32_t y1 = fgLayer->rows - 3;
 		if ( x1 <= x0 + 24 || y1 <= y0 + 10 ) return;
-		boxCells	= { int( x0 ), int( y0 ), int( x1 ), int( y1 ) };
+		boxCells = { int( x0 ), int( y0 ), int( x1 ), int( y1 ) };
 		uint32_t innerW = x1 - x0 - 1;
 
 		bgLayer->drawRectConstant( { x0, y0 }, { x1, y1 }, cChar_t( theme.bg, cp437::FILL_100 ) );
@@ -229,8 +228,8 @@ struct codeInspector_t {
 				fgLayer->writeChar( { x0, y }, cp437::VERTICAL_DOUBLE, theme.header );
 		}
 
-		activeTab	       = std::clamp( activeTab, 0, int( tabs.size() ) - 1 );
-		const auto& curTab     = tabs[ activeTab ];
+		activeTab = std::clamp( activeTab, 0, int( tabs.size() ) - 1 );
+		const auto& curTab = tabs[ activeTab ];
 		std::string headerText = fmt::format( " USERSPACE CODE // {} ", curTab.relPath );
 		fgLayer->writeString( { x0 + 2, y0 }, headerText.substr( 0, innerW ), theme.header );
 
@@ -240,28 +239,25 @@ struct codeInspector_t {
 		for ( size_t i = 0; i < tabs.size(); ++i ) {
 			totalTabCols += int( tabs[ i ].fileName.size() ) + 3;
 		}
-		maxTabScroll  = std::max( 0, totalTabCols - int( innerW ) );
+		maxTabScroll = std::max( 0, totalTabCols - int( innerW ) );
 		tabScrollCols = std::clamp( tabScrollCols, 0, maxTabScroll );
 
 		int cursorCol = 1 - tabScrollCols;
 		for ( int i = 0; i < int( tabs.size() ); ++i ) {
 			std::string chip = fmt::format( " {} ", tabs[ i ].fileName );
-			int chipLen	 = int( chip.size() );
-			int visStart	 = std::max( 1, cursorCol );
-			int visEnd	 = std::min( int( innerW ), cursorCol + chipLen - 1 );
+			int chipLen = int( chip.size() );
+			int visStart = std::max( 1, cursorCol );
+			int visEnd = std::min( int( innerW ), cursorCol + chipLen - 1 );
 			if ( visEnd >= visStart ) {
 				tabHits.push_back( { i, int( x0 ) + visStart, int( x0 ) + visEnd } );
 				bool isActive = ( i == activeTab );
-				bool isHov    = ( i == hoveredTab );
-				glm::ivec3 bgCol =
-				    isActive ? glm::ivec3{ 58, 42, 98 } : ( isHov ? glm::ivec3{ 38, 28, 66 } : glm::ivec3{ 24, 18, 42 } );
+				bool isHov = ( i == hoveredTab );
+				glm::ivec3 bgCol = isActive ? glm::ivec3{ 58, 42, 98 } : ( isHov ? glm::ivec3{ 38, 28, 66 } : glm::ivec3{ 24, 18, 42 } );
 				glm::ivec3 txtCol = isActive ? glm::ivec3{ 248, 240, 255 } : ( isHov ? theme.header : theme.meta );
-				bgLayer->drawRectConstant( { x0 + uint32_t( visStart ), tabRowY }, { x0 + uint32_t( visEnd ), tabRowY },
-							   cChar_t( bgCol, cp437::FILL_100 ) );
+				bgLayer->drawRectConstant( { x0 + uint32_t( visStart ), tabRowY }, { x0 + uint32_t( visEnd ), tabRowY }, cChar_t( bgCol, cp437::FILL_100 ) );
 				for ( int c = visStart; c <= visEnd; ++c ) {
 					int chIdx = c - cursorCol;
-					if ( chIdx >= 0 && chIdx < chipLen )
-						fgLayer->writeChar( { x0 + uint32_t( c ), tabRowY }, uint8_t( chip[ chIdx ] ), txtCol );
+					if ( chIdx >= 0 && chIdx < chipLen ) fgLayer->writeChar( { x0 + uint32_t( c ), tabRowY }, uint8_t( chip[ chIdx ] ), txtCol );
 				}
 			}
 			cursorCol += chipLen + 1;
@@ -276,12 +272,12 @@ struct codeInspector_t {
 		for ( uint32_t x = x0 + 1; x < x1; ++x )
 			fgLayer->writeChar( { x, sepRowY }, cp437::HORIZONTAL_SINGLE, theme.border );
 
-		uint32_t codeY0	 = y0 + 3;
-		uint32_t codeY1	 = y1 - 1;
-		viewH		 = codeY1 - codeY0 + 1;
-		int digits	 = std::max( 2, int( std::to_string( std::max< size_t >( 1, curTab.lines.size() ) ).size() ) );
+		uint32_t codeY0 = y0 + 3;
+		uint32_t codeY1 = y1 - 1;
+		viewH = codeY1 - codeY0 + 1;
+		int digits = std::max( 2, int( std::to_string( std::max< size_t >( 1, curTab.lines.size() ) ).size() ) );
 		uint32_t gutterW = uint32_t( digits + 3 );
-		viewW		 = ( innerW > gutterW ) ? ( innerW - gutterW ) : 1;
+		viewW = ( innerW > gutterW ) ? ( innerW - gutterW ) : 1;
 		clampActiveScroll();
 
 		bool inBlock = false;
@@ -292,12 +288,12 @@ struct codeInspector_t {
 					size_t openPos = curTab.lines[ pre ].find( "/*", pos );
 					if ( openPos == std::string::npos ) break;
 					inBlock = true;
-					pos	= openPos + 2;
+					pos = openPos + 2;
 				} else {
 					size_t closePos = curTab.lines[ pre ].find( "*/", pos );
 					if ( closePos == std::string::npos ) break;
 					inBlock = false;
-					pos	= closePos + 2;
+					pos = closePos + 2;
 				}
 			}
 		}
@@ -305,14 +301,14 @@ struct codeInspector_t {
 		for ( uint32_t row = 0; row < viewH; ++row ) {
 			int idx = curTab.scrollY + int( row );
 			if ( idx >= int( curTab.lines.size() ) ) break;
-			uint32_t py	   = codeY0 + row;
+			uint32_t py = codeY0 + row;
 			std::string numStr = fmt::format( "{:>{}} ", idx + 1, digits );
 			fgLayer->writeString( { x0 + 1, py }, numStr, theme.lineNum );
 			fgLayer->writeChar( { x0 + 1 + uint32_t( numStr.size() ), py }, cp437::VERTICAL_SINGLE, theme.lineNum );
 
 			const std::string& rowLine = curTab.lines[ idx ];
-			auto rowCols		   = highlighter.highlightLine( rowLine, inBlock );
-			uint32_t codeX0		   = x0 + 1 + gutterW;
+			auto rowCols = highlighter.highlightLine( rowLine, inBlock );
+			uint32_t codeX0 = x0 + 1 + gutterW;
 			for ( uint32_t col = 0; col < viewW; ++col ) {
 				size_t srcIdx = size_t( curTab.scrollX ) + size_t( col );
 				if ( srcIdx >= rowLine.size() ) break;
@@ -320,8 +316,7 @@ struct codeInspector_t {
 			}
 		}
 
-		std::string footer = fmt::format( " File {}/{} | Ln {}/{} [Tab/Click:File] [C:Hide] ", activeTab + 1, tabs.size(),
-						  curTab.lines.empty() ? 0 : ( curTab.scrollY + 1 ), curTab.lines.size() );
+		std::string footer = fmt::format( " File {}/{} | Ln {}/{} [Tab/Click:File] [C:Hide] ", activeTab + 1, tabs.size(), curTab.lines.empty() ? 0 : ( curTab.scrollY + 1 ), curTab.lines.size() );
 		if ( innerW > footer.size() + 2 ) fgLayer->writeString( { x1 - uint32_t( footer.size() ) - 1, y1 }, footer, theme.meta );
 	}
 };

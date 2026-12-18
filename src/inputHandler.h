@@ -46,15 +46,15 @@ enum keyName_t {
 
 struct keyboardState_t {
 	std::chrono::time_point< std::chrono::system_clock > timestamp;
-	ivec2 mousePosition	     = ivec2( 0 );
+	ivec2 mousePosition = ivec2( 0 );
 	vec2 mousePositionNormalized = vec2( 0.0f );
-	vec2 mouseDelta		     = vec2( 0.0f );
-	vec2 mouseWheel		     = vec2( 0.0f );
-	uint32_t data[ 4 ]	     = { 0 };
+	vec2 mouseDelta = vec2( 0.0f );
+	vec2 mouseWheel = vec2( 0.0f );
+	uint32_t data[ 4 ] = { 0 };
 
 	void reset() {
 		data[ 0 ] = data[ 1 ] = data[ 2 ] = data[ 3 ] = 0;
-		mouseWheel				      = vec2( 0.0f );
+		mouseWheel = vec2( 0.0f );
 	}
 
 	ivec2 getLocation( keyName_t k ) const { return ( ivec2( int( k ) / 32, int( k ) % 32 ) ); }
@@ -130,11 +130,11 @@ constexpr keyMapEntry_t KEY_MAP[] = {
 struct inputHandler_t {
 	static constexpr int BUFFER_SIZE = 64;
 	keyboardState_t stateBuffer[ BUFFER_SIZE ];
-	int currentOffset  = 0;
+	int currentOffset = 0;
 	SDL_Window* window = nullptr;
-	vec2 pendingWheel  = vec2( 0.0f );
+	vec2 pendingWheel = vec2( 0.0f );
 	ivec2 dragStartPos = ivec2( 0 );
-	bool isDragging	   = false;
+	bool isDragging = false;
 
 	int getBufferOffsetFromCurrent( int offset ) const {
 		int idx = ( currentOffset + offset ) % BUFFER_SIZE;
@@ -149,14 +149,14 @@ struct inputHandler_t {
 	}
 
 	void update() {
-		const int prevOffset	    = currentOffset;
-		currentOffset		    = getBufferOffsetFromCurrent( 1 );
-		keyboardState_t& cur	    = stateBuffer[ currentOffset ];
+		const int prevOffset = currentOffset;
+		currentOffset = getBufferOffsetFromCurrent( 1 );
+		keyboardState_t& cur = stateBuffer[ currentOffset ];
 		const keyboardState_t& prev = stateBuffer[ prevOffset ];
 		cur.reset();
 		cur.timestamp = std::chrono::system_clock::now();
 
-		int numKeys	      = 0;
+		int numKeys = 0;
 		const bool* keyStates = SDL_GetKeyboardState( &numKeys );
 		for ( const auto& entry : KEY_MAP ) {
 			if ( entry.scancode < numKeys && keyStates[ entry.scancode ] ) cur.setState( entry.key );
@@ -182,13 +182,13 @@ struct inputHandler_t {
 			cur.mouseDelta = vec2( cur.mousePosition - prev.mousePosition );
 		}
 		cur.mouseWheel = pendingWheel;
-		pendingWheel   = vec2( 0.0f );
+		pendingWheel = vec2( 0.0f );
 	}
 
 	bool getState( keyName_t k ) const { return ( stateBuffer[ currentOffset ].getState( k ) ); }
 
 	int getState4( keyName_t k ) const {
-		const bool cur	= stateBuffer[ currentOffset ].getState( k );
+		const bool cur = stateBuffer[ currentOffset ].getState( k );
 		const bool prev = stateBuffer[ getBufferOffsetFromCurrent( -1 ) ].getState( k );
 		if ( cur && prev ) return ( KEYSTATE_ON );
 		if ( cur && !prev ) return ( KEYSTATE_RISING );

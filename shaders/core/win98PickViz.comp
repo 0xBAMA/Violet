@@ -14,29 +14,29 @@ pc;
 
 vec3 hashPickColor( uint id ) {
 	if ( id == 0u ) return vec3( 0.06, 0.05, 0.10 );
-	uint h	  = id * 747796405u + 2891336453u;
-	h	  = ( ( h >> ( ( h >> 28u ) + 4u ) ) ^ h ) * 277803737u;
-	h	  = ( h >> 22u ) ^ h;
+	uint h = id * 747796405u + 2891336453u;
+	h = ( ( h >> ( ( h >> 28u ) + 4u ) ) ^ h ) * 277803737u;
+	h = ( h >> 22u ) ^ h;
 	float hue = fract( float( h & 0xFFFFu ) / 65535.0 );
 	float sat = 0.68 + 0.28 * float( ( h >> 16u ) & 0xFFu ) / 255.0;
-	vec3 rgb  = clamp( abs( mod( hue * 6.0 + vec3( 0.0, 4.0, 2.0 ), 6.0 ) - 3.0 ) - 1.0, 0.0, 1.0 );
+	vec3 rgb = clamp( abs( mod( hue * 6.0 + vec3( 0.0, 4.0, 2.0 ), 6.0 ) - 3.0 ) - 1.0, 0.0, 1.0 );
 	return mix( vec3( 0.85 ), rgb, sat );
 }
 
 void main() {
-	ivec2 lid  = ivec2( gl_GlobalInvocationID.xy );
+	ivec2 lid = ivec2( gl_GlobalInvocationID.xy );
 	ivec2 dPos = ivec2( pc.param0 & 0xFFFFu, ( pc.param0 >> 16u ) & 0xFFFFu );
-	ivec2 dSz  = ivec2( max( 1u, pc.param1 & 0xFFFFu ), max( 1u, ( pc.param1 >> 16u ) & 0xFFFFu ) );
+	ivec2 dSz = ivec2( max( 1u, pc.param1 & 0xFFFFu ), max( 1u, ( pc.param1 >> 16u ) & 0xFFFFu ) );
 	if ( lid.x >= dSz.x || lid.y >= dSz.y ) return;
 
 	ivec2 dstPx = dPos + lid;
 	ivec2 imgSz = imageSize( drawImg );
 	if ( dstPx.x < 0 || dstPx.y < 0 || dstPx.x >= imgSz.x || dstPx.y >= imgSz.y ) return;
 
-	int halfW  = max( 1, dSz.x / 2 );
+	int halfW = max( 1, dSz.x / 2 );
 	bool right = ( lid.x >= halfW );
 	int localX = right ? ( lid.x - halfW ) : lid.x;
-	int paneW  = right ? max( 1, dSz.x - halfW ) : halfW;
+	int paneW = right ? max( 1, dSz.x - halfW ) : halfW;
 
 	// 1px dark divider between Left (Hashed Pick IDs) and Right (Gradient Channel)
 	if ( lid.x == halfW ) {
@@ -44,10 +44,10 @@ void main() {
 		return;
 	}
 
-	vec2 uv	   = ( vec2( localX, lid.y ) + 0.5 ) / vec2( paneW, dSz.y );
-	ivec2 pSz  = imageSize( pickImg );
+	vec2 uv = ( vec2( localX, lid.y ) + 0.5 ) / vec2( paneW, dSz.y );
+	ivec2 pSz = imageSize( pickImg );
 	ivec2 srcP = clamp( ivec2( uv * vec2( pSz ) ), ivec2( 0 ), pSz - ivec2( 1 ) );
-	uvec2 pk   = imageLoad( pickImg, srcP ).xy;
+	uvec2 pk = imageLoad( pickImg, srcP ).xy;
 
 	vec3 col = vec3( 0.06, 0.05, 0.10 );
 	if ( !right ) {
@@ -61,7 +61,7 @@ void main() {
 		} else {
 			float u = float( ( pk.y >> 16u ) & 0xFFFFu ) / 65535.0;
 			float v = float( pk.y & 0xFFFFu ) / 65535.0;
-			col	= vec3( u, v, 1.0 - 0.5 * ( u + v ) );
+			col = vec3( u, v, 1.0 - 0.5 * ( u + v ) );
 		}
 	}
 

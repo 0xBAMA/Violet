@@ -25,8 +25,7 @@ struct mnistDataset_t {
 		uint32_t val = 0;
 		file.read( reinterpret_cast< char* >( &val ), sizeof( val ) );
 		if constexpr ( std::endian::native == std::endian::little ) {
-			val = ( ( val & 0x000000FFu ) << 24u ) | ( ( val & 0x0000FF00u ) << 8u ) | ( ( val & 0x00FF0000u ) >> 8u ) |
-			      ( ( val & 0xFF000000u ) >> 24u );
+			val = ( ( val & 0x000000FFu ) << 24u ) | ( ( val & 0x0000FF00u ) << 8u ) | ( ( val & 0x00FF0000u ) >> 8u ) | ( ( val & 0xFF000000u ) >> 24u );
 		}
 		return ( val );
 	}
@@ -38,8 +37,8 @@ struct mnistDataset_t {
 
 		uint32_t imgMagic = readBigEndianU32( imgFile );
 		uint32_t imgCount = readBigEndianU32( imgFile );
-		uint32_t rows	  = readBigEndianU32( imgFile );
-		uint32_t cols	  = readBigEndianU32( imgFile );
+		uint32_t rows = readBigEndianU32( imgFile );
+		uint32_t cols = readBigEndianU32( imgFile );
 
 		uint32_t lblMagic = readBigEndianU32( lblFile );
 		uint32_t lblCount = readBigEndianU32( lblFile );
@@ -62,10 +61,8 @@ struct mnistDataset_t {
 	bool loadFromDirectory( const std::filesystem::path& dir ) {
 		train.clear();
 		test.clear();
-		bool okTrain = loadSplit( dir / "train-images.idx3-ubyte", dir / "train-labels.idx1-ubyte", train ) ||
-			       loadSplit( dir / "train-images-idx3-ubyte", dir / "train-labels-idx1-ubyte", train );
-		bool okTest = loadSplit( dir / "t10k-images.idx3-ubyte", dir / "t10k-labels.idx1-ubyte", test ) ||
-			      loadSplit( dir / "t10k-images-idx3-ubyte", dir / "t10k-labels-idx1-ubyte", test );
+		bool okTrain = loadSplit( dir / "train-images.idx3-ubyte", dir / "train-labels.idx1-ubyte", train ) || loadSplit( dir / "train-images-idx3-ubyte", dir / "train-labels-idx1-ubyte", train );
+		bool okTest = loadSplit( dir / "t10k-images.idx3-ubyte", dir / "t10k-labels.idx1-ubyte", test ) || loadSplit( dir / "t10k-images-idx3-ubyte", dir / "t10k-labels-idx1-ubyte", test );
 		loaded = okTrain && okTest && !train.empty();
 		return ( loaded );
 	}

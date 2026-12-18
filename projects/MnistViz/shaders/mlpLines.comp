@@ -57,25 +57,25 @@ void main() {
 	}
 
 	uint localW = gid - wOffsets[ l ];
-	uint oDim   = outSizes[ l ];
-	uint j	    = localW / oDim;
-	uint i	    = localW % oDim;
+	uint oDim = outSizes[ l ];
+	uint j = localW / oDim;
+	uint i = localW % oDim;
 
 	float inAct = nodeActs[ nodeOffsets[ l ] + j ];
 	if ( inAct <= 0.02 ) return;
 
 	float signal = inAct * weights[ gid ];
-	float mag    = abs( signal );
+	float mag = abs( signal );
 	if ( mag < minContrib ) return;
 
 	uint vIdx = atomicAdd( vertexCount, 2u );
 	if ( vIdx + 1u >= maxVerts ) return;
 
 	float alpha = clamp( mag * lineGain, 0.003, maxAlpha );
-	vec3 rgb    = ( signal >= 0.0 ) ? vec3( 0.14, 0.88, 0.84 ) : vec3( 0.68, 0.28, 0.96 );
-	vec3 pA	    = nodeOutPos[ nodeOffsets[ l ] + j ].xyz;
-	vec3 pB	    = nodeInPos[ nodeOffsets[ l + 1u ] + i ].xyz;
+	vec3 rgb = ( signal >= 0.0 ) ? vec3( 0.14, 0.88, 0.84 ) : vec3( 0.68, 0.28, 0.96 );
+	vec3 pA = nodeOutPos[ nodeOffsets[ l ] + j ].xyz;
+	vec3 pB = nodeInPos[ nodeOffsets[ l + 1u ] + i ].xyz;
 
-	verts[ vIdx ]	   = lineVert_t( vec4( pA, 0.0 ), vec4( rgb, alpha ) );
+	verts[ vIdx ] = lineVert_t( vec4( pA, 0.0 ), vec4( rgb, alpha ) );
 	verts[ vIdx + 1u ] = lineVert_t( vec4( pB, 0.0 ), vec4( rgb, alpha ) );
 }

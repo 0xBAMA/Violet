@@ -18,13 +18,13 @@
 #include <vk_mem_alloc.h>
 #include <volk.h>
 
-#define VK_CHECK( x )                                                                                                                                \
-	do {                                                                                                                                         \
-		VkResult err = ( x );                                                                                                                \
-		if ( err != VK_SUCCESS ) {                                                                                                           \
-			fmt::print( stderr, "Vulkan error: {} at {}:{}\n", int( err ), __FILE__, __LINE__ );                                         \
-			std::abort();                                                                                                                \
-		}                                                                                                                                    \
+#define VK_CHECK( x ) \
+	do { \
+		VkResult err = ( x ); \
+		if ( err != VK_SUCCESS ) { \
+			fmt::print( stderr, "Vulkan error: {} at {}:{}\n", int( err ), __FILE__, __LINE__ ); \
+			std::abort(); \
+		} \
 	} while ( 0 )
 
 struct deletionQueue_t {
@@ -40,28 +40,28 @@ struct deletionQueue_t {
 };
 
 struct allocatedBuffer_t {
-	VkBuffer buffer		   = VK_NULL_HANDLE;
-	VmaAllocation allocation   = VK_NULL_HANDLE;
-	VmaAllocationInfo info	   = {};
+	VkBuffer buffer = VK_NULL_HANDLE;
+	VmaAllocation allocation = VK_NULL_HANDLE;
+	VmaAllocationInfo info = {};
 	VkDeviceAddress deviceAddr = 0;
 };
 
 struct allocatedImage_t {
-	VkImage image		    = VK_NULL_HANDLE;
+	VkImage image = VK_NULL_HANDLE;
 	VkImageView imageView[ 16 ] = { VK_NULL_HANDLE };
-	VmaAllocation allocation    = VK_NULL_HANDLE;
-	VkExtent3D extent	    = { 0, 0, 0 };
-	VkFormat format		    = VK_FORMAT_UNDEFINED;
-	uint32_t numMips	    = 1;
-	VkImageLayout layout	    = VK_IMAGE_LAYOUT_UNDEFINED;
+	VmaAllocation allocation = VK_NULL_HANDLE;
+	VkExtent3D extent = { 0, 0, 0 };
+	VkFormat format = VK_FORMAT_UNDEFINED;
+	uint32_t numMips = 1;
+	VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 };
 
 inline void setDebugName( VkDevice device, VkObjectType type, uint64_t handle, const char* name ) {
 	if ( !vkSetDebugUtilsObjectNameEXT || !name || !*name ) return;
 	VkDebugUtilsObjectNameInfoEXT info = { VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT };
-	info.objectType			   = type;
-	info.objectHandle		   = handle;
-	info.pObjectName		   = name;
+	info.objectType = type;
+	info.objectHandle = handle;
+	info.pObjectName = name;
 	vkSetDebugUtilsObjectNameEXT( device, &info );
 }
 

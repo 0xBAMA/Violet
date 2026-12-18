@@ -4,16 +4,20 @@ BasedOnStyle: LLVM
 UseTab: Always
 IndentWidth: 8
 TabWidth: 8
-ColumnLimit: 0
+ColumnLimit: 10000
 AccessModifierOffset: -8
+IndentAccessModifiers: false
+AlwaysBreakTemplateDeclarations: No
+BreakConstructorInitializers: AfterColon
+PackConstructorInitializers: NextLine
+AlignEscapedNewlines: DontAlign
 AlignConsecutiveAssignments:
-  Enabled: true
-  AcrossEmptyLines: false
-  AcrossComments: false
+  Enabled: false
 AlignConsecutiveDeclarations:
   Enabled: false
-AlignOperands: Align
+AlignOperands: DontAlign
 AllowShortBlocksOnASingleLine: Empty
+AllowShortEnumsOnASingleLine: true
 AllowShortFunctionsOnASingleLine: Inline
 AllowShortIfStatementsOnASingleLine: WithoutElse
 AllowShortLoopsOnASingleLine: false
@@ -25,3 +29,6 @@ SpacesInAngles: Always
 SpacesInCStyleCastParentheses: true
 SpacesInParentheses: true
 SpacesInSquareBrackets: true
+
+
+

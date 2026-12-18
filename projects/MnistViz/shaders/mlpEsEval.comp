@@ -38,13 +38,13 @@ layout( set = 1, binding = 6, std430 ) buffer CandActs {
 };
 
 uint pcg( inout uint state ) {
-	state	  = state * 747796405u + 2891336453u;
+	state = state * 747796405u + 2891336453u;
 	uint word = ( ( state >> ( ( state >> 28u ) + 4u ) ) ^ state ) * 277803737u;
 	return ( word >> 22u ) ^ word;
 }
 
 float randNorm( uint candSeed, uint elemIdx, float stdDev ) {
-	uint st	 = candSeed ^ ( elemIdx * 1664525u + 1013904223u );
+	uint st = candSeed ^ ( elemIdx * 1664525u + 1013904223u );
 	float u1 = max( 1e-6, float( pcg( st ) ) / 4294967296.0 );
 	float u2 = float( pcg( st ) ) / 4294967296.0;
 	return sqrt( -2.0 * log( u1 ) ) * cos( 6.2831853 * u2 ) * stdDev;
@@ -63,28 +63,28 @@ float evalAct( float z, uint t ) {
 
 void main() {
 	uint cIdx = gl_WorkGroupID.x;
-	uint tid  = gl_LocalInvocationID.x;
+	uint tid = gl_LocalInvocationID.x;
 	if ( cIdx >= numCandidates ) return;
 
-	uint candSeed	= baseSeed ^ ( ( cIdx + 1u ) * 747796405u + 2891336453u );
-	uint actBase	= cIdx * totalNodes;
-	uint localHits	= 0u;
+	uint candSeed = baseSeed ^ ( ( cIdx + 1u ) * 747796405u + 2891336453u );
+	uint actBase = cIdx * totalNodes;
+	uint localHits = 0u;
 	float localLoss = 0.0;
-	uint lastL	= numLayers - 1u;
+	uint lastL = numLayers - 1u;
 
 	for ( uint k = 0u; k < testCount; ++k ) {
-		uint s	     = testOffset + k;
+		uint s = testOffset + k;
 		uint pixBase = s * 784u;
-		uint label   = labels[ s ];
+		uint label = labels[ s ];
 
 		for ( uint l = 0u; l < numLayers; ++l ) {
-			uint inDim   = inSizes[ l ];
-			uint outDim  = outSizes[ l ];
-			uint wOff    = wOffsets[ l ];
-			uint bOff    = bOffsets[ l ];
-			uint aOff    = aOffsets[ l ];
+			uint inDim = inSizes[ l ];
+			uint outDim = outSizes[ l ];
+			uint wOff = wOffsets[ l ];
+			uint bOff = bOffsets[ l ];
+			uint aOff = aOffsets[ l ];
 			uint prevOff = ( l > 0u ) ? aOffsets[ l - 1u ] : 0u;
-			bool isHid   = ( l < lastL );
+			bool isHid = ( l < lastL );
 
 			for ( uint i = tid; i < outDim; i += 128u ) {
 				float sum = baseBiases[ bOff + i ] + randNorm( candSeed, totalWeights + bOff + i, jitterStd * 0.25 );
@@ -93,7 +93,7 @@ void main() {
 						float x = pixels[ pixBase + j ];
 						if ( x != 0.0 ) {
 							uint wIdx = wOff + j * outDim + i;
-							float w	  = baseWeights[ wIdx ] + randNorm( candSeed, wIdx, jitterStd );
+							float w = baseWeights[ wIdx ] + randNorm( candSeed, wIdx, jitterStd );
 							sum += x * w;
 						}
 					}
@@ -102,7 +102,7 @@ void main() {
 						float x = candActs[ actBase + prevOff + j ];
 						if ( x != 0.0 ) {
 							uint wIdx = wOff + j * outDim + i;
-							float w	  = baseWeights[ wIdx ] + randNorm( candSeed, wIdx, jitterStd );
+							float w = baseWeights[ wIdx ] + randNorm( candSeed, wIdx, jitterStd );
 							sum += x * w;
 						}
 					}
@@ -115,12 +115,12 @@ void main() {
 		if ( tid == 0u ) {
 			uint outDim = outSizes[ lastL ];
 			uint outOff = actBase + aOffsets[ lastL ];
-			float maxV  = candActs[ outOff ];
-			uint bestD  = 0u;
+			float maxV = candActs[ outOff ];
+			uint bestD = 0u;
 			for ( uint i = 1u; i < outDim; ++i ) {
 				float v = candActs[ outOff + i ];
 				if ( v > maxV ) {
-					maxV  = v;
+					maxV = v;
 					bestD = i;
 				}
 			}
@@ -135,8 +135,8 @@ void main() {
 	}
 
 	if ( tid == 0u ) {
-		uvec2 prev	= ( testOffset > 0u ) ? results[ cIdx ] : uvec2( 0u, floatBitsToUint( 0.0 ) );
-		float prevLoss	= uintBitsToFloat( prev.y );
+		uvec2 prev = ( testOffset > 0u ) ? results[ cIdx ] : uvec2( 0u, floatBitsToUint( 0.0 ) );
+		float prevLoss = uintBitsToFloat( prev.y );
 		results[ cIdx ] = uvec2( prev.x + localHits, floatBitsToUint( prevLoss + localLoss ) );
 	}
 }

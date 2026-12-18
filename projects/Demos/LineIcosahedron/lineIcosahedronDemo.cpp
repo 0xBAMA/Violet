@@ -5,16 +5,16 @@ struct lineIcosahedronDemo_t : public engineBase_t {
 		thumbCaptureW = 400;
 		thumbCaptureH = 225;
 		rasterConfig_t cfg{};
-		cfg.name	    = "LineIcosahedron";
-		cfg.shaderPathVert  = PROJECT_ROOT_DIR "/projects/Demos/LineIcosahedron/shaders/icosahedron.vert";
-		cfg.shaderPathFrag  = PROJECT_ROOT_DIR "/projects/Demos/LineIcosahedron/shaders/icosahedron.frag";
-		cfg.drawImage	    = &drawImage;
-		cfg.depthImage	    = &depthImage;
-		cfg.topology	    = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-		cfg.clearColor	    = true;
+		cfg.name = "LineIcosahedron";
+		cfg.shaderPathVert = PROJECT_ROOT_DIR "/projects/Demos/LineIcosahedron/shaders/icosahedron.vert";
+		cfg.shaderPathFrag = PROJECT_ROOT_DIR "/projects/Demos/LineIcosahedron/shaders/icosahedron.frag";
+		cfg.drawImage = &drawImage;
+		cfg.depthImage = &depthImage;
+		cfg.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
+		cfg.clearColor = true;
 		cfg.clearColorValue = { 0.032f, 0.024f, 0.056f, 1.0f };
 		cfg.depthTest = cfg.depthWrite = false;
-		cfg.dispatch		       = []( VkCommandBuffer c ) { vkCmdDraw( c, 60, 1, 0, 0 ); };
+		cfg.dispatch = []( VkCommandBuffer c ) { vkCmdDraw( c, 60, 1, 0, 0 ); };
 		pipelines.add( cfg );
 	}
 	void onRecord( VkCommandBuffer cmd ) override {
@@ -27,6 +27,4 @@ struct lineIcosahedronDemo_t : public engineBase_t {
 	}
 };
 } // namespace
-VIOLET_REGISTER_DEMO( "Line Icosahedron", "3D wireframe golden-ratio icosahedron", "lineIcosahedron.png", lineIcosahedronDemo_t,
-		      "projects/Demos/LineIcosahedron/lineIcosahedronDemo.cpp", "projects/Demos/LineIcosahedron/shaders/icosahedron.vert",
-		      "projects/Demos/LineIcosahedron/shaders/icosahedron.frag" );
+VIOLET_REGISTER_DEMO( "Line Icosahedron", "3D wireframe golden-ratio icosahedron", "lineIcosahedron.png", lineIcosahedronDemo_t, "projects/Demos/LineIcosahedron/lineIcosahedronDemo.cpp", "projects/Demos/LineIcosahedron/shaders/icosahedron.vert", "projects/Demos/LineIcosahedron/shaders/icosahedron.frag" );

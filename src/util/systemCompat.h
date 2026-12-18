@@ -38,7 +38,7 @@ inline std::tm agnosticLocaltime( const std::time_t& in ) {
 
 struct sysMonitor_t {
 	struct tickPair_t {
-		uint64_t idle  = 0;
+		uint64_t idle = 0;
 		uint64_t total = 0;
 	};
 
@@ -51,10 +51,10 @@ struct sysMonitor_t {
 	std::vector< std::vector< uint32_t > > coreThreads;
 	std::vector< uint32_t > threadToCore;
 	std::vector< float > physicalCoreUsage;
-	float memUsedGB	 = 0.0f;
+	float memUsedGB = 0.0f;
 	float memTotalGB = 0.0f;
-	float memPct	 = 0.0f;
-	uint64_t lastMs	 = 0;
+	float memPct = 0.0f;
+	uint64_t lastMs = 0;
 	bool initialized = false;
 
 	void update( uint64_t nowMs, uint32_t intervalMs = 150 ) {
@@ -62,10 +62,10 @@ struct sysMonitor_t {
 		lastMs = nowMs;
 
 		if ( simCores > 0 ) {
-			uint32_t nC   = std::clamp( simCores, 1u, 128u );
-			uint32_t nT   = std::clamp( simThreads >= nC ? simThreads : nC * 2u, nC, 256u );
+			uint32_t nC = std::clamp( simCores, 1u, 128u );
+			uint32_t nT = std::clamp( simThreads >= nC ? simThreads : nC * 2u, nC, 256u );
 			physicalCores = nC;
-			cpuBrand      = fmt::format( "Simulated {}C / {}T Workstation CPU", nC, nT );
+			cpuBrand = fmt::format( "Simulated {}C / {}T Workstation CPU", nC, nT );
 			coreThreads.assign( nC, {} );
 			threadToCore.assign( nT, 0u );
 			for ( uint32_t t = 0; t < nT; ++t ) {
@@ -76,8 +76,8 @@ struct sysMonitor_t {
 			coreUsage.resize( nT );
 			float tSec = float( nowMs ) * 0.001f, sum = 0.0f;
 			for ( uint32_t t = 0; t < nT; ++t ) {
-				float w	       = 0.5f + 0.5f * std::sin( tSec * 1.7f + float( t ) * 0.43f );
-				float b	       = std::pow( 0.5f + 0.5f * std::cos( tSec * 0.65f - float( t ) * 0.19f ), 3.0f );
+				float w = 0.5f + 0.5f * std::sin( tSec * 1.7f + float( t ) * 0.43f );
+				float b = std::pow( 0.5f + 0.5f * std::cos( tSec * 0.65f - float( t ) * 0.19f ), 3.0f );
 				coreUsage[ t ] = std::clamp( 0.06f + 0.88f * w * b, 0.0f, 1.0f );
 				sum += coreUsage[ t ];
 			}
@@ -91,8 +91,8 @@ struct sysMonitor_t {
 			}
 			if ( memTotalGB <= 0.0f ) {
 				memTotalGB = 64.0f;
-				memUsedGB  = 18.4f;
-				memPct	   = 0.287f;
+				memUsedGB = 18.4f;
+				memPct = 0.287f;
 			}
 			initialized = true;
 			return;
@@ -106,13 +106,10 @@ struct sysMonitor_t {
 		const uint32_t nCpu = std::max< uint32_t >( 1u, si.dwNumberOfProcessors );
 		if ( physicalCores == 0 ) {
 			HKEY hKey = nullptr;
-			if ( RegOpenKeyExA( HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", 0, KEY_READ, &hKey ) ==
-			     ERROR_SUCCESS ) {
+			if ( RegOpenKeyExA( HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", 0, KEY_READ, &hKey ) == ERROR_SUCCESS ) {
 				char bufName[ 128 ]{};
 				DWORD sz = sizeof( bufName );
-				if ( RegQueryValueExA( hKey, "ProcessorNameString", nullptr, nullptr, reinterpret_cast< LPBYTE >( bufName ), &sz ) ==
-				     ERROR_SUCCESS )
-					cpuBrand = bufName;
+				if ( RegQueryValueExA( hKey, "ProcessorNameString", nullptr, nullptr, reinterpret_cast< LPBYTE >( bufName ), &sz ) == ERROR_SUCCESS ) cpuBrand = bufName;
 				RegCloseKey( hKey );
 			}
 			while ( !cpuBrand.empty() && cpuBrand.front() == ' ' )
@@ -154,8 +151,7 @@ struct sysMonitor_t {
 		cur.resize( nCpu );
 
 		using fnNtQuerySysInfo_t = NTSTATUS( NTAPI* )( ULONG, PVOID, ULONG, PULONG );
-		static auto pNtQSI =
-		    reinterpret_cast< fnNtQuerySysInfo_t >( GetProcAddress( GetModuleHandleW( L"ntdll.dll" ), "NtQuerySystemInformation" ) );
+		static auto pNtQSI = reinterpret_cast< fnNtQuerySysInfo_t >( GetProcAddress( GetModuleHandleW( L"ntdll.dll" ), "NtQuerySystemInformation" ) );
 
 		struct sysProcPerfInfo_t {
 			LARGE_INTEGER IdleTime;
@@ -167,12 +163,11 @@ struct sysMonitor_t {
 		if ( pNtQSI ) {
 			std::vector< sysProcPerfInfo_t > buf( nCpu );
 			ULONG retLen = 0;
-			if ( pNtQSI( 8 /*SystemProcessorPerformanceInformation*/, buf.data(), ULONG( buf.size() * sizeof( sysProcPerfInfo_t ) ),
-				     &retLen ) == 0 ) {
+			if ( pNtQSI( 8 /*SystemProcessorPerformanceInformation*/, buf.data(), ULONG( buf.size() * sizeof( sysProcPerfInfo_t ) ), &retLen ) == 0 ) {
 				for ( uint32_t i = 0; i < nCpu; ++i ) {
-					uint64_t idle  = uint64_t( buf[ i ].IdleTime.QuadPart );
+					uint64_t idle = uint64_t( buf[ i ].IdleTime.QuadPart );
 					uint64_t total = uint64_t( buf[ i ].KernelTime.QuadPart + buf[ i ].UserTime.QuadPart );
-					cur[ i ]       = { idle, total };
+					cur[ i ] = { idle, total };
 				}
 			}
 		}
@@ -180,12 +175,12 @@ struct sysMonitor_t {
 		MEMORYSTATUSEX ms{ sizeof( MEMORYSTATUSEX ) };
 		if ( GlobalMemoryStatusEx( &ms ) ) {
 			memTotalGB = float( double( ms.ullTotalPhys ) / 1073741824.0 );
-			memUsedGB  = float( double( ms.ullTotalPhys - ms.ullAvailPhys ) / 1073741824.0 );
-			memPct	   = float( ms.dwMemoryLoad ) / 100.0f;
+			memUsedGB = float( double( ms.ullTotalPhys - ms.ullAvailPhys ) / 1073741824.0 );
+			memPct = float( ms.dwMemoryLoad ) / 100.0f;
 		}
 
 #elif defined( __APPLE__ )
-		natural_t nCpu		       = 0;
+		natural_t nCpu = 0;
 		processor_info_array_t infoArr = nullptr;
 		mach_msg_type_number_t infoCnt = 0;
 		if ( host_processor_info( mach_host_self(), PROCESSOR_CPU_LOAD_INFO, &nCpu, &infoArr, &infoCnt ) == KERN_SUCCESS && infoArr ) {
@@ -193,25 +188,24 @@ struct sysMonitor_t {
 			auto* cpuLoad = reinterpret_cast< processor_cpu_load_info_data_t* >( infoArr );
 			for ( natural_t i = 0; i < nCpu; ++i ) {
 				uint64_t user = cpuLoad[ i ].cpu_ticks[ CPU_STATE_USER ];
-				uint64_t sys  = cpuLoad[ i ].cpu_ticks[ CPU_STATE_SYSTEM ];
+				uint64_t sys = cpuLoad[ i ].cpu_ticks[ CPU_STATE_SYSTEM ];
 				uint64_t nice = cpuLoad[ i ].cpu_ticks[ CPU_STATE_NICE ];
 				uint64_t idle = cpuLoad[ i ].cpu_ticks[ CPU_STATE_IDLE ];
-				cur[ i ]      = { idle, user + sys + nice + idle };
+				cur[ i ] = { idle, user + sys + nice + idle };
 			}
 			vm_deallocate( mach_task_self(), reinterpret_cast< vm_address_t >( infoArr ), infoCnt * sizeof( integer_t ) );
 		}
 
 		uint64_t physMem = 0;
-		size_t len	 = sizeof( physMem );
+		size_t len = sizeof( physMem );
 		if ( sysctlbyname( "hw.memsize", &physMem, &len, nullptr, 0 ) == 0 && physMem > 0 ) {
 			memTotalGB = float( double( physMem ) / 1073741824.0 );
 			vm_statistics64_data_t vmStat{};
 			mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
-			if ( host_statistics64( mach_host_self(), HOST_VM_INFO64, reinterpret_cast< host_info64_t >( &vmStat ), &count ) ==
-			     KERN_SUCCESS ) {
+			if ( host_statistics64( mach_host_self(), HOST_VM_INFO64, reinterpret_cast< host_info64_t >( &vmStat ), &count ) == KERN_SUCCESS ) {
 				uint64_t usedBytes = uint64_t( vmStat.active_count + vmStat.wire_count ) * uint64_t( vm_page_size );
-				memUsedGB	   = float( double( usedBytes ) / 1073741824.0 );
-				memPct		   = std::clamp( memUsedGB / memTotalGB, 0.0f, 1.0f );
+				memUsedGB = float( double( usedBytes ) / 1073741824.0 );
+				memPct = std::clamp( memUsedGB / memTotalGB, 0.0f, 1.0f );
 			}
 		}
 
@@ -248,8 +242,8 @@ struct sysMonitor_t {
 		}
 		if ( memTotKB > 0 ) {
 			memTotalGB = float( double( memTotKB ) / 1048576.0 );
-			memUsedGB  = float( double( memTotKB - std::min( memTotKB, memAvailKB ) ) / 1048576.0 );
-			memPct	   = std::clamp( memUsedGB / memTotalGB, 0.0f, 1.0f );
+			memUsedGB = float( double( memTotKB - std::min( memTotKB, memAvailKB ) ) / 1048576.0 );
+			memPct = std::clamp( memUsedGB / memTotalGB, 0.0f, 1.0f );
 		}
 #endif
 
@@ -264,7 +258,7 @@ struct sysMonitor_t {
 		float sum = 0.0f;
 		for ( size_t i = 0; i < cur.size(); ++i ) {
 			uint64_t dTotal = ( cur[ i ].total >= prevTicks[ i ].total ) ? ( cur[ i ].total - prevTicks[ i ].total ) : 0;
-			uint64_t dIdle	= ( cur[ i ].idle >= prevTicks[ i ].idle ) ? ( cur[ i ].idle - prevTicks[ i ].idle ) : 0;
+			uint64_t dIdle = ( cur[ i ].idle >= prevTicks[ i ].idle ) ? ( cur[ i ].idle - prevTicks[ i ].idle ) : 0;
 			float inst = ( dTotal > 0 ) ? std::clamp( float( dTotal - std::min( dTotal, dIdle ) ) / float( dTotal ), 0.0f, 1.0f ) : 0.0f;
 			coreUsage[ i ] = 0.65f * coreUsage[ i ] + 0.35f * inst;
 			sum += coreUsage[ i ];
