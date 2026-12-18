@@ -21,28 +21,27 @@ struct radialMenuItem_t {
 };
 
 struct radialMenu_t {
-	bool active	   = true;
-	int selectedIdx	   = 0;
-	int hoveredIdx	   = -1;
+	bool active = true;
+	int selectedIdx = 0;
+	int hoveredIdx = -1;
 	float visualScroll = 0.0f;
 	std::span< const radialMenuItem_t > items;
 
-	void init( pipelineManager_t& pipelines, textRenderer_t& text, allocatedImage_t* drawImg, allocatedImage_t* pickImg,
-		   std::span< const radialMenuItem_t > menuItems ) {
+	void init( pipelineManager_t& pipelines, textRenderer_t& text, allocatedImage_t* drawImg, allocatedImage_t* pickImg, std::span< const radialMenuItem_t > menuItems ) {
 		items = menuItems;
 		text.registerFont( "lensFont", PROJECT_ROOT_DIR "/assets/codepage437.png" );
 		text.addLayer( "lensMenu", "lensFont", { 0, 0 }, 10 );
 
 		rasterConfig_t cfg{};
-		cfg.name	   = "LensMenu";
-		cfg.shaderPathVert = PROJECT_ROOT_DIR "/projects/LensUtil/shaders/menu.vert";
+		cfg.name = "LensMenu";
+		cfg.shaderPathVert = PROJECT_ROOT_DIR "/projects/LensUtil/shaders/fullscreen.vert";
 		cfg.shaderPathFrag = PROJECT_ROOT_DIR "/projects/LensUtil/shaders/menu.frag";
-		cfg.drawImage	   = drawImg;
-		cfg.pickImage	   = pickImg;
-		cfg.clearPick	   = true;
-		cfg.depthTest	   = false;
-		cfg.depthWrite	   = false;
-		cfg.dispatch	   = []( VkCommandBuffer c ) { vkCmdDraw( c, 3, 1, 0, 0 ); };
+		cfg.drawImage = drawImg;
+		cfg.pickImage = pickImg;
+		cfg.clearPick = true;
+		cfg.depthTest = false;
+		cfg.depthWrite = false;
+		cfg.dispatch = []( VkCommandBuffer c ) { vkCmdDraw( c, 3, 1, 0, 0 ); };
 		pipelines.add( cfg );
 	}
 
@@ -63,7 +62,7 @@ struct radialMenu_t {
 
 		hoveredIdx = ( pickedId >= 1u && pickedId <= uint32_t( items.size() ) ) ? int( pickedId - 1u ) : -1;
 
-		const bool clicked   = input.getState4( MOUSE_BUTTON_LEFT ) == KEYSTATE_RISING && hoveredIdx >= 0;
+		const bool clicked = input.getState4( MOUSE_BUTTON_LEFT ) == KEYSTATE_RISING && hoveredIdx >= 0;
 		const bool confirmed = input.getState4( KEY_ENTER ) == KEYSTATE_RISING;
 		if ( clicked ) {
 			if ( hoveredIdx == selectedIdx )
@@ -90,19 +89,17 @@ struct radialMenu_t {
 		for ( int i = 0; i < int( items.size() ); ++i ) {
 			const float angle = -( float( i ) - visualScroll ) * 0.38f;
 			const vec2 anchor = vec2( -0.52f, 0.0f ) + vec2( std::cos( angle ), std::sin( angle ) ) * 0.46f + vec2( 0.11f, -0.01f );
-			const float u	  = std::clamp( ( anchor.x / aspect ) * 0.5f + 0.5f, 0.0f, 0.999f );
-			const float v	  = std::clamp( anchor.y * 0.5f + 0.5f, 0.0f, 0.999f );
+			const float u = std::clamp( ( anchor.x / aspect ) * 0.5f + 0.5f, 0.0f, 0.999f );
+			const float v = std::clamp( anchor.y * 0.5f + 0.5f, 0.0f, 0.999f );
 			const glm::uvec2 cell{ uint32_t( u * float( lyr->cols ) ), uint32_t( v * float( lyr->rows ) ) };
-			const glm::ivec3 col = ( i == selectedIdx ) ? glm::ivec3{ 255, 255, 255 }
-								    : ( i == hoveredIdx ? glm::ivec3{ 215, 225, 245 } : glm::ivec3{ 165, 175, 205 } );
+			const glm::ivec3 col = ( i == selectedIdx ) ? glm::ivec3{ 255, 255, 255 } : ( i == hoveredIdx ? glm::ivec3{ 215, 225, 245 } : glm::ivec3{ 165, 175, 205 } );
 			lyr->writeString( cell, items[ i ].label, col );
 		}
 
 		lyr->writeString( { 3, lyr->rows - 2 }, "[Up/Down/Wheel] Navigate   [Enter/Click] Open   [Esc] Back", { 130, 140, 170 } );
 	}
 
-	void render( VkCommandBuffer cmd, pipelineManager_t& pipelines, VkDevice device, descriptorAllocator_t& alloc, VkExtent2D extent,
-		     uint32_t seed, uint32_t frame ) const {
+	void render( VkCommandBuffer cmd, pipelineManager_t& pipelines, VkDevice device, descriptorAllocator_t& alloc, VkExtent2D extent, uint32_t seed, uint32_t frame ) const {
 		if ( auto* pipe = pipelines.get( "LensMenu" ) ) {
 			pipe->pushConstants.param0 = ( extent.width & 0xFFFFu ) | ( ( extent.height & 0xFFFFu ) << 16u );
 			std::memcpy( &pipe->pushConstants.param1, &visualScroll, sizeof( float ) );
