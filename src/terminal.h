@@ -1,4 +1,4 @@
-#ifndef TERMINAL_H
+﻿#ifndef TERMINAL_H
 #define TERMINAL_H
 
 #include "autocomplete.h"
@@ -235,6 +235,7 @@ struct terminal_t {
 	std::vector< command_t > commands;
 	bool bannerDirty = true;
 	std::string activeProjectName = "Demo";
+	std::string activeGpuName;
 	sysMonitor_t sysMon;
 	ivec2 lastMousePx = { -1, -1 };
 
@@ -309,6 +310,7 @@ struct terminal_t {
 			logDivider();
 		}
 		if ( !rep.activeDevice.empty() ) {
+			activeGpuName = rep.activeDevice;
 			pushFeedLine( csb.append( "  GPU Device    : ", glm::ivec3{ 155, 145, 180 } ).append( rep.activeDevice, glm::ivec3{ 235, 225, 255 } ).flush() );
 			pushFeedLine( csb.append( "  Push / Work   : ", glm::ivec3{ 155, 145, 180 } ).append( rep.pushWork, glm::ivec3{ 195, 185, 220 } ).flush() );
 			logDivider();
@@ -1204,6 +1206,14 @@ struct terminal_t {
 				hi.writeString( { lx, infoY }, line, !tooltipText.empty() ? glm::ivec3{ 248, 238, 255 } : glm::ivec3{ 165, 152, 205 } );
 			}
 		}
+		uint32_t gpuY = y1 + 2u;
+		if ( gpuY + 1u < cH && !activeGpuName.empty() ) {
+			std::string gLine = " " + activeGpuName + " ";
+			if ( gLine.size() > boxW ) gLine = gLine.substr( 0, boxW );
+			uint32_t gx = x1 - uint32_t( gLine.size() ) + 1u;
+			bg.drawRectConstant( { gx, gpuY }, { x1, gpuY }, cChar_t( { 22, 16, 36 }, cp437::FILL_100 ) );
+			hi.writeString( { gx, gpuY }, gLine, { 130, 225, 245 } );
+		}
 	}
 
 	void draw( textRenderer_t& tr ) {
@@ -1299,3 +1309,6 @@ struct terminal_t {
 	}
 };
 #endif
+
+
+
