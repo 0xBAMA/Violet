@@ -281,7 +281,7 @@ struct draftingMode_t {
 		tableWin.x = 28;
 		tableWin.y = 32;
 		tableWin.w = 810;
-		tableWin.h = 440;
+		tableWin.h = 750;
 		tableWin.minW = 740;
 		tableWin.minH = 300;
 		tableWin.visible = false;
@@ -344,9 +344,9 @@ struct draftingMode_t {
 		refWin.id = "lensRefWin";
 		refWin.title = "Reference Design Image";
 		refWin.x = 28;
-		refWin.y = 486;
+		refWin.y = 800;
 		refWin.w = 460;
-		refWin.h = 540;
+		refWin.h = 700;
 		refWin.minW = 420;
 		refWin.minH = 420;
 		refWin.visible = false;
