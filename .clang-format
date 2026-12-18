@@ -4,7 +4,7 @@ BasedOnStyle: LLVM
 UseTab: Always
 IndentWidth: 8
 TabWidth: 8
-ColumnLimit: 150
+ColumnLimit: 0
 AccessModifierOffset: -8
 AlignConsecutiveAssignments:
   Enabled: true
@@ -25,8 +25,3 @@ SpacesInAngles: Always
 SpacesInCStyleCastParentheses: true
 SpacesInParentheses: true
 SpacesInSquareBrackets: true
-BinPackArguments: false
-BinPackParameters: false
-AllowAllArgumentsOnNextLine: false
-AllowAllConstructorInitializersOnNextLine: false
-...
