@@ -214,9 +214,7 @@ struct gaussianSplatApp_t {
 			for ( const auto& p : vert.getPropertyNames() )
 				if ( p.rfind( "f_rest_", 0 ) == 0 ) rest++;
 			int perCh = std::min( 15, rest / 3 );
-			shDegree = ( perCh >= 15 ) ? 3 : ( perCh >= 8 ) ? 2
-			    : ( perCh >= 3 )				? 1
-									: 0;
+			shDegree = ( perCh >= 15 ) ? 3 : ( perCh >= 8 ) ? 2 : ( perCh >= 3 ) ? 1 : 0;
 			std::vector< std::vector< float > > restCols( size_t( 3 * perCh ) );
 			for ( int idxRest = 0; idxRest < 3 * perCh; ++idxRest ) {
 				std::string prop = fmt::format( "f_rest_{}", idxRest );
@@ -324,11 +322,15 @@ struct gaussianSplatApp_t {
 		cfg.depthImage = depthImg;
 		cfg.blendMode = blendMode_t::ALPHA;
 		cfg.depthTest = cfg.depthWrite = false;
+		
+		// clang-format off
 		cfg.descriptors = {
 		    { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( indicesBuffer.buffer ); } },
 		    { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( splatsBuffer.buffer ); } },
 		    { 2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sizeof( splatsGpuConfig_t ), 0,
 		      [ this ]() { return resource_t( configBuffer.buffer ); } } };
+		// clang-format on
+		
 		pipelines->add( cfg );
 
 		targetDrawImg = drawImg;
@@ -336,6 +338,7 @@ struct gaussianSplatApp_t {
 		computeConfig_t rtCfg{};
 		rtCfg.name = "Demo_GaussianSplatsRT";
 		rtCfg.shaderPath = PROJECT_ROOT_DIR "/projects/Demos/GaussianSplats/shaders/splatRaytrace.comp";
+		// clang-format off
 		rtCfg.descriptors = {
 		    { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( targetDrawImg ); } },
 		    { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( bvhNodeBuffer.buffer ); } },
@@ -346,6 +349,7 @@ struct gaussianSplatApp_t {
 		    { 5, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamRef->tallyG ); } },
 		    { 6, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamRef->tallyB ); } },
 		    { 7, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &adamRef->tallyCount ); } } };
+		// clang-format on
 		pipelines->add( rtCfg );
 
 		win98Window_t bw{};
@@ -362,6 +366,7 @@ struct gaussianSplatApp_t {
 		bw.resizable = true;
 		bw.dragTitleOnly = true;
 		bw.tabs = { "Browser", "Render" };
+	// clang-format off
 		bw.elements = { { "lblMode", "Rendering Mode:", "", win98ElemType_e::LABEL, 1 },
 				{ "radSplat", "Gaussian Splats (Full SH)", "splatMode", win98ElemType_e::RADIO, 1, 0, 0, 0, 1, 1 },
 				{ "radQuad", "3-Sigma Quads (Full SH)", "splatMode", win98ElemType_e::RADIO, 1, 0, 0, 0, 1, 0 },
@@ -375,6 +380,7 @@ struct gaussianSplatApp_t {
 				{ "chkAdamBilinear", "Bilinear Adam Denoise", "", win98ElemType_e::CHECKBOX, 1, 0, 0, 0, 1, 0, 0, 10, true },
 				{ "chkBvhCost", "BVH Traversal Cost Heatmap", "", win98ElemType_e::CHECKBOX, 1, 0, 0, 0, 1, 0, 0, 10, false },
 				{ "sldMaxSteps", "Heatmap Max Steps", "", win98ElemType_e::SLIDER_INT, 1, 0, 512.0f, 32.0f, 4096.0f, 512 } };
+	// clang-format on
 		bw.customDraw = [ this ]( win98Manager_t&, textLayer_t* lyr ) { drawBrowserContent( lyr ); };
 		gui->addWindow( std::move( bw ) );
 	}

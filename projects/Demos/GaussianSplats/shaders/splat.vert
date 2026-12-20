@@ -32,6 +32,7 @@ vec3 SHCoeff( uint idx, int c ) {
 }
 vec3 evalSH( uint i, vec3 d ) {
 	float x = d.x, y = d.y, z = d.z;
+	// clang-format off
 	vec3 rgb = 0.28209479 * SHCoeff( i, 0 ) + 0.48860251 * ( -y * SHCoeff( i, 1 ) + z * SHCoeff( i, 2 ) - x * SHCoeff( i, 3 ) ) +
 	    1.09254843 * ( x * y * SHCoeff( i, 4 ) - y * z * SHCoeff( i, 5 ) - x * z * SHCoeff( i, 7 ) ) +
 	    0.31539157 * ( 2.0 * z * z - x * x - y * y ) * SHCoeff( i, 6 ) + 0.54627422 * ( x * x - y * y ) * SHCoeff( i, 8 ) -
@@ -40,14 +41,18 @@ vec3 evalSH( uint i, vec3 d ) {
 	    0.37317633 * z * ( 2.0 * z * z - 3.0 * x * x - 3.0 * y * y ) * SHCoeff( i, 12 ) -
 	    0.45704580 * x * ( 4.0 * z * z - x * x - y * y ) * SHCoeff( i, 13 ) + 1.44530572 * z * ( x * x - y * y ) * SHCoeff( i, 14 ) -
 	    0.59004359 * x * ( x * x - 3.0 * y * y ) * SHCoeff( i, 15 );
+	// clang-format on
+
 	return clamp( rgb + vec3( 0.5 ), 0.0, 1.0 );
 }
 mat3 quatToMat3( vec4 q ) {
 	q = normalize( q );
 	float w = q.x, x = q.y, y = q.z, z = q.w;
+	// clang-format off
 	return mat3( 1.0 - 2.0 * ( y * y + z * z ), 2.0 * ( x * y + w * z ), 2.0 * ( x * z - w * y ), 2.0 * ( x * y - w * z ),
 		     1.0 - 2.0 * ( x * x + z * z ), 2.0 * ( y * z + w * x ), 2.0 * ( x * z + w * y ), 2.0 * ( y * z - w * x ),
 		     1.0 - 2.0 * ( x * x + y * y ) );
+	// clang-format on
 }
 
 void main() {

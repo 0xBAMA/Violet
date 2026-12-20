@@ -150,6 +150,7 @@ struct dynaPaintApp_t {
 	glm::ivec4 hThumbRect{ 0 };
 	glm::ivec4 vThumbRect{ 0 };
 
+	// clang-format off
 	static constexpr std::array< glm::vec3, 8 > PALETTE = { { { 0.07f, 0.07f, 0.09f },
 								  { 0.80f, 0.14f, 0.22f },
 								  { 0.12f, 0.34f, 0.78f },
@@ -158,6 +159,7 @@ struct dynaPaintApp_t {
 								  { 0.42f, 0.24f, 0.12f },
 								  { 0.86f, 0.56f, 0.12f },
 								  { 0.980f, 0.972f, 0.955f } } };
+	// clang-format on
 
 	static constexpr std::array< const char*, 8 > PALETTE_NAMES = { "Sumi Black", "Crimson", "Cobalt", "Pine Green", "Violet", "Sepia", "Ochre", "Eraser" };
 
