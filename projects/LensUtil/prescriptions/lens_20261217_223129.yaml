@@ -1,0 +1,92 @@
+name: "D-GAUSS F1.25 12deg USP2771006 WERFELI"
+source: "Smith Modern Optical Engineering"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 93.32000
+    thickness: 11.32000
+    semiAperture: 40.00000
+    isAir: false
+    ior: 1.71700
+    abbe: 48.00000
+    glassType: "LAF3"
+  - index: 2
+    radius: 358.29001
+    thickness: 0.40000
+    semiAperture: 40.00000
+    isAir: false
+    ior: 1.00030
+    abbe: 89.30000
+    glassType: "air"
+  - index: 3
+    radius: 46.32000
+    thickness: 20.00000
+    semiAperture: 36.00000
+    isAir: false
+    ior: 1.64300
+    abbe: 48.00000
+    glassType: "BAF9"
+  - index: 4
+    radius: inf
+    thickness: 2.00000
+    semiAperture: 36.00000
+    isAir: false
+    ior: 1.58900
+    abbe: 40.90000
+    glassType: "LF2"
+  - index: 5
+    radius: 28.68000
+    thickness: 14.00000
+    semiAperture: 24.50000
+    isAir: false
+    ior: 1.00030
+    abbe: 89.30000
+    glassType: "air"
+  - index: 6
+    radius: inf
+    thickness: 10.00000
+    semiAperture: 24.30000
+    isAir: false
+    ior: 1.00030
+    abbe: 89.30000
+    glassType: "air"
+  - index: 7
+    radius: -41.32000
+    thickness: 6.00000
+    semiAperture: 24.00000
+    isAir: false
+    ior: 1.76200
+    abbe: 26.50000
+    glassType: "SF14"
+  - index: 8
+    radius: 60.80000
+    thickness: 22.00000
+    semiAperture: 30.00000
+    isAir: false
+    ior: 1.74400
+    abbe: 44.70000
+    glassType: "LAF2"
+  - index: 9
+    radius: -55.00000
+    thickness: 13.00000
+    semiAperture: 30.00000
+    isAir: false
+    ior: 1.00030
+    abbe: 89.30000
+    glassType: "air"
+  - index: 10
+    radius: 90.20000
+    thickness: 16.00000
+    semiAperture: 28.00000
+    isAir: false
+    ior: 1.71700
+    abbe: 48.00000
+    glassType: "LAF3"
+  - index: 11
+    radius: -212.58000
+    thickness: 56.42400
+    semiAperture: 28.00000
+    isAir: false
+    ior: 1.00030
+    abbe: 89.30000
+    glassType: "air"

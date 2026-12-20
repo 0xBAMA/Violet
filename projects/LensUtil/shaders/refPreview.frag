@@ -50,6 +50,37 @@ float distOpticalSurface( vec2 pMm, float R, float axisPos, float semiAp ) {
 	return min( length( pMm - vec2( sagX, sa ) ), length( pMm - vec2( sagX, -sa ) ) );
 }
 
+// color helper
+#include "glassDiagram.glsl"
+
+vec2 getRimPtDraft( gpuInterface_t itf ) {
+	if ( abs( itf.radius ) < 1e-4 ) return vec2( itf.axisPos, itf.semiAperture );
+	float absR = abs( itf.radius );
+	float sa = min( itf.semiAperture, absR * 0.999 );
+	float sgnR = sign( itf.radius );
+	return vec2( itf.axisPos + itf.radius - sgnR * sqrt( max( 0.0, absR * absR - sa * sa ) ), sa );
+}
+
+float evalSurfXDraft( gpuInterface_t itf, float y ) {
+	if ( abs( itf.radius ) < 1e-4 ) return itf.axisPos;
+	float absR = abs( itf.radius );
+	float yCl = min( abs( y ), absR * 0.999 );
+	return itf.axisPos + itf.radius - sign( itf.radius ) * sqrt( max( 0.0, absR * absR - yCl * yCl ) );
+}
+
+bool isInsideElementSym( vec2 pMm, gpuInterface_t frontItf, gpuInterface_t backItf ) {
+	float ay = abs( pMm.y );
+	vec2 rimA = getRimPtDraft( frontItf );
+	vec2 rimB = getRimPtDraft( backItf );
+	if ( ay > max( rimA.y, rimB.y ) ) return false;
+	if ( ay > min( rimA.y, rimB.y ) ) {
+		if ( rimA.y > rimB.y && pMm.x > rimB.x ) return false;
+		if ( rimB.y > rimA.y && pMm.x < rimA.x ) return false;
+	}
+	float xF = evalSurfXDraft( frontItf, ay );
+	float xB = evalSurfXDraft( backItf, ay );
+	return ( pMm.x >= min( xF, xB ) && pMm.x <= max( xF, xB ) );
+}
 void main() {
 	vec2 res = max( vec2( 1.0 ), vec2( texInfo.zw ) );
 	vec2 uv = gl_FragCoord.xy / res;
@@ -91,6 +122,17 @@ void main() {
 		vec2 pMm = ( p - origin ) / imgPerMm;
 		float pxMm = pxUnit / imgPerMm;
 
+		const float invTerm = ( 1.0 / ( 0.48613 * 0.48613 ) ) - ( 1.0 / ( 0.65627 * 0.65627 ) );
+		for ( int i = 0; i + 1 < count && i < 32; ++i ) {
+			gpuInterface_t itf = interfaces[ i ];
+			if ( ( itf.interfaceCode == 1 || itf.interfaceCode == 3 ) && isInsideElementSym( pMm, itf, interfaces[ i + 1 ] ) ) {
+				float ndD = itf.backCauchyA + itf.backCauchyB / ( 0.58756 * 0.58756 );
+				float vd = ( itf.backCauchyB > 1e-7 ) ? ( ( ndD - 1.0 ) / ( itf.backCauchyB * invTerm ) ) : 89.3;
+				vec3 gTint = evalGlassDiagramColor( ndD, vd );
+				col = mix( col, gTint, 0.24 );
+			}
+		}
+
 		for ( int i = 0; i < count && i < 32; ++i ) {
 			gpuInterface_t itf = interfaces[ i ];
 			bool isSel = ( i == sel );
@@ -111,7 +153,7 @@ void main() {
 			}
 		}
 
-		if ( filmMeta.w > 0.5 ) {
+		if ( filmMeta.w > 0.5 && count >= 2 ) {
 			float filmX = filmMeta.x, filmH = filmMeta.z, capW = max( 1.5, filmX * 0.025 );
 			float dFilm = min( sdSegment( pMm, vec2( filmX, -filmH ), vec2( filmX, filmH ) ), sdSegment( vec2( pMm.x, abs( pMm.y ) ), vec2( filmX - capW, filmH ), vec2( filmX + capW, filmH ) ) );
 			col = mix( col, vec3( 0.98, 0.55, 0.22 ), smoothstep( 2.0 * pxMm, 0.45 * pxMm, dFilm ) * 0.95 );
@@ -129,6 +171,30 @@ void main() {
 		float rB = smoothstep( 5.5 * pxUnit, 4.0 * pxUnit, length( p - scaleMarkers.zw ) );
 		float seg = smoothstep( 1.8 * pxUnit, 0.6 * pxUnit, sdSegment( p, scaleMarkers.xy, scaleMarkers.zw ) );
 		col = mix( col, vec3( 1.0, 0.68, 0.18 ), max( rB, seg * 0.9 ) );
+	}
+	if ( ( flags & 4u ) != 0u ) {
+		vec2 aPt = vec2( interfaces[ 31 ].frontCauchyA, interfaces[ 31 ].frontCauchyB );
+		col = mix( col, vec3( 0.15, 0.95, 0.85 ), smoothstep( 5.5 * pxUnit, 4.0 * pxUnit, length( p - aPt ) ) );
+		if ( ( flags & 8u ) != 0u ) {
+			vec2 bPt = vec2( interfaces[ 31 ].backCauchyA, interfaces[ 31 ].backCauchyB );
+			col = mix( col, vec3( 0.15, 0.95, 0.85 ), smoothstep( 5.5 * pxUnit, 4.0 * pxUnit, length( p - bPt ) ) );
+			float dzU = bPt.x - aPt.x;
+			float saU = abs( bPt.y - origin.y );
+			if ( saU > 1e-5 ) {
+				float rU = ( abs( dzU ) > 1e-5 ) ? ( ( dzU * dzU + saU * saU ) / ( 2.0 * dzU ) ) : 0.0;
+				float dArcU = distOpticalSurface( vec2( p.x, p.y - origin.y ), rU, aPt.x, saU );
+				col = mix( col, vec3( 0.15, 0.95, 0.85 ), smoothstep( 2.2 * pxUnit, 0.5 * pxUnit, dArcU ) * 0.95 );
+			}
+		}
+	}
+	if ( ( flags & 16u ) != 0u ) {
+		vec2 tA = vec2( interfaces[ 30 ].frontCauchyA, interfaces[ 30 ].frontCauchyB );
+		col = mix( col, vec3( 1.00, 0.78, 0.22 ), smoothstep( 5.5 * pxUnit, 4.0 * pxUnit, length( p - tA ) ) );
+		if ( ( flags & 32u ) != 0u ) {
+			vec2 tB = vec2( interfaces[ 30 ].backCauchyA, interfaces[ 30 ].backCauchyB );
+			col = mix( col, vec3( 1.00, 0.78, 0.22 ), smoothstep( 5.5 * pxUnit, 4.0 * pxUnit, length( p - tB ) ) );
+			col = mix( col, vec3( 1.00, 0.78, 0.22 ), smoothstep( 2.2 * pxUnit, 0.5 * pxUnit, sdSegment( p, tA, tB ) ) * 0.95 );
+		}
 	}
 	outColor = vec4( col, 1.0 );
 }
