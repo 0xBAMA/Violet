@@ -96,9 +96,7 @@ struct engineBase_t {
 		return ( std::uniform_int_distribution< uint32_t >{}( rng ) );
 	}
 
-	VkExtent2D scaledExtent( uint32_t w, uint32_t h ) const {
-		return { std::max( 1u, uint32_t( std::round( float( w ) * renderScale ) ) ), std::max( 1u, uint32_t( std::round( float( h ) * renderScale ) ) ) };
-	}
+	VkExtent2D scaledExtent( uint32_t w, uint32_t h ) const { return { std::max( 1u, uint32_t( std::round( float( w ) * renderScale ) ) ), std::max( 1u, uint32_t( std::round( float( h ) * renderScale ) ) ) }; }
 	void createRenderTargets( uint32_t winW, uint32_t winH ) {
 		const VkExtent2D sc = scaledExtent( winW, winH );
 		const uint32_t w = sc.width, h = sc.height;
@@ -231,7 +229,11 @@ struct engineBase_t {
 				terminal.cvarCallbacks[ "r_scale" ] = [ this ]( const var_t& v ) {
 					float s = std::clamp( v.data.x, 0.10f, 2.00f );
 					terminal.cvars[ "r_scale" ].data.x = s;
-					if ( std::abs( s - renderScale ) > 1e-4f ) { renderScale = s; input.coordScale = s; resizePending = true; }
+					if ( std::abs( s - renderScale ) > 1e-4f ) {
+						renderScale = s;
+						input.coordScale = s;
+						resizePending = true;
+					}
 				};
 				terminal.addCvar( "con_height", cvarType_e::FLOAT, "Console screen height fraction (0.15 - 0.95)" );
 				terminal.cvars[ "con_height" ].data.x = 0.48f;
@@ -461,18 +463,31 @@ struct engineBase_t {
 		    "Visualize directory tree at <path> scaled by file size." );
 		terminal.addCommand( { "treeClose" }, {}, [ this ]( args_t ) { walrus.active = false; }, "Close Walrus visualizer." );
 		terminal.addCommand( { "screenshot" }, {}, [ this ]( args_t ) { requestScreenshot(); }, "Capture swapchain display texture to captures/." );
-		terminal.addCommand( { "filter" }, { { "mode", cvarType_e::STRING, "Output blit filter: nearest or linear." } }, [ this ]( args_t args ) {
-			std::string m = args[ "mode" ].stringData;
-			for ( char& ch : m ) ch = char( std::tolower( static_cast< unsigned char >( ch ) ) );
-			if ( m == "linear" || m == "1" || m == "true" ) { terminal.setCvarFromString( "r_filterLinear", "true", true ); VIOLET_LOG( "Output filter -> LINEAR" ); }
-			else if ( m == "nearest" || m == "0" || m == "false" ) { terminal.setCvarFromString( "r_filterLinear", "false", true ); VIOLET_LOG( "Output filter -> NEAREST" ); }
-			else { VIOLET_ERR( "Usage: filter <nearest|linear>" ); }
-		}, "Set output swapchain scaling filter (nearest or linear)." );
-		terminal.addCommand( { "rescale" }, { { "scale", cvarType_e::FLOAT, "Resolution multiplier (e.g. 0.5, 0.75, 1.0, 1.5)." } }, [ this ]( args_t args ) {
-			float s = std::clamp( args[ "scale" ].data.x, 0.10f, 2.00f );
-			terminal.setCvarFromString( "r_scale", fmt::format( "{:.4f}", s ), true );
-			VIOLET_LOG( "Resolution scale -> {:.2f}x ({}x{})", s, uint32_t( std::round( window.size.x * s ) ), uint32_t( std::round( window.size.y * s ) ) );
-		}, "Scale internal framebuffer resolution by a floating-point factor." );
+		terminal.addCommand(
+		    { "filter" }, { { "mode", cvarType_e::STRING, "Output blit filter: nearest or linear." } },
+		    [ this ]( args_t args ) {
+			    std::string m = args[ "mode" ].stringData;
+			    for ( char& ch : m )
+				    ch = char( std::tolower( static_cast< unsigned char >( ch ) ) );
+			    if ( m == "linear" || m == "1" || m == "true" ) {
+				    terminal.setCvarFromString( "r_filterLinear", "true", true );
+				    VIOLET_LOG( "Output filter -> LINEAR" );
+			    } else if ( m == "nearest" || m == "0" || m == "false" ) {
+				    terminal.setCvarFromString( "r_filterLinear", "false", true );
+				    VIOLET_LOG( "Output filter -> NEAREST" );
+			    } else {
+				    VIOLET_ERR( "Usage: filter <nearest|linear>" );
+			    }
+		    },
+		    "Set output swapchain scaling filter (nearest or linear)." );
+		terminal.addCommand(
+		    { "rescale" }, { { "scale", cvarType_e::FLOAT, "Resolution multiplier (e.g. 0.5, 0.75, 1.0, 1.5)." } },
+		    [ this ]( args_t args ) {
+			    float s = std::clamp( args[ "scale" ].data.x, 0.10f, 2.00f );
+			    terminal.setCvarFromString( "r_scale", fmt::format( "{:.4f}", s ), true );
+			    VIOLET_LOG( "Resolution scale -> {:.2f}x ({}x{})", s, uint32_t( std::round( window.size.x * s ) ), uint32_t( std::round( window.size.y * s ) ) );
+		    },
+		    "Scale internal framebuffer resolution by a floating-point factor." );
 		terminal.logEvent( "INIT", fmt::format( "Violet Vulkan 1.3 ({}x{})", window.size.x, window.size.y ) );
 		terminal.logStartupReport( vkCtx.gpuReport, cui::profiler_t::instance() );
 		VIOLET_LOG( "Engine ready - F10/F12 to open console" );

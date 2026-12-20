@@ -3,7 +3,7 @@
 #include "bindlessTypes.h"
 layout( set = 0, binding = 0 ) uniform utexture2D globalUTextures[];
 const uint WIN98_STYLE_SUBPICK_TEX = 0xFEu;
-const uint WIN98_GRAD_TEXTURED     = 3u;
+const uint WIN98_GRAD_TEXTURED = 3u;
 
 layout( location = 0 ) in vec2 inLocalUV;
 layout( location = 1 ) in vec4 inColor;
@@ -42,10 +42,10 @@ float evalSprite( uint spr, vec2 uv ) {
 
 void main() {
 	// if ( inMeta.z == WIN98_GRAD_TEXTURED && inMeta.w != 0xFFFFFFFFu ) {
-		// vec4 tex = sampleBindless( inMeta.w, SAMPLER_LINEAR_CLAMP, inLocalUV );
-		// outFragColor = vec4( tex.rgb * inColor.rgb, tex.a * inColor.a );
-		// outPickId = inMeta.y;
-		// return;
+	// vec4 tex = sampleBindless( inMeta.w, SAMPLER_LINEAR_CLAMP, inLocalUV );
+	// outFragColor = vec4( tex.rgb * inColor.rgb, tex.a * inColor.a );
+	// outPickId = inMeta.y;
+	// return;
 	// }
 	if ( ( inMeta.z & 0xFFFFu ) == WIN98_GRAD_TEXTURED && inMeta.w != 0xFFFFFFFFu ) {
 		float v0 = float( ( inMeta.z >> 16u ) & 0xFFFFu ) / 65535.0;

@@ -802,16 +802,16 @@ struct terminal_t {
 
 	bool prevToggleKey = false;
 	void update( const inputHandler_t& in ) {
-	const bool* ks = SDL_GetKeyboardState( nullptr );
-	const bool rawToggle = ks && ( ks[ SDL_SCANCODE_F10 ] || ks[ SDL_SCANCODE_F12 ] );
-	const bool toggleRising = ( in.getState4( KEY_F10 ) == KEYSTATE_RISING ) || ( in.getState4( KEY_F12 ) == KEYSTATE_RISING ) || ( rawToggle && !prevToggleKey );
-	prevToggleKey = rawToggle;
-	if ( toggleRising ) {
-	active = !active;
-	bannerDirty = true;
-	bootTicksMs = 1;
-	if ( active && guakeSlide < 0.05f ) guakeSlide = 0.05f;
-	}
+		const bool* ks = SDL_GetKeyboardState( nullptr );
+		const bool rawToggle = ks && ( ks[ SDL_SCANCODE_F10 ] || ks[ SDL_SCANCODE_F12 ] );
+		const bool toggleRising = ( in.getState4( KEY_F10 ) == KEYSTATE_RISING ) || ( in.getState4( KEY_F12 ) == KEYSTATE_RISING ) || ( rawToggle && !prevToggleKey );
+		prevToggleKey = rawToggle;
+		if ( toggleRising ) {
+			active = !active;
+			bannerDirty = true;
+			bootTicksMs = 1;
+			if ( active && guakeSlide < 0.05f ) guakeSlide = 0.05f;
+		}
 		lastMousePx = in.getMousePos();
 		if ( !active ) return;
 
