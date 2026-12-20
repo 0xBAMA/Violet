@@ -1,4 +1,4 @@
-﻿// =============================================================================
+// =============================================================================
 // lens.h - Optical Lens System, Outline Generator & GPU Interface Packing
 // =============================================================================
 #ifndef LENS_H
@@ -85,6 +85,24 @@ struct alignas( 16 ) gpuLensDescription_t {
 	float focusAdjust = 0.0f;
 	float pad0 = 0.0f;
 	gpuInterfaceDescription_t interfaces[ MAX_LENS_INTERFACES ]{};
+};
+
+struct lensGroupInfo_t {
+	int groupIndex = 0;
+	int firstInterface = 0;
+	int lastInterface = 0;
+	float startZ = 0.0f;
+	float endZ = 0.0f;
+	float efl = 0.0f;
+	float power = 0.0f; // 1.0f / efl (mm^-1)
+	bool valid = false;
+};
+
+struct alignas( 16 ) gpuGroupDescription_t {
+	float startZ = 0.0f;
+	float endZ = 0.0f;
+	float power = 0.0f;
+	int groupIdx = 0;
 };
 
 struct lensOutlineSeg_t {
@@ -186,6 +204,81 @@ struct lens_t {
 		segs.push_back( { { filmX - capHalfW, filmHalfH }, { filmX + capHalfW, filmHalfH }, -2 } );
 		segs.push_back( { { filmX - capHalfW, -filmHalfH }, { filmX + capHalfW, -filmHalfH }, -2 } );
 		return segs;
+	}
+
+	std::vector< lensGroupInfo_t > computeGroups( float wavelengthUm = 0.58756f ) const {
+		std::vector< lensGroupInfo_t > groups;
+		if ( interfaces.empty() ) return ( groups );
+
+		auto evalIndex = [ & ]( const interfaceDescription_t& itf ) -> float {
+			if ( itf.isAir ) return ( 1.0003f );
+			const glm::vec2 ab = itf.cauchyCoefficients();
+			return ( ab.x + ab.y / ( wavelengthUm * wavelengthUm ) );
+		};
+
+		float zCursor = 0.0f;
+		std::vector< float > zPositions( interfaces.size(), 0.0f );
+		for ( size_t i = 0; i < interfaces.size(); ++i ) {
+			zPositions[ i ] = zCursor;
+			zCursor += interfaces[ i ].thickness;
+		}
+
+		int idx = 0;
+		const int count = int( interfaces.size() );
+		while ( idx < count ) {
+			if ( interfaces[ idx ].isAir ) {
+				++idx;
+				continue;
+			}
+			int startIdx = idx;
+			while ( idx < count && !interfaces[ idx ].isAir ) {
+				++idx;
+			}
+			int endIdx = idx - 1;
+
+			lensGroupInfo_t grp{};
+			grp.groupIndex = int( groups.size() );
+			grp.firstInterface = startIdx;
+			grp.lastInterface = endIdx;
+			grp.startZ = zPositions[ startIdx ];
+			grp.endZ = ( endIdx + 1 < count ) ? zPositions[ endIdx + 1 ] : zCursor;
+
+			// Paraxial ABCD matrix across this isolated air-to-air group
+			glm::mat2 mat( 1.0f );
+			float prevN = 1.0003f;
+			for ( int k = startIdx; k <= endIdx; ++k ) {
+				const auto& itf = interfaces[ k ];
+				const float nextN = evalIndex( itf );
+				const bool isPlano = ( std::abs( itf.radius ) >= LENS_INF * 0.5f ) || ( std::abs( itf.radius ) <= 1e-5f );
+				const float pTerm = isPlano ? 0.0f : ( ( prevN - nextN ) / ( itf.radius * nextN ) );
+				const glm::mat2 ref = glm::mat2( glm::vec2( 1.0f, pTerm ), glm::vec2( 0.0f, prevN / nextN ) );
+				mat = ref * mat;
+
+				if ( k < endIdx ) {
+					const glm::mat2 tr = glm::mat2( glm::vec2( 1.0f, 0.0f ), glm::vec2( itf.thickness, 1.0f ) );
+					mat = tr * mat;
+				}
+				prevN = nextN;
+			}
+			// Exit refraction back into air (n = 1.0003) at the trailing surface if endIdx + 1 is air
+			if ( endIdx + 1 < count ) {
+				const auto& exitItf = interfaces[ endIdx + 1 ];
+				const bool isPlano = ( std::abs( exitItf.radius ) >= LENS_INF * 0.5f ) || ( std::abs( exitItf.radius ) <= 1e-5f );
+				const float airN = 1.0003f;
+				const float pTerm = isPlano ? 0.0f : ( ( prevN - airN ) / ( exitItf.radius * airN ) );
+				const glm::mat2 ref = glm::mat2( glm::vec2( 1.0f, pTerm ), glm::vec2( 0.0f, prevN / airN ) );
+				mat = ref * mat;
+			}
+
+			const float elemC = mat[ 0 ][ 1 ];
+			if ( std::abs( elemC ) > 1e-7f ) {
+				grp.efl = -1.0f / elemC;
+				grp.power = -elemC;
+				grp.valid = std::isfinite( grp.efl );
+			}
+			groups.push_back( grp );
+		}
+		return ( groups );
 	}
 
 	bool saveYaml( const std::filesystem::path& outPath ) const {
@@ -380,6 +473,69 @@ struct lens_t {
 		}
 		return out;
 	}
+	float estimateFocusAdjust( float objectDistMm, float wavelengthUm = 0.5461f ) const {
+		if ( interfaces.empty() ) return 0.0f;
+		auto evalN = [ & ]( const interfaceDescription_t& itf ) -> float {
+			if ( itf.isAir || itf.index <= 1.0005f ) return 1.0003f;
+			const glm::vec2 ab = itf.cauchyCoefficients();
+			return ab.x + ab.y / ( wavelengthUm * wavelengthUm );
+		};
+		const float objZ = -std::max( 1.0f, objectDistMm );
+		const float maxR = interfaces[ 0 ].semiAperture * 0.96f;
+		float sumYM = 0.0f, sumM2 = 0.0f;
+		for ( int s = 1; s <= 24; ++s ) {
+			const float y0 = maxR * std::sqrt( float( s ) / 24.5f );
+			glm::vec2 pos{ 0.0f, y0 };
+			glm::vec2 dir = glm::normalize( pos - glm::vec2( objZ, 0.0f ) );
+			float prevN = 1.0003f, zCur = 0.0f;
+			bool ok = true;
+			for ( size_t i = 0; i < interfaces.size(); ++i ) {
+				const auto& itf = interfaces[ i ];
+				const float nextN = evalN( itf );
+				const float sa = itf.semiAperture * ( ( itf.isAir && i > 0 && i + 1 < interfaces.size() ) ? apertureAdjust : 1.0f );
+				const bool isPlano = ( std::abs( itf.radius ) >= LENS_INF * 0.5f ) || ( std::abs( itf.radius ) <= 1e-5f );
+				glm::vec2 hit = pos, nrm{ -1.0f, 0.0f };
+				if ( isPlano ) {
+					hit = pos + dir * ( ( zCur - pos.x ) / std::max( 1e-6f, dir.x ) );
+				} else {
+					const float R = itf.radius, absR = std::abs( R );
+					const glm::vec2 ctr{ zCur + R, 0.0f }, oc = pos - ctr;
+					const float b = glm::dot( oc, dir ), disc = b * b - ( glm::dot( oc, oc ) - absR * absR );
+					if ( disc < 0.0f ) {
+						ok = false;
+						break;
+					}
+					const float sq = std::sqrt( disc ), t = ( R > 0.0f ) ? ( -b - sq ) : ( -b + sq );
+					hit = pos + dir * t;
+					nrm = glm::normalize( hit - ctr );
+					if ( glm::dot( nrm, dir ) > 0.0f ) nrm = -nrm;
+				}
+				if ( std::abs( hit.y ) > sa ) {
+					ok = false;
+					break;
+				}
+				const float eta = prevN / nextN, cosI = -glm::dot( nrm, dir );
+				const float sinT2 = eta * eta * std::max( 0.0f, 1.0f - cosI * cosI );
+				if ( sinT2 >= 1.0f ) {
+					ok = false;
+					break;
+				}
+				dir = glm::normalize( eta * dir + ( eta * cosI - std::sqrt( 1.0f - sinT2 ) ) * nrm );
+				pos = hit;
+				prevN = nextN;
+				zCur += itf.thickness;
+			}
+			if ( ok && std::abs( dir.x ) > 1e-5f ) {
+				const float m = dir.y / dir.x;
+				const float yAtNom = pos.y + m * ( zCur - pos.x );
+				sumYM += yAtNom * m;
+				sumM2 += m * m;
+			}
+		}
+		if ( sumM2 <= 1e-10f ) return 0.0f;
+		return std::clamp( -sumYM / sumM2, -50.0f, 50.0f );
+	}
+
 	gpuLensDescription_t packGpuDescription() const {
 		gpuLensDescription_t out{};
 		out.filmSize = filmSize;
