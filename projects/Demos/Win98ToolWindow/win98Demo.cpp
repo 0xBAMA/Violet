@@ -1,4 +1,4 @@
-#include "engine.h"
+﻿#include "engine.h"
 
 namespace {
 
@@ -29,7 +29,7 @@ struct win98Demo_t : public engineBase_t {
 				      { "lblProg", "Animated Progress Bar:", "", win98ElemType_e::LABEL, 1 },
 				      { "prgBar", "Progress", "", win98ElemType_e::PROGRESS, 1, 0, 0.5f, 0.0f, 1.0f },
 
-				      { "lblDisp", "2-Channel R32G32_UINT GPU Picking & Gradients", "", win98ElemType_e::LABEL, 2 },
+				      { "lblDisp", "Single-Channel R32_UINT Range-Encoded GPU Picking", "", win98ElemType_e::LABEL, 2 },
 
 				      { "sldVol", "Master Gain", "", win98ElemType_e::SLIDER_FLOAT, 3, 0, 0.80f, 0.0f, 1.0f },
 				      { "chkMute", "Mute Output", "", win98ElemType_e::CHECKBOX, 3, 0, 0, 0, 1, 0, 0, 10, false },

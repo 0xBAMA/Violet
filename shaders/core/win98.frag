@@ -1,6 +1,9 @@
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
 #include "bindlessTypes.h"
+layout( set = 0, binding = 0 ) uniform utexture2D globalUTextures[];
+const uint WIN98_STYLE_SUBPICK_TEX = 0xFEu;
+const uint WIN98_GRAD_TEXTURED     = 3u;
 
 layout( location = 0 ) in vec2 inLocalUV;
 layout( location = 1 ) in vec4 inColor;
@@ -8,7 +11,7 @@ layout( location = 2 ) flat in uvec4 inMeta;
 layout( location = 3 ) flat in vec2 inSizePx;
 
 layout( location = 0 ) out vec4 outFragColor;
-layout( location = 1 ) out uvec2 outPickId;
+layout( location = 1 ) out uint outPickId;
 
 // Style IDs: 0=flat, 1=raisedOut, 2=sunkenIn, 3=windowFrame, 4=titleGrad, 5=radioCircle, 6=navSprite, 7=checkMark, 8=downArrow
 float evalSprite( uint spr, vec2 uv ) {
@@ -38,10 +41,26 @@ float evalSprite( uint spr, vec2 uv ) {
 }
 
 void main() {
-	if ( inMeta.z == 3u && inMeta.w != 0xFFFFFFFFu ) {
-		vec4 tex = sampleBindless( inMeta.w, SAMPLER_LINEAR_CLAMP, inLocalUV );
+	// if ( inMeta.z == WIN98_GRAD_TEXTURED && inMeta.w != 0xFFFFFFFFu ) {
+		// vec4 tex = sampleBindless( inMeta.w, SAMPLER_LINEAR_CLAMP, inLocalUV );
+		// outFragColor = vec4( tex.rgb * inColor.rgb, tex.a * inColor.a );
+		// outPickId = inMeta.y;
+		// return;
+	// }
+	if ( ( inMeta.z & 0xFFFFu ) == WIN98_GRAD_TEXTURED && inMeta.w != 0xFFFFFFFFu ) {
+		float v0 = float( ( inMeta.z >> 16u ) & 0xFFFFu ) / 65535.0;
+		float v1 = ( ( inMeta.x & 0xFFu ) == WIN98_STYLE_SUBPICK_TEX ) ? 1.0 : ( float( ( inMeta.x >> 16u ) & 0xFFFFu ) / 65535.0 );
+		vec2 uv = vec2( inLocalUV.x, mix( v0, ( v1 > v0 ) ? v1 : 1.0, inLocalUV.y ) );
+		vec4 tex = sampleBindless( inMeta.w, SAMPLER_LINEAR_CLAMP, uv );
 		outFragColor = vec4( tex.rgb * inColor.rgb, tex.a * inColor.a );
-		outPickId = uvec2( inMeta.y, 0u );
+		outPickId = inMeta.y;
+		if ( ( inMeta.x & 0xFFu ) == WIN98_STYLE_SUBPICK_TEX ) {
+			uint subTexId = ( inMeta.x >> 8u ) & 0xFFFFu;
+			ivec2 sz = textureSize( globalUTextures[ nonuniformEXT( subTexId ) ], 0 );
+			ivec2 tc = clamp( ivec2( uv * vec2( sz ) ), ivec2( 0 ), max( ivec2( 0 ), sz - ivec2( 1 ) ) );
+			uint subId = texelFetch( globalUTextures[ nonuniformEXT( subTexId ) ], tc, 0 ).r;
+			if ( subId != 0u ) outPickId = inMeta.y + subId;
+		}
 		return;
 	}
 
@@ -99,18 +118,19 @@ void main() {
 	}
 
 	uint gradMode = inMeta.z;
-	uint gradPack = 0u;
-	if ( gradMode == 1u ) { // Linear horizontal gradient (sliders)
-		uint u16 = uint( clamp( inLocalUV.x, 0.0, 1.0 ) * 65535.0 );
-		uint v16 = uint( clamp( inLocalUV.y, 0.0, 1.0 ) * 65535.0 );
-		gradPack = ( u16 << 16u ) | v16;
-	} else if ( gradMode == 2u ) { // Radial gradient (knobs / dials)
-		vec2 d = inLocalUV - 0.5;
-		float ang = fract( atan( d.y, d.x ) / 6.2831853 + 0.25 );
-		float rad = clamp( length( d ) * 2.0, 0.0, 1.0 );
-		gradPack = ( uint( ang * 65535.0 ) << 16u ) | uint( rad * 65535.0 );
+	uint pickSpan = max( 1u, inMeta.w );
+	uint pickOut = inMeta.y;
+	if ( inMeta.y != 0u && pickSpan > 1u ) {
+		if ( gradMode == 1u ) {
+			float u = clamp( inLocalUV.x, 0.0, 0.999999 );
+			pickOut = inMeta.y + uint( u * float( pickSpan ) );
+		} else if ( gradMode == 2u ) {
+			vec2 d = inLocalUV - 0.5;
+			float ang = fract( atan( d.y, d.x ) / 6.2831853 + 0.25 );
+			pickOut = inMeta.y + uint( clamp( ang, 0.0, 0.999999 ) * float( pickSpan ) );
+		}
 	}
 
 	outFragColor = vec4( col, alpha );
-	outPickId = uvec2( inMeta.y, gradPack );
+	outPickId = pickOut;
 }

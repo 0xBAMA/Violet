@@ -43,7 +43,7 @@ struct adamUpsampler_t {
 		};
 		// clang-format on
 		pipelines->add( copyCfg );
-		
+
 		computeConfig_t sweepCfg{};
 		sweepCfg.name = "Core_AdamSweep";
 		sweepCfg.shaderPath = PROJECT_ROOT_DIR "/shaders/core/adamSweep.comp";

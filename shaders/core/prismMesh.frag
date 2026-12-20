@@ -25,7 +25,7 @@ pc;
 
 layout( location = 0 ) flat in uint inIndex;
 layout( location = 0 ) out vec4 outFragColor;
-layout( location = 1 ) out uvec2 outPickId;
+layout( location = 1 ) out uint outPickId;
 
 vec2 hash2( uint s ) {
 	s = ( s ^ 61u ) ^ ( s >> 16u );
@@ -156,7 +156,7 @@ void main() {
 		vec3 lightDir = normalize( vec3( -0.45, -0.65, -0.60 ) );
 		float ndl = 0.45 + 0.55 * max( dot( enterNrm, lightDir ), 0.0 );
 		outFragColor = vec4( pr.colorAmp.rgb * ndl, 1.0 );
-		outPickId = uvec2( rawPick & 0x1FFFFFFFu, 0u );
+		outPickId = rawPick & 0x1FFFFFFFu;
 		return;
 	}
 	if ( tEnter <= 1e-4 && hStart <= surfH0 + 1e-4 ) discard;
@@ -321,5 +321,5 @@ void main() {
 	vec3 hdr = litAccum * depthShade;
 	vec3 mapped = ( hdr * ( 2.51 * hdr + 0.03 ) ) / ( hdr * ( 2.43 * hdr + 0.59 ) + 0.14 );
 	outFragColor = vec4( clamp( mapped, 0.0, 1.0 ), 1.0 );
-	outPickId = uvec2( rawPick & 0x1FFFFFFFu, 0u );
+	outPickId = rawPick & 0x1FFFFFFFu;
 }

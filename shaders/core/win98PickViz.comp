@@ -2,7 +2,7 @@
 layout( local_size_x = 16, local_size_y = 16, local_size_z = 1 ) in;
 
 layout( set = 1, binding = 0, rgba16f ) uniform image2D drawImg;
-layout( set = 1, binding = 1, rg32ui ) uniform readonly uimage2D pickImg;
+layout( set = 1, binding = 1, r32ui ) uniform readonly uimage2D pickImg;
 
 layout( push_constant ) uniform PushConstants {
 	uint wangSeed;
@@ -47,22 +47,14 @@ void main() {
 	vec2 uv = ( vec2( localX, lid.y ) + 0.5 ) / vec2( paneW, dSz.y );
 	ivec2 pSz = imageSize( pickImg );
 	ivec2 srcP = clamp( ivec2( uv * vec2( pSz ) ), ivec2( 0 ), pSz - ivec2( 1 ) );
-	uvec2 pk = imageLoad( pickImg, srcP ).xy;
+	uint pickId = imageLoad( pickImg, srcP ).r;
 
 	vec3 col = vec3( 0.06, 0.05, 0.10 );
 	if ( !right ) {
-		col = hashPickColor( pk.x );
-	} else {
-		if ( pk.x == 0u ) {
-			col = vec3( 0.06, 0.05, 0.10 );
-		} else if ( pk.y == 0u ) {
-			// Element with pickId but no continuous gradient: show subtle slate tint
-			col = hashPickColor( pk.x ) * 0.28;
-		} else {
-			float u = float( ( pk.y >> 16u ) & 0xFFFFu ) / 65535.0;
-			float v = float( pk.y & 0xFFFFu ) / 65535.0;
-			col = vec3( u, v, 1.0 - 0.5 * ( u + v ) );
-		}
+		col = hashPickColor( pickId );
+	} else if ( pickId != 0u ) {
+		float subRange = float( pickId & 0xFFu ) / 255.0;
+		col = mix( hashPickColor( pickId ) * 0.28, vec3( subRange, 1.0 - subRange, 0.55 ), 0.55 );
 	}
 
 	imageStore( drawImg, dstPx, vec4( col, 1.0 ) );

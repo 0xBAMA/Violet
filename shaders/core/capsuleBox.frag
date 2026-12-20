@@ -20,7 +20,7 @@ layout( location = 0 ) flat in uint inIndex;
 layout( location = 1 ) in vec3 inWorldPos;
 layout( location = 2 ) in vec2 inViewportUV;
 layout( location = 0 ) out vec4 outFragColor;
-layout( location = 1 ) out uvec2 outPickId;
+layout( location = 1 ) out uint outPickId;
 
 // Exact entry-root ray - round-cone (capped tapered capsule) intersection
 float iRoundCone( vec3 ro, vec3 rd, out vec3 normal, vec3 pa, vec3 pb, float ra, float rb ) {
@@ -164,5 +164,5 @@ void main() {
 	float diff = mix( 0.85, 0.42 + 0.58 * max( dot( nrm, lightDir ), 0.0 ), thickMask );
 	float spec = pow( max( dot( nrm, halfVec ), 0.0 ), 32.0 ) * 0.28 * smoothstep( 0.12, 0.42, ndotv ) * thickMask;
 	outFragColor = vec4( ( p.colorAlpha.rgb * diff + vec3( spec ) ) * depthShade, alpha );
-	outPickId = uvec2( floatBitsToUint( p.bPick.w ), 0u );
+	outPickId = floatBitsToUint( p.bPick.w );
 }

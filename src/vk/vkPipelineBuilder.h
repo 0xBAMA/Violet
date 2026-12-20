@@ -1,4 +1,4 @@
-#ifndef VKPIPELINEBUILDER_H
+﻿#ifndef VKPIPELINEBUILDER_H
 #define VKPIPELINEBUILDER_H
 
 #include "vkHelpers.h"
@@ -52,7 +52,7 @@ struct pipelineBuilder_t {
 		rasterizer.lineWidth = 1.0f;
 		multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 		colorBlend.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-		colorBlend2.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT;
+		colorBlend2.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
 	}
 
 	void setShaders( VkShaderModule vert, VkShaderModule frag ) { shaderStages = { { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, vert, "main", nullptr }, { VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, frag, "main", nullptr } }; }

@@ -95,10 +95,11 @@ struct engineBase_t {
 	}
 
 	void createRenderTargets( uint32_t w, uint32_t h ) {
-		pickImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32G32_UINT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Pick Image" );
+		pickImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Pick Image" );
 		if ( pickStage.buffer == VK_NULL_HANDLE ) pickStage = vkCtx.createBuffer( 128, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "PickStage" );
 		drawImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "Draw Image" );
 		depthImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "Depth Image" );
+		if ( bindless.layout != VK_NULL_HANDLE ) depthBindlessId = bindless.registerSampledImage( depthImage.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
 		vkCtx.immediateSubmit( [ & ]( VkCommandBuffer cmd ) {
 			accumImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32G32B32A32_SFLOAT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Accum Image" );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
@@ -129,10 +130,10 @@ struct engineBase_t {
 	bool wantCaptureKeyboard() const { return terminal.active || gui.wantCaptureKeyboard(); }
 	bool wantCaptureMouse() const { return terminal.active || gui.wantCaptureMouse( input.getMousePos() ); }
 
-	glm::uvec2 getPickedId() const {
-		glm::uvec2 out{ 0u, 0u };
-		if ( pickStage.info.pMappedData ) std::memcpy( &out, pickStage.info.pMappedData, sizeof( glm::uvec2 ) );
-		return out;
+	uint32_t getPickedId() const {
+		uint32_t out = 0u;
+		if ( pickStage.info.pMappedData ) std::memcpy( &out, pickStage.info.pMappedData, sizeof( uint32_t ) );
+		return ( out );
 	}
 
 	void requestScreenshot() {
