@@ -1,4 +1,4 @@
-#include "engine.h"
+﻿#include "engine.h"
 #include "projectRegistry.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -183,6 +183,12 @@ struct sdlLauncher_t {
 int main( int argc, char* argv[] ) {
 	std::filesystem::current_path( PROJECT_ROOT_DIR );
 	auto& registry = projectRegistry_t::instance();
+	if ( argc >= 2 && std::string( argv[ 1 ] ) == "sourcedump" ) {
+		std::string target = ( argc >= 3 ) ? argv[ 2 ] : "Demo";
+		bool dumpAll = ( target == "all" );
+		terminal_t::runSourceDump( dumpAll ? "Demo" : target, dumpAll );
+		return ( 0 );
+	}
 	std::string activeEntry = "Launcher";
 	std::string thumbOut;
 	bool oneshot = false;
