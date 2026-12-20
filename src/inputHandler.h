@@ -132,6 +132,7 @@ struct inputHandler_t {
 	keyboardState_t stateBuffer[ BUFFER_SIZE ];
 	int currentOffset = 0;
 	SDL_Window* window = nullptr;
+	float coordScale = 1.0f;
 	vec2 pendingWheel = vec2( 0.0f );
 	ivec2 dragStartPos = ivec2( 0 );
 	bool isDragging = false;
@@ -170,11 +171,11 @@ struct inputHandler_t {
 		if ( btns & SDL_BUTTON_X1MASK ) cur.setState( MOUSE_BUTTON_X1 );
 		if ( btns & SDL_BUTTON_X2MASK ) cur.setState( MOUSE_BUTTON_X2 );
 
-		cur.mousePosition = ivec2( int( mx ), int( my ) );
+		cur.mousePosition = ivec2( int( std::round( mx * coordScale ) ), int( std::round( my * coordScale ) ) );
 		if ( window ) {
 			int w = 1, h = 1;
 			SDL_GetWindowSize( window, &w, &h );
-			cur.mousePositionNormalized = vec2( mx / float( w ), my / float( h ) );
+			cur.mousePositionNormalized = vec2( mx / float( std::max( 1, w ) ), my / float( std::max( 1, h ) ) );
 		}
 		if ( window && SDL_GetWindowRelativeMouseMode( window ) ) {
 			SDL_GetRelativeMouseState( &cur.mouseDelta.x, &cur.mouseDelta.y );

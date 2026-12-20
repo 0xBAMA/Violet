@@ -72,6 +72,8 @@ struct engineBase_t {
 	float prevWalrusScale = 0.0f;
 	allocatedImage_t pickImage;
 	allocatedImage_t depthImage;
+	uint32_t depthBindlessId = bindless::INVALID_HANDLE;
+	int debugViewToggleMode = 0;
 	allocatedBuffer_t pickStage;
 	bool pickPending = false;
 	ivec2 pickPixel{ 0, 0 };
@@ -94,7 +96,12 @@ struct engineBase_t {
 		return ( std::uniform_int_distribution< uint32_t >{}( rng ) );
 	}
 
-	void createRenderTargets( uint32_t w, uint32_t h ) {
+	VkExtent2D scaledExtent( uint32_t w, uint32_t h ) const {
+		return { std::max( 1u, uint32_t( std::round( float( w ) * renderScale ) ) ), std::max( 1u, uint32_t( std::round( float( h ) * renderScale ) ) ) };
+	}
+	void createRenderTargets( uint32_t winW, uint32_t winH ) {
+		const VkExtent2D sc = scaledExtent( winW, winH );
+		const uint32_t w = sc.width, h = sc.height;
 		pickImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT, "Pick Image" );
 		if ( pickStage.buffer == VK_NULL_HANDLE ) pickStage = vkCtx.createBuffer( 128, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "PickStage" );
 		drawImage = vkCtx.createImage( { w, h, 1 }, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "Draw Image" );
@@ -105,6 +112,10 @@ struct engineBase_t {
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
 			dofResetNeeded = true;
+			vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
+			VkClearColorValue zeroPick{};
+			VkImageSubresourceRange pickRng = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
+			vkCmdClearColorImage( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zeroPick, 1, &pickRng );
 			vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 			vk::transitionImage( cmd, depthImage, VK_IMAGE_LAYOUT_GENERAL, true );
 		} );
@@ -114,6 +125,10 @@ struct engineBase_t {
 		vkCtx.destroyImage( drawImage );
 		vkCtx.destroyImage( accumImage );
 		vkCtx.destroyImage( pickImage );
+		if ( depthBindlessId != bindless::INVALID_HANDLE ) {
+			bindless.unregisterSampledImage( depthBindlessId );
+			depthBindlessId = bindless::INVALID_HANDLE;
+		}
 		vkCtx.destroyImage( depthImage );
 	}
 
@@ -124,6 +139,10 @@ struct engineBase_t {
 		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 		VkBufferImageCopy reg{ 0, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { std::clamp( pixel.x, 0, int( drawExtent.width ) - 1 ), std::clamp( pixel.y, 0, int( drawExtent.height ) - 1 ), 0 }, { 1, 1, 1 } };
 		vkCmdCopyImageToBuffer( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pickStage.buffer, 1, &reg );
+		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
+		VkClearColorValue zeroPick{};
+		VkImageSubresourceRange pickRng = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
+		vkCmdClearColorImage( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zeroPick, 1, &pickRng );
 		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 	}
 
@@ -205,6 +224,15 @@ struct engineBase_t {
 						SDL_SetWindowSize( window.handle, w, h );
 					}
 				} );
+				terminal.addCvar( "r_filterLinear", cvarType_e::BOOL, "Use linear filtering when scaling output (false = nearest)" );
+				terminal.cvars[ "r_filterLinear" ].data.x = 1.0f;
+				terminal.addCvar( "r_scale", cvarType_e::FLOAT, "Framebuffer resolution scale multiplier (0.10 - 2.00)" );
+				terminal.cvars[ "r_scale" ].data.x = 1.0f;
+				terminal.cvarCallbacks[ "r_scale" ] = [ this ]( const var_t& v ) {
+					float s = std::clamp( v.data.x, 0.10f, 2.00f );
+					terminal.cvars[ "r_scale" ].data.x = s;
+					if ( std::abs( s - renderScale ) > 1e-4f ) { renderScale = s; input.coordScale = s; resizePending = true; }
+				};
 				terminal.addCvar( "con_height", cvarType_e::FLOAT, "Console screen height fraction (0.15 - 0.95)" );
 				terminal.cvars[ "con_height" ].data.x = 0.48f;
 				terminal.addCvar( "con_alpha", cvarType_e::FLOAT, "Console background opacity (0.15 - 1.0)" );
@@ -269,6 +297,7 @@ struct engineBase_t {
 			{
 				PROFILE_SCOPE( "bindless.init" );
 				bindless.init( vkCtx.device );
+				if ( depthImage.imageView[ 0 ] != VK_NULL_HANDLE && depthBindlessId == bindless::INVALID_HANDLE ) depthBindlessId = bindless.registerSampledImage( depthImage.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
 			}
 			{
 				PROFILE_SCOPE( "textures.init" );
@@ -282,7 +311,7 @@ struct engineBase_t {
 			pipelines.onEndPass = [ this ]( VkCommandBuffer c, int i ) { profiler.endPass( c, i ); };
 			{
 				PROFILE_SCOPE( "text.init" );
-				text.init( &vkCtx, &bindless, &textures, &pipelines, &drawImage, { uint32_t( window.size.x ), uint32_t( window.size.y ) } );
+				text.init( &vkCtx, &bindless, &textures, &pipelines, &drawImage, { drawImage.extent.width, drawImage.extent.height } );
 				lines.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
 
 				capsules.init( &vkCtx, &pipelines, &drawImage, &depthImage, &pickImage );
@@ -296,6 +325,13 @@ struct engineBase_t {
 					dofCfg.shaderPath = PROJECT_ROOT_DIR "/shaders/core/dofAccum.comp";
 					dofCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &drawImage ); } }, { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &accumImage ); } } };
 					pipelines.add( dofCfg );
+					{
+						computeConfig_t dbgCfg{};
+						dbgCfg.name = "Core_DebugView";
+						dbgCfg.shaderPath = PROJECT_ROOT_DIR "/shaders/core/debugView.comp";
+						dbgCfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &drawImage ); } }, { 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &pickImage ); } } };
+						pipelines.add( dbgCfg );
+					}
 				}
 			}
 			{
@@ -343,6 +379,9 @@ struct engineBase_t {
 			    terminal.logEvent( "SHADER", "Pipelines recompiled" );
 		    },
 		    "Hot-reload all Vulkan shaders." );
+		bindKey( KEY_F1, "Shift+F1", "debugLinear", "Toggle Linear Color debug view (hold F1 momentary)", [ this ]() { debugViewToggleMode = ( debugViewToggleMode == 1 ) ? 0 : 1; }, true );
+		bindKey( KEY_F2, "Shift+F2", "debugDepth", "Toggle Depth buffer debug view (hold F2 momentary)", [ this ]() { debugViewToggleMode = ( debugViewToggleMode == 2 ) ? 0 : 2; }, true );
+		bindKey( KEY_F3, "Shift+F3", "debugPick", "Toggle Hashed Picking ID debug view (hold F3 momentary)", [ this ]() { debugViewToggleMode = ( debugViewToggleMode == 3 ) ? 0 : 3; }, true );
 		bindKey( KEY_F7, "F7", "toggleProfiler", "Toggle LegitProfiler GPU/CPU overlay", [ this ]() { profiler.visible = !profiler.visible; } );
 		bindKey( KEY_F8, "F8", "profileFrame", "Profile one full simulation + render frame", [ this ]() { profileFramePending = true; } );
 		bindKey( KEY_F9, "F9", "screenshot", "Capture swapchain display texture to captures/", [ this ]() { requestScreenshot(); } );
@@ -422,6 +461,18 @@ struct engineBase_t {
 		    "Visualize directory tree at <path> scaled by file size." );
 		terminal.addCommand( { "treeClose" }, {}, [ this ]( args_t ) { walrus.active = false; }, "Close Walrus visualizer." );
 		terminal.addCommand( { "screenshot" }, {}, [ this ]( args_t ) { requestScreenshot(); }, "Capture swapchain display texture to captures/." );
+		terminal.addCommand( { "filter" }, { { "mode", cvarType_e::STRING, "Output blit filter: nearest or linear." } }, [ this ]( args_t args ) {
+			std::string m = args[ "mode" ].stringData;
+			for ( char& ch : m ) ch = char( std::tolower( static_cast< unsigned char >( ch ) ) );
+			if ( m == "linear" || m == "1" || m == "true" ) { terminal.setCvarFromString( "r_filterLinear", "true", true ); VIOLET_LOG( "Output filter -> LINEAR" ); }
+			else if ( m == "nearest" || m == "0" || m == "false" ) { terminal.setCvarFromString( "r_filterLinear", "false", true ); VIOLET_LOG( "Output filter -> NEAREST" ); }
+			else { VIOLET_ERR( "Usage: filter <nearest|linear>" ); }
+		}, "Set output swapchain scaling filter (nearest or linear)." );
+		terminal.addCommand( { "rescale" }, { { "scale", cvarType_e::FLOAT, "Resolution multiplier (e.g. 0.5, 0.75, 1.0, 1.5)." } }, [ this ]( args_t args ) {
+			float s = std::clamp( args[ "scale" ].data.x, 0.10f, 2.00f );
+			terminal.setCvarFromString( "r_scale", fmt::format( "{:.4f}", s ), true );
+			VIOLET_LOG( "Resolution scale -> {:.2f}x ({}x{})", s, uint32_t( std::round( window.size.x * s ) ), uint32_t( std::round( window.size.y * s ) ) );
+		}, "Scale internal framebuffer resolution by a floating-point factor." );
 		terminal.logEvent( "INIT", fmt::format( "Violet Vulkan 1.3 ({}x{})", window.size.x, window.size.y ) );
 		terminal.logStartupReport( vkCtx.gpuReport, cui::profiler_t::instance() );
 		VIOLET_LOG( "Engine ready - F10/F12 to open console" );
@@ -470,8 +521,10 @@ struct engineBase_t {
 		destroyRenderTargets();
 		vkCtx.destroyBuffer( pickStage );
 		pickStage = {};
+		input.coordScale = renderScale;
 		createRenderTargets( uint32_t( sz.x ), uint32_t( sz.y ) );
-		text.resize( { uint32_t( sz.x ), uint32_t( sz.y ) } );
+		if ( auto* sh = text.getLayer( "termShadow" ) ) sh->stopWorkers();
+		text.resize( { drawImage.extent.width, drawImage.extent.height } );
 		terminal.bannerDirty = true;
 		if ( terminal.cvars.isValid( "r_width" ) ) terminal.cvars[ "r_width" ].data.x = float( sz.x );
 		if ( terminal.cvars.isValid( "r_height" ) ) terminal.cvars[ "r_height" ].data.x = float( sz.y );
@@ -497,8 +550,7 @@ struct engineBase_t {
 			return;
 		}
 
-		drawExtent.width = uint32_t( std::min( vkCtx.swapchainExtent.width, drawImage.extent.width ) * renderScale );
-		drawExtent.height = uint32_t( std::min( vkCtx.swapchainExtent.height, drawImage.extent.height ) * renderScale );
+		drawExtent = { drawImage.extent.width, drawImage.extent.height };
 
 		VkCommandBuffer cmd = frame.mainCmd;
 		VK_CHECK( vkResetCommandBuffer( cmd, 0 ) );
@@ -507,6 +559,10 @@ struct engineBase_t {
 		profiler.beginFrame( cmd, vkCtx.frameNumber );
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
+		VkClearColorValue zeroPick{};
+		VkImageSubresourceRange pickRng = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
+		vkCmdClearColorImage( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zeroPick, 1, &pickRng );
 		vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 		if ( !pipelines.pipelines.empty() ) {
 			VkPipelineLayout sharedLayout = pipelines.pipelines.begin()->second.layout;
@@ -601,11 +657,15 @@ struct engineBase_t {
 				reg.imageOffset = { std::clamp( pickPixel.x, 0, int( drawExtent.width ) - 1 ), std::clamp( pickPixel.y, 0, int( drawExtent.height ) - 1 ), 0 };
 				reg.imageExtent = { 1, 1, 1 };
 				vkCmdCopyImageToBuffer( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pickStage.buffer, 1, &reg );
+				vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
+				VkClearColorValue zeroPick{};
+				VkImageSubresourceRange pickRng = vk::subresourceRange( VK_IMAGE_ASPECT_COLOR_BIT );
+				vkCmdClearColorImage( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zeroPick, 1, &pickRng );
 				vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 			}
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
-		VkExtent2D fullExtent{ std::min( vkCtx.swapchainExtent.width, drawImage.extent.width ), std::min( vkCtx.swapchainExtent.height, drawImage.extent.height ) };
+		VkExtent2D fullExtent{ drawImage.extent.width, drawImage.extent.height };
 		if ( drawExtent.width < fullExtent.width || drawExtent.height < fullExtent.height ) {
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
@@ -617,13 +677,72 @@ struct engineBase_t {
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
 		if ( autoThumbOutPath.empty() || showGuiInThumb ) gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
+		if ( !walrus.active && !terminal.active && pickStage.buffer != VK_NULL_HANDLE && fullExtent.width > 0 && fullExtent.height > 0 ) {
+			vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
+			ivec2 mp = input.getMousePos();
+			VkBufferImageCopy reg{ 0, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { std::clamp( mp.x, 0, int( fullExtent.width ) - 1 ), std::clamp( mp.y, 0, int( fullExtent.height ) - 1 ), 0 }, { 1, 1, 1 } };
+			vkCmdCopyImageToBuffer( cmd, pickImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pickStage.buffer, 1, &reg );
+			vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+		}
 		codeInspector.update( input, wantCaptureKeyboard() );
 		if ( autoThumbOutPath.empty() ) codeInspector.draw( text, walrus );
 		if ( profiler.visible && !terminal.active && input.getState4( KEY_P ) == KEYSTATE_RISING ) profiler.paused = !profiler.paused;
 		profiler.draw( text );
-		if ( autoThumbOutPath.empty() ) terminal.draw( text );
 		if ( walrus.active ) walrus.drawOverlayHUD( text );
-		text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
+
+		int activeDebugMode = debugViewToggleMode;
+		{
+			const bool* ks = SDL_GetKeyboardState( nullptr );
+			if ( !input.shiftHeld() && ks ) {
+				if ( ks[ SDL_SCANCODE_F1 ] )
+					activeDebugMode = 1;
+				else if ( ks[ SDL_SCANCODE_F2 ] )
+					activeDebugMode = 2;
+				else if ( ks[ SDL_SCANCODE_F3 ] )
+					activeDebugMode = 3;
+			}
+		}
+
+		if ( activeDebugMode > 0 ) {
+			bool termVis[ 5 ] = {};
+			const char* termNames[ 5 ] = { "termBg", "termShadow", "termFg", "termBody", "termHi" };
+			for ( int i = 0; i < 5; ++i ) {
+				if ( auto* l = text.getLayer( termNames[ i ] ) ) {
+					termVis[ i ] = l->visible;
+					l->visible = false;
+				}
+			}
+			text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
+
+			if ( auto* dbgPipe = pipelines.get( "Core_DebugView" ) ) {
+				vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+				vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_GENERAL );
+				if ( activeDebugMode == 2 ) vk::transitionImage( cmd, depthImage, VK_IMAGE_LAYOUT_GENERAL, true );
+				dbgPipe->pushConstants.param0 = uint32_t( activeDebugMode );
+				dbgPipe->pushConstants.param1 = depthBindlessId;
+				dbgPipe->computeCfg.dispatch = [ ext = fullExtent ]( VkCommandBuffer c ) { vkCmdDispatch( c, ( ext.width + 15u ) / 16u, ( ext.height + 15u ) / 16u, 1u ); };
+				dbgPipe->invoke( cmd, vkCtx.device, frame.descriptors, genSeed(), uint32_t( vkCtx.frameNumber ) );
+				vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
+				vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
+			}
+
+			std::vector< bool > allVis( text.layers.size(), false );
+			for ( size_t li = 0; li < text.layers.size(); ++li ) {
+				allVis[ li ] = text.layers[ li ]->visible;
+				text.layers[ li ]->visible = false;
+			}
+			for ( int i = 0; i < 5; ++i ) {
+				if ( auto* l = text.getLayer( termNames[ i ] ) ) l->visible = termVis[ i ];
+			}
+			if ( autoThumbOutPath.empty() ) terminal.draw( text );
+			text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
+			for ( size_t li = 0; li < text.layers.size(); ++li ) {
+				text.layers[ li ]->visible = allVis[ li ];
+			}
+		} else {
+			if ( autoThumbOutPath.empty() ) terminal.draw( text );
+			text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
+		}
 
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
@@ -640,7 +759,7 @@ struct engineBase_t {
 			reg.imageExtent = { shotW, shotH, 1 };
 			vkCmdCopyImageToBuffer( cmd, drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shotStage.buffer, 1, &reg );
 		}
-		vk::copyImage( cmd, drawImage.image, vkCtx.swapchainImages[ imgIdx ], fullExtent, vkCtx.swapchainExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, renderScale < 0.99f ? VK_FILTER_NEAREST : VK_FILTER_LINEAR );
+		vk::copyImage( cmd, drawImage.image, vkCtx.swapchainImages[ imgIdx ], fullExtent, vkCtx.swapchainExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, ( terminal.cvars.isValid( "r_filterLinear" ) && terminal.cvars[ "r_filterLinear" ].data.x != 0.0f ) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR );
 		VK_CHECK( vkEndCommandBuffer( cmd ) );
 
@@ -803,4 +922,3 @@ struct engineBase_t {
 };
 
 #endif
-
