@@ -1,4 +1,4 @@
-﻿// =============================================================================
+// =============================================================================
 // draftingMode.h - Win98 Lens Prescription Editor & Reference Image Calibrator
 // =============================================================================
 #ifndef DRAFTINGMODE_H
@@ -28,7 +28,7 @@
 #include <vector>
 
 // clang-format off
-enum class refTool_e { PAN = 0, PICK_ZERO, PICK_SCALE_A, PICK_SCALE_B };
+enum class refTool_e { PAN = 0, PICK_ZERO, PICK_SCALE_A, PICK_SCALE_B, PICK_ARC_VERTEX, PICK_ARC_RIM, PICK_THICK_A, PICK_THICK_B };
 // clang-format on
 
 struct alignas( 16 ) refPreviewUbo_t {
@@ -47,6 +47,9 @@ struct draftingMode_t {
 
 	bool active = false;
 	int selectedRow = -1;
+	lensRowEditor_t* rowEditor = nullptr;
+	int lastClickedTableRow = -1;
+	uint64_t lastTableClickMs = 0;
 	int selectedFileIdx = -1;
 	int lastClickedFileIdx = -1;
 	uint64_t lastFileClickMs = 0;
@@ -86,6 +89,14 @@ struct draftingMode_t {
 	glm::vec2 scalePtA = glm::vec2( 0.0f );
 	glm::vec2 scalePtB = glm::vec2( 0.0f );
 	float scaleUnitsVal = 100.0f;
+	bool hasArcPtA = false;
+	bool hasArcPtB = false;
+	glm::vec2 arcPtA = glm::vec2( 0.0f );
+	glm::vec2 arcPtB = glm::vec2( 0.0f );
+	bool hasThickPtA = false;
+	bool hasThickPtB = false;
+	glm::vec2 thickPtA = glm::vec2( 0.0f );
+	glm::vec2 thickPtB = glm::vec2( 0.0f );
 
 	static std::string fmtSigned5( float val, bool allowInf = false ) {
 		if ( allowInf && std::abs( val ) >= LENS_INF * 0.5f ) return "        INF";
@@ -336,6 +347,21 @@ struct draftingMode_t {
 		addBtn.label = "Add";
 		addBtn.type = win98ElemType_e::BUTTON;
 		entryWin.elements.push_back( addBtn );
+		win98Element_t arcBtn{};
+		arcBtn.id = "btnPickArc";
+		arcBtn.label = "Measure Arc (Axis + Rim Clicks)";
+		arcBtn.type = win98ElemType_e::BUTTON;
+		win98Element_t thickBtn{};
+		thickBtn.id = "btnPickThick";
+		thickBtn.label = "Measure Thickness (2 Axis Clicks)";
+		thickBtn.type = win98ElemType_e::BUTTON;
+		entryWin.elements.insert( entryWin.elements.begin(), thickBtn );
+		entryWin.elements.insert( entryWin.elements.begin(), arcBtn );
+		win98Element_t legBtn{};
+		legBtn.id = "btnGlassLegend";
+		legBtn.label = "Glass Color Legend";
+		legBtn.type = win98ElemType_e::BUTTON;
+		entryWin.elements.push_back( legBtn );
 		gui->addWindow( std::move( entryWin ) );
 		gui->bindButton( "lensEntryWin", "btnAddInterface", [ this ]() { appendFromInputs(); } );
 
@@ -384,6 +410,32 @@ struct draftingMode_t {
 			rotationDeg = 0.0f;
 		} );
 		gui->bindButton( "lensRefWin", "btnPickZero", [ this ]() { activeTool = ( activeTool == refTool_e::PICK_ZERO ) ? refTool_e::PAN : refTool_e::PICK_ZERO; } );
+		gui->bindButton( "lensEntryWin", "btnPickThick", [ this ]() {
+			if ( !hasZero ) {
+				VIOLET_WARN( "Set Zero Point first to define the optical axis" );
+				return;
+			}
+			if ( activeTool == refTool_e::PICK_THICK_A || activeTool == refTool_e::PICK_THICK_B ) {
+				activeTool = refTool_e::PAN;
+			} else {
+				hasThickPtA = false;
+				hasThickPtB = false;
+				activeTool = refTool_e::PICK_THICK_A;
+			}
+		} );
+		gui->bindButton( "lensEntryWin", "btnPickArc", [ this ]() {
+			if ( !hasZero ) {
+				VIOLET_WARN( "Set Zero Point first to define the optical axis" );
+				return;
+			}
+			if ( activeTool == refTool_e::PICK_ARC_VERTEX || activeTool == refTool_e::PICK_ARC_RIM ) {
+				activeTool = refTool_e::PAN;
+			} else {
+				hasArcPtA = false;
+				hasArcPtB = false;
+				activeTool = refTool_e::PICK_ARC_VERTEX;
+			}
+		} );
 		gui->bindButton( "lensRefWin", "btnPickScale", [ this ]() {
 			if ( true ) {
 				if ( activeTool == refTool_e::PICK_SCALE_A || activeTool == refTool_e::PICK_SCALE_B ) {
@@ -400,6 +452,35 @@ struct draftingMode_t {
 		refreshPrescriptionFiles();
 	}
 
+	void deriveArcToInputs() {
+		if ( !gui || !hasZero || !hasArcPtA || !hasArcPtB ) return;
+		const float mmPerUnit = unitsPerImageUnit();
+		const float scaleMm = ( mmPerUnit > 1e-6f ) ? mmPerUnit : ( 1.0f / 0.0045f );
+		const float dz = ( arcPtB.x - arcPtA.x ) * scaleMm;
+		const float semiAp = std::abs( arcPtB.y - zeroImgPos.y ) * scaleMm;
+		if ( semiAp <= 1e-4f ) return;
+
+		std::string radStr = "inf";
+		if ( std::abs( dz ) > 1e-4f ) {
+			const float rad = ( dz * dz + semiAp * semiAp ) / ( 2.0f * dz );
+			if ( std::abs( rad ) < LENS_INF * 0.5f ) radStr = fmt::format( "{:.5f}", rad );
+		}
+
+		gui->setString( "lensEntryWin", "inRadius", radStr );
+		gui->setString( "lensEntryWin", "inSemiAp", fmt::format( "{:.5f}", semiAp ) );
+		gui->focusedInput = "inThick";
+		VIOLET_LOG( "Estimated Arc -> R={} mm, Semi-Ap={:.3f} mm", radStr, semiAp );
+	}
+
+	void deriveThicknessToInput() {
+		if ( !gui || !hasZero || !hasThickPtA || !hasThickPtB ) return;
+		const float mmPerUnit = unitsPerImageUnit();
+		const float scaleMm = ( mmPerUnit > 1e-6f ) ? mmPerUnit : ( 1.0f / 0.0045f );
+		const float thickMm = std::abs( thickPtB.x - thickPtA.x ) * scaleMm;
+		gui->setString( "lensEntryWin", "inThick", fmt::format( "{:.5f}", thickMm ) );
+		gui->focusedInput = "inSemiAp";
+		VIOLET_LOG( "Measured Thickness -> {:.5f} mm", thickMm );
+	}
 	void appendFromInputs() {
 		if ( !gui || !lens ) return;
 		float rad = LENS_INF, thick = 0.0f, semiAp = 0.0f, ior = 1.0003f, abbe = 89.3f;
@@ -421,6 +502,11 @@ struct draftingMode_t {
 			lens->addElement( rad, thick, semiAp, ior, abbe, glassStr );
 		}
 		selectedRow = int( lens->interfaces.size() ) - 1;
+		hasArcPtA = false;
+		hasArcPtB = false;
+		hasThickPtA = false;
+		hasThickPtB = false;
+		activeTool = refTool_e::PAN;
 		for ( const char* fid : { "inRadius", "inThick", "inSemiAp", "inGlass" } )
 			gui->setString( "lensEntryWin", fid, "" );
 		gui->setString( "lensEntryWin", "inIor", "1.00030" );
@@ -437,6 +523,11 @@ struct draftingMode_t {
 		if ( enable ) {
 			refreshDesignFiles();
 			refreshPrescriptionFiles();
+			if ( lens && !lens->interfaces.empty() ) {
+				gui->setString( "lensTableWin", "inLensName", lens->name );
+				gui->setString( "lensTableWin", "inLensSource", lens->source );
+				fitLensToViewport();
+			}
 		} else {
 			selectedRow = -1;
 			panningCanvas = false;
@@ -477,6 +568,22 @@ struct draftingMode_t {
 				sBtn->label = "Set Scale Endpoints (2 Clicks)";
 		}
 
+		if ( auto* aBtn = gui->findElem( "lensEntryWin", "btnPickArc" ) ) {
+			if ( activeTool == refTool_e::PICK_ARC_VERTEX )
+				aBtn->label = ">> Click Axis Crossing (1/2) <<";
+			else if ( activeTool == refTool_e::PICK_ARC_RIM )
+				aBtn->label = ">> Click Rim / Top Edge (2/2) <<";
+			else
+				aBtn->label = "Measure Arc (Axis + Rim Clicks)";
+		}
+		if ( auto* tBtn = gui->findElem( "lensEntryWin", "btnPickThick" ) ) {
+			if ( activeTool == refTool_e::PICK_THICK_A )
+				tBtn->label = ">> Click Axis Start (1/2) <<";
+			else if ( activeTool == refTool_e::PICK_THICK_B )
+				tBtn->label = ">> Click Axis End (2/2) <<";
+			else
+				tBtn->label = "Measure Thickness (2 Axis Clicks)";
+		}
 		const ivec2 mp = input.getMousePos();
 		const int lmb = input.getState4( MOUSE_BUTTON_LEFT );
 		const bool overW = captureMouse || isMouseOverAnyWindow( mp );
@@ -501,7 +608,13 @@ struct draftingMode_t {
 			}
 			if ( mp.x >= tableBox.x && mp.x < tableBox.x + tableBox.z && mp.y >= tableBox.y && mp.y < tableBox.y + tableBox.w ) {
 				const int row = ( mp.y - tableBox.y ) / 16 - 2;
-				if ( row >= 0 && row < int( lens->interfaces.size() ) ) selectedRow = ( selectedRow == row ) ? -1 : row;
+				if ( row >= 0 && row < int( lens->interfaces.size() ) ) {
+					const uint64_t nowMs = SDL_GetTicks();
+					const bool dbl = ( row == lastClickedTableRow ) && ( ( nowMs - lastTableClickMs ) <= 380u );
+					selectedRow = lastClickedTableRow = row;
+					lastTableClickMs = nowMs;
+					if ( dbl && rowEditor ) rowEditor->openRow( row );
+				}
 			}
 			for ( size_t b = 0; b < rotBtnRects.size(); ++b ) {
 				const glm::ivec4& r = rotBtnRects[ b ];
@@ -543,6 +656,30 @@ struct draftingMode_t {
 					scalePtB = screenToImagePlane( mp, extent );
 					hasScaleB = true;
 					activeTool = refTool_e::PAN;
+				} else if ( activeTool == refTool_e::PICK_ARC_VERTEX ) {
+					const glm::vec2 pImg = screenToImagePlane( mp, extent );
+					const bool isFirstElem = ( !lens || lens->interfaces.empty() );
+					arcPtA = isFirstElem ? zeroImgPos : glm::vec2{ pImg.x, zeroImgPos.y };
+					hasArcPtA = true;
+					hasArcPtB = false;
+					activeTool = refTool_e::PICK_ARC_RIM;
+				} else if ( activeTool == refTool_e::PICK_ARC_RIM ) {
+					arcPtB = screenToImagePlane( mp, extent );
+					hasArcPtB = true;
+					activeTool = refTool_e::PAN;
+					deriveArcToInputs();
+				} else if ( activeTool == refTool_e::PICK_THICK_A ) {
+					const glm::vec2 pImg = screenToImagePlane( mp, extent );
+					thickPtA = { pImg.x, zeroImgPos.y };
+					hasThickPtA = true;
+					hasThickPtB = false;
+					activeTool = refTool_e::PICK_THICK_B;
+				} else if ( activeTool == refTool_e::PICK_THICK_B ) {
+					const glm::vec2 pImg = screenToImagePlane( mp, extent );
+					thickPtB = { pImg.x, zeroImgPos.y };
+					hasThickPtB = true;
+					activeTool = refTool_e::PAN;
+					deriveThicknessToInput();
 				} else {
 					panningCanvas = true;
 				}
@@ -708,11 +845,23 @@ struct draftingMode_t {
 	void renderBackground( VkCommandBuffer cmd, pipelineManager_t& pipelines, VkDevice device, descriptorAllocator_t& alloc, VkExtent2D extent, uint32_t seed, uint32_t frame ) {
 		if ( refUbo.info.pMappedData ) {
 			refPreviewUbo_t data{};
-			const uint32_t flags = ( hasScaleA ? 1u : 0u ) | ( hasScaleB ? 2u : 0u );
+			const uint32_t flags = ( hasScaleA ? 1u : 0u ) | ( hasScaleB ? 2u : 0u ) | ( hasArcPtA ? 4u : 0u ) | ( hasArcPtB ? 8u : 0u ) | ( hasThickPtA ? 16u : 0u ) | ( hasThickPtB ? 32u : 0u );
 			data.panZoomAngle = glm::vec4( panOffset.x, panOffset.y, zoomLevel, glm::radians( rotationDeg ) );
 			data.texInfo = glm::uvec4( refTexId, refTexId != bindless::INVALID_HANDLE ? 1u : 0u, extent.width, extent.height );
 			data.zeroMarker = glm::vec4( zeroImgPos.x, zeroImgPos.y, hasZero ? 1.0f : 0.0f, float( flags ) );
 			data.scaleMarkers = glm::vec4( scalePtA.x, scalePtA.y, scalePtB.x, scalePtB.y );
+			if ( hasThickPtA ) {
+				data.interfaces[ 30 ].frontCauchyA = thickPtA.x;
+				data.interfaces[ 30 ].frontCauchyB = thickPtA.y;
+				data.interfaces[ 30 ].backCauchyA = thickPtB.x;
+				data.interfaces[ 30 ].backCauchyB = thickPtB.y;
+			}
+			if ( hasArcPtA ) {
+				data.interfaces[ 31 ].frontCauchyA = arcPtA.x;
+				data.interfaces[ 31 ].frontCauchyB = arcPtA.y;
+				data.interfaces[ 31 ].backCauchyA = arcPtB.x;
+				data.interfaces[ 31 ].backCauchyB = arcPtB.y;
+			}
 			const float mmPerUnit = unitsPerImageUnit();
 			const float imgUnitsMm = ( mmPerUnit > 1e-6f ) ? ( 1.0f / mmPerUnit ) : 0.0045f;
 			if ( lens ) {
@@ -722,6 +871,18 @@ struct draftingMode_t {
 				data.lensOverlay = glm::vec4( imgUnitsMm, packed.numElements, float( selectedRow ), hasZero ? 1.0f : 0.0f );
 				data.filmMeta = glm::vec4( packed.totalSystemThickness, packed.maxSemiAperture, std::max( 4.0f, packed.filmSize.y * 0.5f ), showFilm ? 1.0f : 0.0f );
 				std::memcpy( data.interfaces, packed.interfaces, sizeof( data.interfaces ) );
+				if ( hasThickPtA ) {
+					data.interfaces[ 30 ].frontCauchyA = thickPtA.x;
+					data.interfaces[ 30 ].frontCauchyB = thickPtA.y;
+					data.interfaces[ 30 ].backCauchyA = thickPtB.x;
+					data.interfaces[ 30 ].backCauchyB = thickPtB.y;
+				}
+				if ( hasArcPtA ) {
+					data.interfaces[ 31 ].frontCauchyA = arcPtA.x;
+					data.interfaces[ 31 ].frontCauchyB = arcPtA.y;
+					data.interfaces[ 31 ].backCauchyA = arcPtB.x;
+					data.interfaces[ 31 ].backCauchyB = arcPtB.y;
+				}
 			}
 			std::memcpy( refUbo.info.pMappedData, &data, sizeof( data ) );
 		}
