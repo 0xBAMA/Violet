@@ -161,8 +161,7 @@ void main() {
 		ro += ( cameraRight * cos( lensAngle ) + cameraUp * sin( lensAngle ) ) * lensRadius;
 		rd = normalize( focusPoint - ro );
 	}
-	vec3 invRd =
-	    1.0 / vec3( abs( rd.x ) > 1e-7 ? rd.x : ( rd.x >= 0.0 ? 1e-7 : -1e-7 ), abs( rd.y ) > 1e-7 ? rd.y : ( rd.y >= 0.0 ? 1e-7 : -1e-7 ), abs( rd.z ) > 1e-7 ? rd.z : ( rd.z >= 0.0 ? 1e-7 : -1e-7 ) );
+	vec3 invRd = 1.0 / vec3( abs( rd.x ) > 1e-7 ? rd.x : ( rd.x >= 0.0 ? 1e-7 : -1e-7 ), abs( rd.y ) > 1e-7 ? rd.y : ( rd.y >= 0.0 ? 1e-7 : -1e-7 ), abs( rd.z ) > 1e-7 ? rd.z : ( rd.z >= 0.0 ? 1e-7 : -1e-7 ) );
 	float bestT = 1e20;
 	vec3 bestN = vec3( 0, 1, 0 ), bestCol = bg;
 	uint stack[ 128 ];
@@ -203,10 +202,12 @@ void main() {
 		float t = clamp( log2( 1.0 + float( steps ) ) / log2( 1.0 + float( max( 1u, pc.maxSteps ) ) ), 0.0, 1.0 );
 		vec3 c0 = vec3( 0.05, 0.04, 0.14 ), c1 = vec3( 0.12, 0.45, 0.95 ), c2 = vec3( 0.20, 0.95, 0.65 );
 		vec3 c3 = vec3( 0.98, 0.90, 0.20 ), c4 = vec3( 0.98, 0.18, 0.22 );
+		// clang-format off
 		vec3 heat = ( t < 0.25 ) ? mix( c0, c1, t * 4.0 )
 		    : ( t < 0.50 )	 ? mix( c1, c2, ( t - 0.25 ) * 4.0 )
 		    : ( t < 0.75 )	 ? mix( c2, c3, ( t - 0.50 ) * 4.0 )
 					 : mix( c3, c4, ( t - 0.75 ) * 4.0 );
+		// clang-format on
 		imageStore( outImage, px, vec4( heat, 1.0 ) );
 		return;
 	}
