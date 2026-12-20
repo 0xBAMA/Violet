@@ -19,11 +19,11 @@ struct tinyBvhDemo_t : public engineBase_t {
 		computeConfig_t cfg{};
 		cfg.name = "TinyBvhDemo";
 		cfg.shaderPath = PROJECT_ROOT_DIR "/projects/Demos/TinyBvhRaytrace/shaders/bvhInset.comp";
-	// clang-format off
+		// clang-format off
 		cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ & ]() { return resource_t( &drawImage ); } },
 				    { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ & ]() { return resource_t( bvh.activeNodeBuffer() ); } },
 				    { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ & ]() { return resource_t( bvh.activePrimBuffer() ); } } };
-	// clang-format on
+		// clang-format on
 		pipelines.add( cfg );
 	}
 

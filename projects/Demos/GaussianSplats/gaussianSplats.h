@@ -322,7 +322,7 @@ struct gaussianSplatApp_t {
 		cfg.depthImage = depthImg;
 		cfg.blendMode = blendMode_t::ALPHA;
 		cfg.depthTest = cfg.depthWrite = false;
-		
+
 		// clang-format off
 		cfg.descriptors = {
 		    { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( indicesBuffer.buffer ); } },
@@ -330,7 +330,7 @@ struct gaussianSplatApp_t {
 		    { 2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sizeof( splatsGpuConfig_t ), 0,
 		      [ this ]() { return resource_t( configBuffer.buffer ); } } };
 		// clang-format on
-		
+
 		pipelines->add( cfg );
 
 		targetDrawImg = drawImg;
@@ -366,7 +366,7 @@ struct gaussianSplatApp_t {
 		bw.resizable = true;
 		bw.dragTitleOnly = true;
 		bw.tabs = { "Browser", "Render" };
-	// clang-format off
+		// clang-format off
 		bw.elements = { { "lblMode", "Rendering Mode:", "", win98ElemType_e::LABEL, 1 },
 				{ "radSplat", "Gaussian Splats (Full SH)", "splatMode", win98ElemType_e::RADIO, 1, 0, 0, 0, 1, 1 },
 				{ "radQuad", "3-Sigma Quads (Full SH)", "splatMode", win98ElemType_e::RADIO, 1, 0, 0, 0, 1, 0 },
@@ -380,7 +380,7 @@ struct gaussianSplatApp_t {
 				{ "chkAdamBilinear", "Bilinear Adam Denoise", "", win98ElemType_e::CHECKBOX, 1, 0, 0, 0, 1, 0, 0, 10, true },
 				{ "chkBvhCost", "BVH Traversal Cost Heatmap", "", win98ElemType_e::CHECKBOX, 1, 0, 0, 0, 1, 0, 0, 10, false },
 				{ "sldMaxSteps", "Heatmap Max Steps", "", win98ElemType_e::SLIDER_INT, 1, 0, 512.0f, 32.0f, 4096.0f, 512 } };
-	// clang-format on
+		// clang-format on
 		bw.customDraw = [ this ]( win98Manager_t&, textLayer_t* lyr ) { drawBrowserContent( lyr ); };
 		gui->addWindow( std::move( bw ) );
 	}

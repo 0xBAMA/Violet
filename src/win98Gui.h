@@ -1,4 +1,4 @@
-﻿#ifndef WIN98GUI_H
+#ifndef WIN98GUI_H
 #define WIN98GUI_H
 
 #include "inputHandler.h"
@@ -17,10 +17,22 @@
 #include <unordered_map>
 #include <vector>
 
+enum win98QuadStyle_e : uint32_t {
+	WIN98_STYLE_FLAT = 0u, WIN98_STYLE_RAISED = 1u, WIN98_STYLE_SUNKEN = 2u, WIN98_STYLE_FRAME = 3u,
+	WIN98_STYLE_TITLE_GRAD = 4u, WIN98_STYLE_RADIO = 5u, WIN98_STYLE_SPRITE = 6u, WIN98_STYLE_DIAG_STRIPE = 7u, WIN98_STYLE_SUBPICK_TEX = 0xFEu
+};
+enum win98QuadGradMode_e : uint32_t { WIN98_GRAD_NONE = 0u, WIN98_GRAD_LINEAR_X = 1u, WIN98_GRAD_RADIAL = 2u, WIN98_GRAD_TEXTURED = 3u };
 struct alignas( 16 ) win98Quad_t {
 	glm::vec4 rectPx;
 	glm::vec4 color;
 	glm::uvec4 meta;
+	static win98Quad_t makeTextured( glm::vec4 rect, uint32_t basePick, uint32_t colorTexId, uint32_t subPickTexId = bindless::INVALID_HANDLE, float v0 = 0.0f, float v1 = 1.0f ) {
+		const uint32_t u0 = uint32_t( std::clamp( v0, 0.0f, 1.0f ) * 65535.0f );
+		const uint32_t u1 = uint32_t( std::clamp( v1, 0.0f, 1.0f ) * 65535.0f );
+		const bool hasSub = ( subPickTexId != bindless::INVALID_HANDLE );
+		const uint32_t metaX = hasSub ? ( WIN98_STYLE_SUBPICK_TEX | ( ( subPickTexId & 0xFFFFu ) << 8u ) ) : ( WIN98_STYLE_SPRITE | ( u1 << 16u ) );
+		return { rect, { 1.0f, 1.0f, 1.0f, 1.0f }, { metaX, basePick, WIN98_GRAD_TEXTURED | ( u0 << 16u ), colorTexId } };
+	}
 };
 
 enum class win98ElemType_e { LABEL, BUTTON, NAV_BUTTON, CHECKBOX, RADIO, SLIDER_FLOAT, SLIDER_INT, TEXT_INPUT, DROPDOWN, PROGRESS, SEPARATOR, PICK_INSPECTOR };
@@ -36,6 +48,7 @@ struct win98Element_t {
 	std::string sVal;
 	std::vector< std::string > options;
 	std::function< void() > onClick;
+	uint32_t pickId = 0u, pickSpan = 1u;
 	glm::ivec4 bounds{ 0 };
 };
 
@@ -160,7 +173,7 @@ struct win98Manager_t {
 
 	win98Window_t& addWindow( win98Window_t win ) {
 		fitWindowToContent( win );
-		win.basePickId = uint32_t( windows.size() + 1 ) * 256u;
+		win.basePickId = uint32_t( windows.size() + 1 ) * 4096u;
 		if ( text && text->fonts.count( "term" ) ) text->addLayer( "win98_" + win.id, "term", { 0, 0 }, 60 + int( windows.size() ) );
 		windows.push_back( std::move( win ) );
 		syncWindowZOrders();
@@ -353,7 +366,7 @@ struct win98Manager_t {
 		return false;
 	}
 
-	void pushQuad( float x, float y, float w, float h, glm::vec4 col, uint32_t style, uint32_t pick = 0, uint32_t grad = 0 ) { quads.push_back( { { x, y, w, h }, col, { style, pick, grad, 0 } } ); }
+	void pushQuad( float x, float y, float w, float h, glm::vec4 col, uint32_t style, uint32_t pick = 0, uint32_t grad = 0, uint32_t pickSpan = 1 ) { quads.push_back( { { x, y, w, h }, col, { style, pick, grad, pickSpan } } ); }
 	void update( float, const inputHandler_t& in, VkExtent2D ext, bool consoleOpen ) {
 		if ( consoleOpen || windows.empty() ) return;
 		ivec2 mp = in.getMousePos();
@@ -443,10 +456,16 @@ struct win98Manager_t {
 					}
 				}
 			}
+			uint32_t nextElemPickId = w.basePickId + 16u;
 			for ( size_t ei = 0; ei < w.elements.size(); ++ei ) {
 				auto& e = w.elements[ ei ];
 				if ( !w.tabs.empty() && e.tab != w.activeTab ) continue;
-				uint32_t pid = w.basePickId + 16u + uint32_t( ei );
+				const bool isRangeElem = ( e.type == win98ElemType_e::SLIDER_FLOAT || e.type == win98ElemType_e::SLIDER_INT || e.type == win98ElemType_e::PROGRESS );
+				uint32_t pid = nextElemPickId;
+				uint32_t pSpan = isRangeElem ? 256u : 1u;
+				e.pickId = pid;
+				e.pickSpan = pSpan;
+				nextElemPickId += pSpan;
 				if ( e.type == win98ElemType_e::PICK_INSPECTOR && lmb == KEYSTATE_RISING && inBox( e.bounds ) ) {
 					float sr = ( e.fVal > 0.05f ) ? e.fVal : 0.55f;
 					if ( std::abs( mp.x - ( e.bounds.x + int( float( e.bounds.z ) * sr ) ) ) <= 6 ) {
@@ -585,13 +604,19 @@ struct win98Manager_t {
 				curRow += 1;
 			}
 
+			uint32_t nextElemPickId = w.basePickId + 16u;
 			int navCol = 1, openDropRow = 0;
 			win98Element_t* openDrop = nullptr;
 			uint32_t openDropPick = 0;
 			for ( size_t ei = 0; ei < w.elements.size(); ++ei ) {
 				auto& e = w.elements[ ei ];
 				if ( !w.tabs.empty() && e.tab != w.activeTab ) continue;
-				uint32_t pid = w.basePickId + 16u + uint32_t( ei );
+				const bool isRangeElem = ( e.type == win98ElemType_e::SLIDER_FLOAT || e.type == win98ElemType_e::SLIDER_INT || e.type == win98ElemType_e::PROGRESS );
+				uint32_t pid = nextElemPickId;
+				uint32_t pSpan = isRangeElem ? 256u : 1u;
+				e.pickId = pid;
+				e.pickSpan = pSpan;
+				nextElemPickId += pSpan;
 				int textY = w.y + 8 + curRow * GH;
 				if ( e.type == win98ElemType_e::NAV_BUTTON ) {
 					int bx = w.x + 8 + navCol * GW, by = textY - 4;
@@ -632,18 +657,18 @@ struct win98Manager_t {
 					putCell( 1, curRow, ( e.type == win98ElemType_e::SLIDER_INT ) ? fmt::format( "{}: {}", e.label, e.iVal ) : fmt::format( "{}: {:.5f}", e.label, e.fVal ), { 10, 10, 10 } );
 					int trackY = textY + GH + 2;
 					e.bounds = { boxX, trackY, boxW, 18 };
-					pushQuad( float( boxX ), float( trackY + 6 ), float( boxW ), 6.0f, face, 2u, pid, 1u );
+					pushQuad( float( boxX ), float( trackY + 6 ), float( boxW ), 6.0f, face, 2u, pid, 1u, pSpan );
 					float u = ( e.fMax > e.fMin ) ? std::clamp( ( e.fVal - e.fMin ) / ( e.fMax - e.fMin ), 0.0f, 1.0f ) : 0.0f;
-					pushQuad( float( boxX ) + u * float( boxW - 12 ), float( trackY ), 12.0f, 18.0f, face, 1u, pid, 1u );
+					pushQuad( float( boxX ) + u * float( boxW - 12 ), float( trackY ), 12.0f, 18.0f, face, 1u, pid, 1u, pSpan );
 					curRow += 3;
 				} else if ( e.type == win98ElemType_e::TEXT_INPUT ) {
 					pushQuad( float( boxX ), float( textY - 4 ), float( boxW ), 24.0f, white, 2u, pid );
 					putCell( 2, curRow, e.sVal + ( focusedInput == e.id ? "_" : "" ), { 10, 10, 10 } );
 					curRow += 2;
 				} else if ( e.type == win98ElemType_e::PROGRESS ) {
-					pushQuad( float( boxX ), float( textY - 3 ), float( boxW ), 22.0f, face, 2u, pid, 1u );
+					pushQuad( float( boxX ), float( textY - 3 ), float( boxW ), 22.0f, face, 2u, pid, 1u, pSpan );
 					float u = std::clamp( e.fVal, 0.0f, 1.0f );
-					if ( u > 0.01f ) pushQuad( float( boxX + 2 ), float( textY - 1 ), float( boxW - 4 ) * u, 18.0f, navy, 0u, pid, 1u );
+					if ( u > 0.01f ) pushQuad( float( boxX + 2 ), float( textY - 1 ), float( boxW - 4 ) * u, 18.0f, navy, 0u, pid, 1u, pSpan );
 					curRow += 2;
 				} else if ( e.type == win98ElemType_e::PICK_INSPECTOR ) {
 					int bodyTop = textY, bodyH = std::max( 96, ( w.y + w.h - 14 ) - bodyTop );
@@ -700,7 +725,7 @@ struct win98Manager_t {
 							if ( !tw->tabs.empty() && tel.tab != tw->activeTab ) continue;
 							if ( tel.type == win98ElemType_e::LABEL || tel.type == win98ElemType_e::SEPARATOR ) continue;
 							bool isGrad = ( tel.type == win98ElemType_e::SLIDER_FLOAT || tel.type == win98ElemType_e::SLIDER_INT || tel.type == win98ElemType_e::PROGRESS );
-							uint32_t elPick = tw->basePickId + 16u + uint32_t( k );
+							uint32_t elPick = ( tel.pickId != 0u ) ? tel.pickId : ( tw->basePickId + 16u + uint32_t( k ) );
 							addItem( elPick, tel.id, tel.bounds, isGrad );
 							if ( tel.type == win98ElemType_e::DROPDOWN && tel.open )
 								for ( size_t oi = 0; oi < tel.options.size(); ++oi )
@@ -769,15 +794,22 @@ struct win98Manager_t {
 				p->invoke( cmd, vkCtx->device, alloc, seed, frame );
 			}
 			if ( text ) {
+				const bool isViewWin = ( windows[ sp.winIdx ].id == "lensBrowserViewWin" );
 				auto* wLyr = text->getLayer( "win98_" + windows[ sp.winIdx ].id );
+				auto* tBg = isViewWin ? text->getLayer( "win98_lensTinyBg" ) : nullptr;
+				auto* tFg = isViewWin ? text->getLayer( "win98_lensTinyFg" ) : nullptr;
 				auto* popLyr = ( si + 1 == spans.size() ) ? text->getLayer( "win98_popup" ) : nullptr;
 				if ( wLyr ) wLyr->visible = true;
+				if ( tBg ) tBg->visible = true;
+				if ( tFg ) tFg->visible = true;
 				if ( popLyr ) popLyr->visible = true;
 				if ( wLyr || popLyr ) {
 					vk::transitionImage( cmd, *drawImage, VK_IMAGE_LAYOUT_GENERAL );
 					text->render( cmd, alloc, ext, seed, frame );
 				}
 				if ( wLyr ) wLyr->visible = false;
+				if ( tBg ) tBg->visible = false;
+				if ( tFg ) tFg->visible = false;
 				if ( popLyr ) popLyr->visible = false;
 			}
 		}
@@ -804,4 +836,3 @@ struct win98Manager_t {
 	}
 };
 #endif
-

@@ -1,4 +1,4 @@
-﻿#ifndef TERMINAL_H
+#ifndef TERMINAL_H
 #define TERMINAL_H
 
 #include "autocomplete.h"
@@ -36,11 +36,13 @@ inline std::string fixedWidthTimeString() {
 struct coloredStringBuilder_t {
 	std::vector< cChar_t > data;
 	static inline int selectedPalette = 3; // default violet/rose palette
+	// clang-format off
 	static constexpr glm::ivec3 colorsets[ 4 ][ 5 ] = {
-	    { { 17, 35, 24 }, { 72, 120, 40 }, { 137, 162, 87 }, { 191, 146, 23 }, { 166, 166, 166 } },
+		{ { 17, 35, 24 }, { 72, 120, 40 }, { 137, 162, 87 }, { 191, 146, 23 }, { 166, 166, 166 } },
 	    { { 58, 0, 0 }, { 124, 3, 0 }, { 224, 66, 23 }, { 242, 109, 31 }, { 166, 166, 166 } },
 	    { { 7, 8, 16 }, { 82, 165, 222 }, { 172, 214, 246 }, { 235, 249, 255 }, { 166, 166, 166 } },
 	    { { 19, 2, 8 }, { 70, 14, 43 }, { 213, 60, 106 }, { 255, 130, 116 }, { 210, 195, 235 } } };
+	// clang-format on
 
 	void reset() { data.clear(); }
 
@@ -774,7 +776,7 @@ struct terminal_t {
 				case cvarType_e::FLOAT:
 				parse_floats:
 					for ( int j = 0; j < n; ++j ) {
-						if ( !( ss >> tok ) || isIntStr( tok ) || !isFloatStr( tok ) ) return ( false );
+						if ( !( ss >> tok ) || ( !isIntStr( tok ) && !isFloatStr( tok ) ) ) return ( false );
 						arg.data[ j ] = std::stof( tok );
 					}
 					break;
@@ -798,12 +800,18 @@ struct terminal_t {
 		addTerminalLocalCommands();
 	}
 
+	bool prevToggleKey = false;
 	void update( const inputHandler_t& in ) {
-		if ( in.getState4( KEY_F10 ) == KEYSTATE_RISING || in.getState4( KEY_F12 ) == KEYSTATE_RISING ) {
-			active = !active;
-			bannerDirty = true;
-			bootTicksMs = 1;
-		}
+	const bool* ks = SDL_GetKeyboardState( nullptr );
+	const bool rawToggle = ks && ( ks[ SDL_SCANCODE_F10 ] || ks[ SDL_SCANCODE_F12 ] );
+	const bool toggleRising = ( in.getState4( KEY_F10 ) == KEYSTATE_RISING ) || ( in.getState4( KEY_F12 ) == KEYSTATE_RISING ) || ( rawToggle && !prevToggleKey );
+	prevToggleKey = rawToggle;
+	if ( toggleRising ) {
+	active = !active;
+	bannerDirty = true;
+	bootTicksMs = 1;
+	if ( active && guakeSlide < 0.05f ) guakeSlide = 0.05f;
+	}
 		lastMousePx = in.getMousePos();
 		if ( !active ) return;
 
@@ -1309,6 +1317,3 @@ struct terminal_t {
 	}
 };
 #endif
-
-
-

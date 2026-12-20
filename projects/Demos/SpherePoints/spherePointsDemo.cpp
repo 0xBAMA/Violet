@@ -8,7 +8,7 @@ struct spherePointsDemo_t : public engineBase_t {
 		glm::vec3 color;
 		float alpha;
 	};
-	
+
 	// clang-format off
 	std::vector< ball_t > balls = { { { -0.55f, 0.30f, 0.10f }, { 0.40f, -0.30f, 0.20f }, 0.11f, { 0.95f, 0.38f, 0.68f }, 1.0f },
 					{ { 0.55f, -0.20f, -0.10f }, { -0.35f, 0.40f, 0.25f }, 0.10f, { 0.32f, 0.85f, 0.98f }, 1.0f },
