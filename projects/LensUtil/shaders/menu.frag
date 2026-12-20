@@ -7,7 +7,7 @@ layout( push_constant ) uniform PushConstants {
 }
 pc;
 layout( location = 0 ) out vec4 outColor;
-layout( location = 1 ) out uvec2 outPickId;
+layout( location = 1 ) out uint outPickId;
 
 void main() {
 	vec2 res = vec2( float( pc.param0 & 0xFFFFu ), float( pc.param0 >> 16u ) );
@@ -45,5 +45,5 @@ void main() {
 		col = mix( col, mix( vec3( 0.35, 0.40, 0.55 ), accent, 0.35 + 0.65 * focus ), podMask );
 	}
 	outColor = vec4( col, 1.0 );
-	outPickId = uvec2( pickId, 0u );
+	outPickId = pickId;
 }
