@@ -1,0 +1,633 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#include "XYZSpectrum.h"
+#include "bindlessTypes.h"
+#include "random.glsl"
+#include "wood.glsl"
+
+layout( local_size_x = 16, local_size_y = 16, local_size_z = 1 ) in;
+
+struct bvhNode_t {
+	vec4 aabbMin;
+	vec4 aabbMax;
+};
+struct bvhPrim_t {
+	vec4 p0;
+	vec4 p1;
+	vec4 p2;
+	vec4 color;
+};
+
+layout( set = 1, binding = 0, rgba16f ) uniform writeonly image2D outImg;
+layout( set = 1, binding = 1, std430 ) readonly buffer BvhNodes {
+	bvhNode_t nodes[];
+};
+layout( set = 1, binding = 2, std430 ) readonly buffer BvhPrims {
+	bvhPrim_t prims[];
+};
+struct gpuInterface_t {
+	float radius;
+	float axisPos;
+	float semiAperture;
+	float cosTerm;
+	float frontCauchyA;
+	float frontCauchyB;
+	float backCauchyA;
+	float backCauchyB;
+	int interfaceCode;
+	int pad0;
+	int pad1;
+	int pad2;
+};
+
+struct gpuLensDescription_t {
+	vec2 mouseLoc;
+	int mouseReset;
+	int framesSinceReset;
+	float testPatternDistance;
+	float testPatternScaling;
+	float rearElementSA;
+	float rearElementZ;
+	float totalSystemThickness;
+	float numElements;
+	vec2 filmSize;
+	float maxSemiAperture;
+	float apertureAdjust;
+	float focusAdjust;
+	float pad0;
+	gpuInterface_t interfaces[ 32 ];
+};
+
+layout( set = 1, binding = 3 ) uniform View3dParams {
+	vec4 camPos;
+	vec4 camFwd;
+	vec4 camRight;
+	vec4 camUp;
+	vec4 lensPivot;
+	vec4 lensRot0;
+	vec4 lensRot1;
+	vec4 lensRot2;
+	uvec4 meta;
+	uvec4 modeMeta;
+	uvec4 wallTexMeta;
+	mat4 camToWorld;
+	gpuLensDescription_t lensDesc;
+	vec4 pupilBounds[ 256 ];
+};
+
+bool traceSensorToWorld( vec2 filmPtMm, vec2 pupilSampleNorm, float invL2, out vec3 outRoWorld, out vec3 outRdWorld ) {
+	int count = int( lensDesc.numElements + 0.5 );
+	if ( count <= 0 ) return false;
+	vec3 pos = vec3( filmPtMm.x, filmPtMm.y, lensDesc.totalSystemThickness );
+	vec3 dir = normalize( vec3( pupilSampleNorm * lensDesc.rearElementSA, lensDesc.rearElementZ ) - pos );
+	for ( int i = count - 1; i >= 0; --i ) {
+		gpuInterface_t itf = lensDesc.interfaces[ i ];
+		float nextN = itf.frontCauchyA + itf.frontCauchyB * invL2;
+		float prevN = itf.backCauchyA + itf.backCauchyB * invL2;
+		float sa = itf.semiAperture * ( itf.interfaceCode == 0 ? lensDesc.apertureAdjust : 1.0 );
+		vec3 hitPos = pos, nrm = vec3( 0.0, 0.0, 1.0 );
+		if ( abs( itf.radius ) < 1e-4 ) {
+			float t = ( itf.axisPos - pos.z ) / dir.z;
+			if ( t <= 0.0 ) return false;
+			hitPos = pos + dir * t;
+		} else {
+			float R = itf.radius, absR = abs( R );
+			vec3 ctr = vec3( 0.0, 0.0, itf.axisPos + R ), oc = pos - ctr;
+			float b = dot( oc, dir ), disc = b * b - ( dot( oc, oc ) - absR * absR );
+			if ( disc < 0.0 ) return false;
+			float sq = sqrt( disc ), t = ( R > 0.0 ) ? ( -b + sq ) : ( -b - sq );
+			if ( t <= 0.0 ) return false;
+			hitPos = pos + dir * t;
+			nrm = normalize( hitPos - ctr );
+			if ( dot( nrm, dir ) > 0.0 ) nrm = -nrm;
+		}
+		if ( length( hitPos.xy ) > sa ) return false;
+		if ( itf.interfaceCode != 0 ) {
+			float eta = prevN / nextN, cosI = -dot( nrm, dir ), sinT2 = eta * eta * max( 0.0, 1.0 - cosI * cosI );
+			if ( sinT2 >= 1.0 ) return false;
+			dir = normalize( eta * dir + ( eta * cosI - sqrt( 1.0 - sinT2 ) ) * nrm );
+		}
+		pos = hitPos;
+	}
+	vec3 lensLocalPos = vec3( -pos.x, -pos.y, -pos.z );
+	vec3 lensLocalDir = normalize( vec3( -dir.x, -dir.y, -dir.z ) );
+	outRoWorld = ( camToWorld * vec4( lensLocalPos, 1.0 ) ).xyz;
+	outRdWorld = normalize( ( camToWorld * vec4( lensLocalDir, 0.0 ) ).xyz );
+	return true;
+}
+layout( set = 1, binding = 4, rgba32f ) uniform image2D accumImg;
+layout( set = 1, binding = 5, std430 ) readonly buffer TileBatch {
+	uvec4 tiles[];
+};
+
+float evalRoofTileDisp( vec3 p ) {
+	vec3 q = p * 0.018;
+	float w = GetLuma( matWood( q * vec3( 1.4, 2.2, 1.4 ) ) ).x;
+	float f = fbmDistorted( q * 1.9 + vec3( 4.2, 1.8, 6.5 ) );
+	float courses = 0.5 + 0.5 * sin( p.y * 0.42 + f * 3.2 );
+	return clamp( w * 1.15 + f * 0.45 + courses * 0.24 - 0.15, 0.0, 1.25 );
+}
+
+float evalWood3dDisp( vec3 p ) {
+	vec3 q = p * 0.014;
+	float w = GetLuma( matWood( q ) ).x;
+	float f = fbmDistorted( q * 1.65 + vec3( 3.1, 7.4, 5.2 ) );
+	return clamp( w * 1.35 + f * 0.55 - 0.18, 0.0, 1.25 );
+}
+
+float evalLeafSdf( vec3 p, vec3 center, vec3 n, float slabDepth, uint gId ) {
+	float disp = ( gId >= 3850u && gId < 3860u ) ? evalRoofTileDisp( p ) : evalWood3dDisp( p );
+	return dot( p - center, n ) - ( ( gId >= 3100u && gId < 3200u ) ? 0.0 : disp * slabDepth );
+}
+float _unusedLeafSdf( vec3 p, vec3 center, vec3 n, float slabDepth, uint gId ) {
+	float disp = 0.0;
+	float planeDist = dot( p - center, n );
+	if ( gId >= 3100u && gId < 3200u ) return planeDist;
+	return planeDist - disp * slabDepth;
+}
+
+vec3 calcLeafSdfNormal( vec3 p, vec3 center, vec3 n, float slabDepth, uint gId ) {
+	if ( gId >= 3100u && gId < 3200u ) return n;
+	vec2 e = vec2( 0.55, 0.0 );
+	return normalize( vec3( evalLeafSdf( p + e.xyy, center, n, slabDepth, gId ) - evalLeafSdf( p - e.xyy, center, n, slabDepth, gId ), evalLeafSdf( p + e.yxy, center, n, slabDepth, gId ) - evalLeafSdf( p - e.yxy, center, n, slabDepth, gId ), evalLeafSdf( p + e.yyx, center, n, slabDepth, gId ) - evalLeafSdf( p - e.yyx, center, n, slabDepth, gId ) ) );
+}
+
+void evalProceduralPomMaterial( vec3 hitPos, vec2 uv, vec3 tint, uint gId, uint texId, out vec3 outAlbedo, out vec3 outEmissive, out float outRough, out float outSpec ) {
+	outEmissive = vec3( 0.0 );
+	outRough = 0.92;
+	outSpec = 0.02;
+	if ( gId == 3100u ) {
+		vec2 nUV = clamp( uv + 0.5, 0.0, 0.9999 ) * vec2( 10.0, 7.2 );
+		float n = n31( vec3( nUV, 4.2 ) );
+		float bw = step( 0.50, n );
+		outAlbedo = vec3( 0.0 );
+		outEmissive = vec3( bw * 16.0 );
+		outRough = 0.95;
+		outSpec = 0.0;
+		return;
+	}
+	vec3 wCol = matWood( hitPos * 0.018 );
+	float lum = GetLuma( wCol ).x;
+	if ( gId >= 3850u && gId < 3860u ) {
+		outAlbedo = mix( vec3( 0.20, 0.17, 0.10 ), vec3( 0.42, 0.36, 0.22 ), lum );
+	} else if ( gId >= 3800u || gId == 3600u ) {
+		outAlbedo = tint * ( 0.65 + 0.70 * wCol );
+	} else if ( gId == 3500u ) {
+		float grain = fbmDistorted( hitPos * 0.035 );
+		outAlbedo = tint * mix( 0.82, 1.18, grain );
+	} else {
+		float plaster = fbmDistorted( hitPos * 0.022 );
+		outAlbedo = tint * mix( 0.85, 1.15, plaster );
+	}
+}
+vec3 hashSurfaceColor( uint id ) {
+	uint h = ( id + 1u ) * 747796405u + 2891336453u;
+	h = ( ( h >> ( ( h >> 28u ) + 4u ) ) ^ h ) * 277803737u;
+	h = ( h >> 22u ) ^ h;
+	float hue = fract( float( h & 0xFFFFu ) / 65535.0 );
+	float sat = 0.72 + 0.22 * float( ( h >> 16u ) & 0xFFu ) / 255.0;
+	vec3 rgb = clamp( abs( mod( hue * 6.0 + vec3( 0.0, 4.0, 2.0 ), 6.0 ) - 3.0 ) - 1.0, 0.0, 1.0 );
+	return mix( vec3( 0.92 ), rgb, sat );
+}
+
+bool intersectSphericalCap( vec3 ro, vec3 rd, vec3 center, float rad, vec3 axis, float cosHalfAng, inout float bestT, out vec3 outNrm ) {
+	vec3 oc = ro - center;
+	float b = dot( oc, rd ), disc = b * b - ( dot( oc, oc ) - rad * rad );
+	if ( disc < 0.0 ) return false;
+	float sq = sqrt( disc );
+	float roots[ 2 ] = float[ 2 ]( -b - sq, -b + sq );
+	bool hit = false;
+	for ( int k = 0; k < 2; ++k ) {
+		float t = roots[ k ];
+		if ( t > 1e-3 && t < bestT ) {
+			vec3 n = normalize( ( ro + rd * t ) - center );
+			if ( dot( n, axis ) >= cosHalfAng ) {
+				bestT = t;
+				outNrm = n;
+				hit = true;
+			}
+		}
+	}
+	return hit;
+}
+
+bool intersectDisk( vec3 ro, vec3 rd, vec3 center, vec3 normal, float rad, float innerRad, bool frontOnly, inout float bestT, out vec3 outNrm ) {
+	float denom = dot( rd, normal );
+	if ( frontOnly ? ( denom >= -1e-6 ) : ( abs( denom ) < 1e-6 ) ) return false;
+	float t = dot( center - ro, normal ) / denom;
+	if ( t <= 1e-3 || t >= bestT ) return false;
+	vec3 d = ( ro + rd * t ) - center;
+	float r2 = dot( d, d );
+	if ( r2 > rad * rad || r2 < innerRad * innerRad ) return false;
+	bestT = t;
+	outNrm = normal;
+	return true;
+}
+
+bool intersectCylinder( vec3 ro, vec3 rd, vec3 pa, vec3 pb, float rad, inout float bestT, out vec3 outNrm ) {
+	vec3 ba = pb - pa;
+	float len = length( ba );
+	if ( len < 1e-6 ) return false;
+	vec3 ax = ba / len, oa = ro - pa;
+	float bard = dot( ax, rd ), baoa = dot( ax, oa );
+	vec3 rdp = rd - ax * bard, oap = oa - ax * baoa;
+	float a = dot( rdp, rdp ), b = dot( rdp, oap ), cc = dot( oap, oap ) - rad * rad;
+	if ( abs( a ) < 1e-8 ) return false;
+	float disc = b * b - a * cc;
+	if ( disc < 0.0 ) return false;
+	float sq = sqrt( disc );
+	float roots[ 2 ] = float[ 2 ]( ( -b - sq ) / a, ( -b + sq ) / a );
+	bool hit = false;
+	for ( int k = 0; k < 2; ++k ) {
+		float t = roots[ k ];
+		float y = baoa + t * bard;
+		if ( t > 1e-3 && t < bestT && y >= 0.0 && y <= len ) {
+			bestT = t;
+			outNrm = normalize( ( oa + t * rd ) - ax * y );
+			hit = true;
+		}
+	}
+	return hit;
+}
+
+bool intersectQuad( vec3 ro, vec3 rd, vec3 center, float halfU, vec3 uDir, float halfV, vec3 vDir, bool frontOnly, bool isPom, uint gId, uint texId, float pomDepth, inout float bestT, out vec3 outNrm, out vec2 outUV ) {
+	vec3 n = normalize( cross( uDir, vDir ) );
+	float denom = dot( rd, n );
+	if ( abs( denom ) < 1e-6 ) return false;
+	float slabH = 0.0;
+	float tFront = dot( center + n * slabH - ro, n ) / denom;
+	float tBack = dot( center - n * 2.0 - ro, n ) / denom;
+	float tEnter = max( 1e-3, min( tFront, tBack ) );
+	float tExit = min( bestT, max( tFront, tBack ) );
+	if ( tEnter >= tExit ) return false;
+	vec3 pCheck = ro + rd * ( slabH > 0.0 ? ( 0.5 * ( tEnter + tExit ) ) : tEnter );
+	vec3 d = pCheck - center;
+	float u = dot( d, uDir ), v = dot( d, vDir );
+	if ( abs( u ) > halfU + slabH || abs( v ) > halfV + slabH ) return false;
+	if ( gId == 3500u ) {
+		vec2 relXZ = pCheck.xz - lensPivot.xz;
+		float apothem = halfU / 1.09;
+		for ( int k = 0; k < 8; ++k ) {
+			float a = float( k ) * 0.78539816;
+			if ( dot( relXZ, vec2( sin( a ), cos( a ) ) ) > apothem + 2.0 ) return false;
+		}
+	}
+	if ( slabH <= 0.0 ) {
+		bestT = tEnter;
+		outNrm = ( denom > 0.0 ) ? -n : n;
+		outUV = vec2( u / max( 1e-4, halfU ), v / max( 1e-4, halfV ) ) * 0.5;
+		return true;
+	}
+	float t = tEnter, tPrev = tEnter;
+	for ( int s = 0; s < 32; ++s ) {
+		vec3 p = ro + rd * t;
+		float sd = evalLeafSdf( p, center, n, slabH, gId );
+		if ( sd <= 0.0 ) {
+			float lo = tPrev, hi = t;
+			for ( int b = 0; b < 5; ++b ) {
+				float mid = 0.5 * ( lo + hi );
+				if ( evalLeafSdf( ro + rd * mid, center, n, slabH, gId ) > 0.0 )
+					lo = mid;
+				else
+					hi = mid;
+			}
+			t = 0.5 * ( lo + hi );
+			p = ro + rd * t;
+			vec3 dHit = p - center;
+			float uh = dot( dHit, uDir ), vh = dot( dHit, vDir );
+			if ( abs( uh ) > halfU || abs( vh ) > halfV ) return false;
+			if ( gId == 3500u ) {
+				vec2 rXZ = p.xz - lensPivot.xz;
+				float ap = halfU / 1.09;
+				for ( int k = 0; k < 8; ++k ) {
+					float a = float( k ) * 0.78539816;
+					if ( dot( rXZ, vec2( sin( a ), cos( a ) ) ) > ap + 0.5 ) return false;
+				}
+			}
+			bestT = t;
+			outNrm = calcLeafSdfNormal( p, center, n, slabH, gId );
+			if ( denom > 0.0 ) outNrm = -outNrm;
+			outUV = vec2( uh / max( 1e-4, halfU ), vh / max( 1e-4, halfV ) ) * 0.5;
+			return true;
+		}
+		tPrev = t;
+		t += max( 0.14, sd * 0.55 );
+		if ( t >= tExit ) break;
+	}
+	if ( gId == 3500u || ( gId >= 3000u && gId < 3010u ) ) {
+		vec3 pBase = ro + rd * tExit;
+		vec3 dBase = pBase - center;
+		float ub = dot( dBase, uDir ), vb = dot( dBase, vDir );
+		if ( abs( ub ) <= halfU && abs( vb ) <= halfV ) {
+			bestT = tExit;
+			outNrm = ( denom > 0.0 ) ? -n : n;
+			outUV = vec2( ub / max( 1e-4, halfU ), vb / max( 1e-4, halfV ) ) * 0.5;
+			return true;
+		}
+	}
+	return false;
+}
+bool intersectAabb( vec3 ro, vec3 invDir, vec3 bmin, vec3 bmax, float maxT ) {
+	vec3 t0 = ( bmin - ro ) * invDir, t1 = ( bmax - ro ) * invDir;
+	vec3 tmin = min( t0, t1 ), tmax = max( t0, t1 );
+	return max( max( tmin.x, tmin.y ), max( tmin.z, 0.0 ) ) <= min( min( tmax.x, tmax.y ), min( tmax.z, maxT ) );
+}
+
+bool traceSceneClosest( vec3 roWorld, vec3 rdWorld, uint skirtMode, out float outT, out vec3 outNrm, out vec2 outUV, out uint outPrimIdx, out float ghostShade ) {
+	mat3 lRot = mat3( lensRot0.xyz, lensRot1.xyz, lensRot2.xyz );
+	mat3 lInv = transpose( lRot );
+	vec3 roLens = lInv * ( roWorld - lensPivot.xyz ) + lensPivot.xyz, rdLens = lInv * rdWorld;
+	vec3 invW = 1.0 / mix( rdWorld, vec3( 1e-6 ), lessThan( abs( rdWorld ), vec3( 1e-6 ) ) );
+	vec3 invL = 1.0 / mix( rdLens, vec3( 1e-6 ), lessThan( abs( rdLens ), vec3( 1e-6 ) ) );
+
+	outT = 1e20;
+	outNrm = vec3( 0.0, 1.0, 0.0 );
+	outUV = vec2( 0.0 );
+	outPrimIdx = 0xFFFFFFFFu;
+	ghostShade = 0.0;
+	if ( meta.z == 0u ) return false;
+	uint stack[ 32 ];
+	int sp = 0;
+	stack[ sp++ ] = 0u;
+	while ( sp > 0 ) {
+		uint ni = stack[ --sp ];
+		bvhNode_t node = nodes[ ni ];
+		if ( !intersectAabb( roWorld, invW, node.aabbMin.xyz, node.aabbMax.xyz, outT ) && !intersectAabb( roLens, invL, node.aabbMin.xyz, node.aabbMax.xyz, outT ) ) continue;
+		uint leftFirst = floatBitsToUint( node.aabbMin.w ), count = floatBitsToUint( node.aabbMax.w );
+		if ( count > 0u ) {
+			for ( uint i = 0u; i < count; ++i ) {
+				uint pIdx = leftFirst + i;
+				bvhPrim_t pr = prims[ pIdx ];
+				uint m = floatBitsToUint( pr.color.w ), pType = m & 0xFu, gId = ( m >> 4u ) & 0xFFFu;
+				bool isRoom = ( gId >= 3000u ), isSkirt = ( !isRoom && gId >= 2000u );
+				if ( isSkirt && skirtMode == 0u ) continue;
+				vec3 ro = isRoom ? roWorld : roLens, rd = isRoom ? rdWorld : rdLens;
+				float candT = ( isSkirt && skirtMode == 1u ) ? 1e20 : outT;
+				vec3 nrm = vec3( 0.0 );
+				vec2 uv = vec2( 0.0 );
+				bool ok = ( pType == 0u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, vec3( 0.0, 1.0, 0.0 ), -2.0, candT, nrm ) : ( pType == 1u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, candT, nrm ) : ( pType == 3u ) ? intersectCylinder( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, candT, nrm ) : ( pType == 4u || pType == 6u ) ? intersectQuad( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, pr.p2.xyz, isRoom, pType == 6u, gId, ( m >> 16u ) & 0xFFFFu, pr.p2.w, candT, nrm, uv ) : intersectDisk( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, pr.p1.w, isRoom, candT, nrm );
+				if ( ok ) {
+					vec3 wNrm = isRoom ? nrm : ( lRot * nrm );
+					if ( isSkirt && skirtMode == 1u ) {
+						if ( candT < outT ) ghostShade = max( ghostShade, 0.30 + 0.55 * abs( dot( wNrm, rdWorld ) ) );
+					} else {
+						outT = candT;
+						outNrm = wNrm;
+						outUV = uv;
+						outPrimIdx = pIdx;
+					}
+				}
+			}
+		} else if ( sp + 2 <= 32 ) {
+			stack[ sp++ ] = leftFirst;
+			stack[ sp++ ] = leftFirst + 1u;
+		}
+	}
+	return ( outPrimIdx != 0xFFFFFFFFu );
+}
+
+bool traceShadow( vec3 roWorld, vec3 rdWorld, float maxDist, uint skirtMode, uint ignoreMinGid ) {
+	mat3 lInv = transpose( mat3( lensRot0.xyz, lensRot1.xyz, lensRot2.xyz ) );
+	vec3 roLens = lInv * ( roWorld - lensPivot.xyz ) + lensPivot.xyz, rdLens = lInv * rdWorld;
+	vec3 invW = 1.0 / mix( rdWorld, vec3( 1e-6 ), lessThan( abs( rdWorld ), vec3( 1e-6 ) ) );
+	vec3 invL = 1.0 / mix( rdLens, vec3( 1e-6 ), lessThan( abs( rdLens ), vec3( 1e-6 ) ) );
+	if ( meta.z == 0u ) return false;
+	uint stack[ 32 ];
+	int sp = 0;
+	stack[ sp++ ] = 0u;
+	while ( sp > 0 ) {
+		uint ni = stack[ --sp ];
+		bvhNode_t node = nodes[ ni ];
+		if ( !intersectAabb( roWorld, invW, node.aabbMin.xyz, node.aabbMax.xyz, maxDist ) && !intersectAabb( roLens, invL, node.aabbMin.xyz, node.aabbMax.xyz, maxDist ) ) continue;
+		uint leftFirst = floatBitsToUint( node.aabbMin.w ), count = floatBitsToUint( node.aabbMax.w );
+		if ( count > 0u ) {
+			for ( uint i = 0u; i < count; ++i ) {
+				bvhPrim_t pr = prims[ leftFirst + i ];
+				uint m = floatBitsToUint( pr.color.w ), pType = m & 0xFu, gId = ( m >> 4u ) & 0xFFFu;
+				if ( gId >= ignoreMinGid ) continue;
+				bool isRoom = ( gId >= 3000u ), isSkirt = ( !isRoom && gId >= 2000u );
+				if ( isSkirt && skirtMode != 2u ) continue;
+				vec3 ro = isRoom ? roWorld : roLens, rd = isRoom ? rdWorld : rdLens;
+				float candT = maxDist;
+				vec3 nrm;
+				vec2 uv;
+				bool ok = ( pType == 0u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, vec3( 0.0, 1.0, 0.0 ), -2.0, candT, nrm ) : ( pType == 1u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, candT, nrm ) : ( pType == 3u ) ? intersectCylinder( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, candT, nrm ) : ( pType == 4u || pType == 6u ) ? intersectQuad( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, pr.p2.xyz, isRoom, false, gId, 0xFFFFu, 0.0, candT, nrm, uv ) : intersectDisk( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, pr.p1.w, isRoom, candT, nrm );
+				if ( ok ) return true;
+			}
+		} else if ( sp + 2 <= 32 ) {
+			stack[ sp++ ] = leftFirst;
+			stack[ sp++ ] = leftFirst + 1u;
+		}
+	}
+	return false;
+}
+void main() {
+	uint tileSample = modeMeta.z;
+	ivec2 px = ivec2( gl_GlobalInvocationID.xy );
+	if ( modeMeta.y == 1u ) {
+		uvec4 tInfo = tiles[ gl_WorkGroupID.z ];
+		px = ivec2( tInfo.xy ) + ivec2( gl_WorkGroupID.xy * 16u + gl_LocalInvocationID.xy );
+		tileSample = tInfo.z;
+	}
+	if ( px.x >= int( meta.x ) || px.y >= int( meta.y ) ) return;
+	vec2 res = max( vec2( 1.0 ), vec2( meta.xy ) );
+	rng_state = uint( px.x ) * 1973u + uint( px.y ) * 9277u + ( modeMeta.w + tileSample * 131u ) * 26699u + 1u;
+	seed = rng_state;
+	vec2 jit = ( modeMeta.y == 1u ) ? ( vec2( float( PCGHash() ), float( PCGHash() ) ) / 4294967296.0 - 0.5 ) : vec2( 0.0 );
+	vec2 ndc = ( ( vec2( px ) + 0.5 + jit ) / res ) * 2.0 - 1.0;
+	vec3 ro = camPos.xyz, rd = normalize( camFwd.xyz + camRight.xyz * ( ndc.x * ( res.x / res.y ) * 0.55 ) - camUp.xyz * ( ndc.y * 0.55 ) );
+
+	vec3 col = vec3( 0.0 );
+	float primaryDepth = -1.0;
+	float hitT, ghost;
+	vec3 nrm;
+	vec2 uv;
+	uint pIdx;
+	vec3 lensAxisZ = normalize( lensRot2.xyz );
+	if ( modeMeta.y == 0u ) {
+		if ( traceSceneClosest( ro, rd, modeMeta.x, hitT, nrm, uv, pIdx, ghost ) ) {
+			primaryDepth = clamp( 1.0 - hitT / 1200.0, 0.002, 1.0 );
+			bvhPrim_t pr = prims[ pIdx ];
+			uint m = floatBitsToUint( pr.color.w ), pType = m & 0xFu, gId = ( m >> 4u ) & 0xFFFu, tId = ( m >> 16u ) & 0xFFFFu;
+			vec3 hitPos = ro + rd * hitT;
+			float sTh0 = radians( clamp( uintBitsToFloat( wallTexMeta.x ), 1.0, 89.0 ) ), sPh0 = radians( uintBitsToFloat( wallTexMeta.w ) );
+			vec3 skyDir = normalize( vec3( sin( sTh0 ) * cos( sPh0 ), cos( sTh0 ), sin( sTh0 ) * sin( sPh0 ) ) );
+			float ndlSky = max( 0.0, dot( nrm, skyDir ) );
+			float shSky = traceShadow( hitPos + nrm * 0.4, skyDir, 900.0, modeMeta.x, 3300u ) ? 0.25 : 1.0;
+			vec3 hVec = normalize( skyDir - rd );
+			if ( gId == 3300u )
+				col = vec3( 1.25, 1.32, 1.45 );
+			else if ( gId >= 3720u && gId < 3730u )
+				col = vec3( 2.2, 1.1, 0.35 );
+			else if ( gId >= 3800u ) {
+				vec3 wAlb = matWood( hitPos * 0.024 ) * 0.68;
+				col = wAlb * ( vec3( 0.14, 0.16, 0.22 ) + vec3( 0.72, 0.82, 1.05 ) * ndlSky * shSky );
+			} else if ( gId >= 3000u ) {
+				vec3 alb = pr.color.rgb, emi = vec3( 0.0 );
+				float rough = 0.88, spec = 0.03;
+				if ( pType == 6u ) evalProceduralPomMaterial( hitPos, uv, pr.color.rgb, gId, tId, alb, emi, rough, spec );
+				float sp = pow( max( 0.0, dot( nrm, hVec ) ), mix( 90.0, 8.0, rough * rough ) ) * spec * 1.5;
+				col = alb * ( vec3( 0.14, 0.16, 0.22 ) + vec3( 0.72, 0.82, 1.05 ) * ndlSky * shSky ) + vec3( sp ) * shSky + emi * 0.95;
+			} else {
+				vec3 base = ( gId >= 2000u ) ? vec3( 0.22, 0.25, 0.30 ) : hashSurfaceColor( gId );
+				float fres = pow( 1.0 - clamp( abs( dot( nrm, rd ) ), 0.0, 1.0 ), 3.0 );
+				float sp = pow( max( 0.0, dot( nrm, hVec ) ), 64.0 ) * 0.55;
+				col = base * ( 0.22 + 0.78 * ndlSky * shSky ) + vec3( 0.65, 0.78, 1.0 ) * ( sp * shSky + fres * 0.32 );
+			}
+		}
+		if ( ghost > 0.0 ) col = mix( col, vec3( 0.45, 0.52, 0.65 ) * ghost, 0.28 );
+	} else {
+		float lambdaNm = mix( 400.0, 740.0, rFloat() ), invL2 = 1.0 / ( ( lambdaNm * 0.001 ) * ( lambdaNm * 0.001 ) );
+		vec3 thru = wl_rgb( lambdaNm ) * 3.25;
+		bool validLensRay = true;
+		if ( wallTexMeta.z == 1u ) {
+			vec2 filmUV = ( vec2( px ) + 0.5 + jit ) / res - 0.5;
+			float imgAr = res.x / max( 1.0, res.y );
+			float filmAr = lensDesc.filmSize.x / max( 1e-3, lensDesc.filmSize.y );
+			vec2 mappedUV = filmUV;
+			if ( imgAr > filmAr )
+				mappedUV.x *= imgAr / filmAr;
+			else
+				mappedUV.y *= filmAr / imgAr;
+			if ( abs( mappedUV.x ) > 0.5 || abs( mappedUV.y ) > 0.5 ) {
+				validLensRay = false;
+			} else {
+				vec2 filmPt = -mappedUV * lensDesc.filmSize;
+				float rFilm = length( filmPt );
+				float maxH = 0.5 * length( lensDesc.filmSize );
+				float fBin = clamp( ( rFilm / max( 1e-4, maxH ) ) * 256.0 - 0.5, 0.0, 255.0 );
+				int b0 = int( floor( fBin ) );
+				int b1 = min( 255, b0 + 1 );
+				float fb = fract( fBin );
+				vec4 pb0 = pupilBounds[ b0 ];
+				vec4 pb1 = pupilBounds[ b1 ];
+				vec4 pb = ( pb0.x <= pb0.y && pb1.x <= pb1.y ) ? mix( pb0, pb1, fb ) : ( ( pb0.x <= pb0.y ) ? pb0 : pb1 );
+				if ( pb.x > pb.y || pb.z > pb.w ) {
+					validLensRay = false;
+				} else {
+					vec2 bY = ( rFilm > 1e-5 ) ? ( filmPt / rFilm ) : vec2( 0.0, 1.0 );
+					vec2 bX = vec2( bY.y, -bY.x );
+					vec2 u2 = vec2( rFloat(), rFloat() );
+					vec2 localPupil = vec2( mix( pb.x, pb.y, u2.x ), mix( pb.z, pb.w, u2.y ) );
+					vec2 pupilNorm = bX * localPupil.x + bY * localPupil.y;
+					vec3 rearPt = vec3( pupilNorm * lensDesc.rearElementSA, lensDesc.rearElementZ );
+					vec3 sensorPt = vec3( filmPt.x, filmPt.y, lensDesc.totalSystemThickness );
+					float cosTheta = normalize( rearPt - sensorPt ).z;
+					float cos4 = cosTheta * cosTheta * cosTheta * cosTheta;
+					float boxArea = max( 0.0, pb.y - pb.x ) * max( 0.0, pb.w - pb.z ) * 0.25;
+					thru *= boxArea * cos4 * 2.2;
+					validLensRay = traceSensorToWorld( filmPt, pupilNorm, invL2, ro, rd );
+				}
+			}
+		}
+		if ( validLensRay ) {
+			int diffuseBounces = 0;
+			for ( int step = 0; step < 64; ++step ) {
+				if ( !traceSceneClosest( ro, rd, modeMeta.x, hitT, nrm, uv, pIdx, ghost ) ) {
+					if ( step > 0 ) {
+						float eR = radians( clamp( uintBitsToFloat( wallTexMeta.x ), 5.0, 89.0 ) );
+						vec3 bSun = normalize( vec3( cos( eR ) * 0.61, sin( eR ), -cos( eR ) * 0.79 ) );
+						float sunAmt = pow( max( 0.0, dot( rd, bSun ) ), 64.0 );
+						col += thru * ( vec3( 0.52, 0.58, 0.96 ) + vec3( 14.0, 12.5, 10.5 ) * sunAmt );
+					}
+					break;
+				}
+				if ( step == 0 ) primaryDepth = clamp( 1.0 - hitT / 1200.0, 0.002, 1.0 );
+				bvhPrim_t pr = prims[ pIdx ];
+				uint m = floatBitsToUint( pr.color.w ), pType = m & 0xFu, gId = ( m >> 4u ) & 0xFFFu, tId = ( m >> 16u ) & 0xFFFFu;
+				vec3 hitPos = ro + rd * hitT;
+				if ( gId == 3300u ) {
+					col += thru * vec3( 2.8, 3.4, 4.6 );
+					break;
+				}
+				if ( gId >= 3000u ) {
+					vec3 alb = pr.color.rgb, emi = vec3( 0.0 );
+					float rough = 0.88, spec = 0.03;
+					if ( pType == 6u )
+						evalProceduralPomMaterial( hitPos, uv, pr.color.rgb, gId, tId, alb, emi, rough, spec );
+					else if ( gId >= 3720u && gId < 3730u ) {
+						col += thru * vec3( 18.0, 7.5, 1.6 );
+						break;
+					} else if ( gId >= 3800u ) {
+						alb = matWood( hitPos * 0.024 ) * 0.68;
+						rough = 0.52;
+						spec = 0.06;
+					} else if ( gId >= 3700u ) {
+						alb = vec3( 0.06, 0.055, 0.05 );
+						rough = 0.28;
+						spec = 0.42;
+					}
+					col += thru * emi;
+					if ( gId != 3100u ) {
+						vec2 stgUV = vec2( rFloat(), rFloat() ) - 0.5;
+						float stgLum = ( n31( vec3( ( stgUV + 0.5 ) * vec2( 10.0, 7.2 ), 4.2 ) ) >= 0.50 ) ? 1.0 : 0.0;
+						vec3 stgPt = lensPivot.xyz + vec3( -stgUV.x * 335.0, -40.0 + stgUV.y * 240.0, 455.5 );
+						vec3 toStg = stgPt - hitPos;
+						float distStg = length( toStg );
+						toStg /= max( 1e-4, distStg );
+						float ndlStg = max( 0.0, dot( nrm, toStg ) );
+						float stgFacing = max( 0.0, -toStg.z );
+						if ( stgLum > 0.5 && ndlStg > 0.0 && stgFacing > 0.0 && !traceShadow( hitPos + nrm * 0.35, toStg, distStg - 1.5, modeMeta.x, 3100u ) ) {
+							float attStg = ( 335.0 * 240.0 * stgFacing ) / max( 400.0, distStg * distStg );
+							col += thru * alb * ( ndlStg * 0.3183 ) * vec3( 16.0 ) * attStg;
+						}
+					}
+					float elevRad = radians( clamp( uintBitsToFloat( wallTexMeta.x ), 5.0, 89.0 ) );
+					float spreadRad = radians( clamp( uintBitsToFloat( wallTexMeta.y ), 0.05, 25.0 ) );
+					vec3 baseSun = normalize( vec3( cos( elevRad ) * 0.61, sin( elevRad ), -cos( elevRad ) * 0.79 ) );
+					vec3 sunDir = normalize( baseSun + randomUnitVector() * sin( spreadRad ) );
+					float ndlS = max( 0.0, dot( nrm, sunDir ) );
+					if ( ndlS > 0.0 && !traceShadow( hitPos + nrm * 0.65, sunDir, 1200.0, modeMeta.x, 0xFFFFu ) ) {
+						vec3 hVecS = normalize( sunDir - rd );
+						float specS = pow( max( 0.0, dot( nrm, hVecS ) ), mix( 140.0, 8.0, rough * rough ) ) * spec * mix( 4.0, 0.3, rough );
+						col += thru * ( alb * ndlS * 0.3183 + vec3( specS ) ) * vec3( 17.5, 15.5, 12.2 );
+					}
+					if ( ++diffuseBounces >= 3 ) break;
+					float fres = spec + ( 1.0 - spec ) * pow( 1.0 - clamp( -dot( rd, nrm ), 0.0, 1.0 ), 5.0 ) * ( 1.0 - rough );
+					if ( rFloat() < fres ) {
+						thru *= mix( 0.90, 0.35, rough );
+						rd = normalize( reflect( rd, nrm ) + cosWeightedRandomHemisphereDirection( nrm ) * ( rough * rough ) );
+					} else {
+						thru *= alb * 0.46;
+						rd = cosWeightedRandomHemisphereDirection( nrm );
+					}
+					ro = hitPos + nrm * 0.25;
+					continue;
+				}
+				if ( gId >= 2000u ) {
+					col += thru * vec3( 0.42, 0.44, 0.48 ) * ( 0.45 + 0.55 * abs( dot( nrm, rd ) ) );
+					break;
+				}
+				float nFront = pr.p2.x + pr.p2.y * invL2, nBack = pr.p2.z + pr.p2.w * invL2;
+				bool isEdge = ( gId >= 1000u && gId < 2000u );
+				bool movingBack = isEdge ? ( dot( rd, nrm ) < 0.0 ) : ( dot( rd, lensAxisZ ) > 0.0 );
+				vec3 ffNrm = ( dot( rd, nrm ) < 0.0 ) ? nrm : -nrm;
+				float n1 = movingBack ? nFront : nBack, n2 = movingBack ? nBack : nFront;
+				float eta = n1 / max( 1.0, n2 ), cosI = clamp( -dot( rd, ffNrm ), 0.0, 1.0 );
+				float sinT2 = eta * eta * max( 0.0, 1.0 - cosI * cosI );
+				float fresnel = 1.0;
+				if ( sinT2 < 1.0 ) {
+					float cosT = sqrt( 1.0 - sinT2 );
+					float rs = ( n1 * cosI - n2 * cosT ) / max( 1e-5, n1 * cosI + n2 * cosT );
+					float rp = ( n1 * cosT - n2 * cosI ) / max( 1e-5, n1 * cosT + n2 * cosI );
+					fresnel = 0.5 * ( rs * rs + rp * rp );
+				}
+				if ( sinT2 >= 1.0 || rFloat() < fresnel )
+					rd = reflect( rd, ffNrm );
+				else
+					rd = normalize( eta * rd + ( eta * cosI - sqrt( 1.0 - sinT2 ) ) * ffNrm );
+				ro = hitPos + rd * 2e-3;
+			}
+		}
+	}
+	vec3 x = col * max( 0.05, lensPivot.w );
+	vec3 resolved = clamp( ( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 ), 0.0, 1.0 );
+	if ( modeMeta.y == 1u ) {
+		vec4 prev = ( tileSample == 0u ) ? vec4( 0.0 ) : imageLoad( accumImg, px );
+		float wAvg = 1.0 / float( tileSample + 1u );
+		resolved = mix( prev.rgb, resolved, wAvg );
+		float avgDepth = ( primaryDepth >= 0.0 ) ? ( ( prev.a > 0.0 && tileSample > 0u ) ? mix( prev.a, primaryDepth, wAvg ) : primaryDepth ) : ( ( tileSample == 0u ) ? 0.0 : prev.a );
+		imageStore( accumImg, px, vec4( resolved, avgDepth ) );
+	}
+	imageStore( outImg, px, vec4( resolved, 1.0 ) );
+}
