@@ -1,0 +1,97 @@
+#version 460
+layout( local_size_x = 16, local_size_y = 16, local_size_z = 1 ) in;
+struct gpuInterface_t {
+	float radius, axisPos, semiAperture, cosTerm;
+	float frontCauchyA, frontCauchyB, backCauchyA, backCauchyB;
+	int interfaceCode, pad0, pad1, pad2;
+};
+layout( set = 1, binding = 0 ) uniform LutParams {
+	vec4 meta;     // x = maxH, y = rSA, z = rZ, w = totalThick
+	vec4 lensInfo; // x = numElements, y = simAp, z = 0, w = 0
+	gpuInterface_t interfaces[ 32 ];
+};
+layout( set = 1, binding = 1, std430 ) buffer PupilLutOut {
+	vec4 pupilBounds[ 256 ];
+	vec4 pupilCorr[ 64 ];
+};
+shared uvec4 sBounds[ 256 ];
+bool tracePupil( float fh, float sx, float sy, float invL2 ) {
+	int cnt = int( lensInfo.x + 0.5 );
+	vec3 rp = vec3( 0.0, fh, meta.w );
+	vec3 rd = normalize( vec3( sx * meta.y, sy * meta.y, meta.z ) - rp );
+	for ( int i = cnt - 1; i >= 0; --i ) {
+		gpuInterface_t itf = interfaces[ i ];
+		float sa = itf.semiAperture * ( itf.interfaceCode == 0 ? lensInfo.y : 1.0 );
+		vec3 hp = rp, nrm = vec3( 0.0, 0.0, 1.0 );
+		if ( abs( itf.radius ) < 1e-4 ) {
+			float t = ( itf.axisPos - rp.z ) / rd.z;
+			if ( t <= 0.0 ) return false;
+			hp = rp + rd * t;
+		} else {
+			float R = itf.radius, aR = abs( R );
+			vec3 ctr = vec3( 0.0, 0.0, itf.axisPos + R ), oc = rp - ctr;
+			float bb = dot( oc, rd ), disc = bb * bb - ( dot( oc, oc ) - aR * aR );
+			if ( disc < 0.0 ) return false;
+			float sq = sqrt( disc ), t = ( R > 0.0 ) ? ( -bb + sq ) : ( -bb - sq );
+			if ( t <= 0.0 ) return false;
+			hp = rp + rd * t;
+			nrm = normalize( hp - ctr );
+			if ( dot( nrm, rd ) > 0.0 ) nrm = -nrm;
+		}
+		if ( length( hp.xy ) > sa ) return false;
+		if ( itf.interfaceCode != 0 ) {
+			float eta = ( itf.backCauchyA + itf.backCauchyB * invL2 ) / ( itf.frontCauchyA + itf.frontCauchyB * invL2 );
+			float cI = -dot( nrm, rd ), sT2 = eta * eta * max( 0.0, 1.0 - cI * cI );
+			if ( sT2 >= 1.0 ) return false;
+			rd = normalize( eta * rd + ( eta * cI - sqrt( 1.0 - sT2 ) ) * nrm );
+		}
+		rp = hp;
+	}
+	return true;
+}
+uint floatToOrderedUint( float f ) {
+	uint u = floatBitsToUint( f );
+	return ( ( u & 0x80000000u ) != 0u ) ? ~u : ( u | 0x80000000u );
+}
+float orderedUintToFloat( uint u ) {
+	uint f = ( ( u & 0x80000000u ) != 0u ) ? ( u & 0x7FFFFFFFu ) : ~u;
+	return uintBitsToFloat( f );
+}
+void main() {
+	uint bin = gl_WorkGroupID.x;
+	uint tid = gl_LocalInvocationIndex;
+	if ( tid == 0u ) sBounds[ bin ] = uvec4( 0xFFFFFFFFu, 0u, 0xFFFFFFFFu, 0u );
+	barrier();
+	float fh = meta.x * ( float( bin ) + 0.5 ) / 256.0;
+	uint lMinX = 0xFFFFFFFFu, lMaxX = 0u, lMinY = 0xFFFFFFFFu, lMaxY = 0u;
+	for ( uint s = tid; s < 16384u; s += 256u ) {
+		float u1 = fract( 0.5 + float( s ) * 0.7548776662466927 );
+		float u2 = fract( 0.5 + float( s ) * 0.5698402909980532 );
+		float rad = sqrt( u1 ), ang = 6.2831853 * u2;
+		float sx = rad * cos( ang ), sy = rad * sin( ang );
+		float wlUm = 0.40 + 0.34 * fract( 0.5 + float( s ) * 0.61803398875 );
+		if ( tracePupil( fh, sx, sy, 1.0 / ( wlUm * wlUm ) ) ) {
+			uint ux = floatToOrderedUint( sx ), uy = floatToOrderedUint( sy );
+			lMinX = min( lMinX, ux );
+			lMaxX = max( lMaxX, ux );
+			lMinY = min( lMinY, uy );
+			lMaxY = max( lMaxY, uy );
+		}
+	}
+	atomicMin( sBounds[ bin ].x, lMinX );
+	atomicMax( sBounds[ bin ].y, lMaxX );
+	atomicMin( sBounds[ bin ].z, lMinY );
+	atomicMax( sBounds[ bin ].w, lMaxY );
+	barrier();
+	if ( tid == 0u ) {
+		uvec4 b = sBounds[ bin ];
+		if ( b.x <= b.y && b.z <= b.w ) {
+			float x0 = orderedUintToFloat( b.x ), x1 = orderedUintToFloat( b.y );
+			float y0 = orderedUintToFloat( b.z ), y1 = orderedUintToFloat( b.w );
+			float px = max( 0.0015, ( x1 - x0 ) * 0.10 ), py = max( 0.0015, ( y1 - y0 ) * 0.10 );
+			pupilBounds[ bin ] = vec4( max( -1.0, x0 - px ), min( 1.0, x1 + px ), max( -1.0, y0 - py ), min( 1.0, y1 + py ) );
+		} else {
+			pupilBounds[ bin ] = vec4( 1.0, -1.0, 1.0, -1.0 );
+		}
+	}
+}

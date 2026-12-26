@@ -532,91 +532,51 @@ struct viewer3dMode_t {
 			lens->apertureAdjust = simAp;
 			packedLens = lens->packGpuDescription();
 		}
-		view3dUbo_t data{ glm::vec4( camPos, 1.0f ), glm::vec4( cRot[ 2 ], 0.0f ), glm::vec4( -cRot[ 0 ], 0.0f ), glm::vec4( cRot[ 1 ], 0.0f ), glm::vec4( target, bright ), glm::vec4( lRot[ 0 ], 0.0f ), glm::vec4( lRot[ 1 ], 0.0f ), glm::vec4( lRot[ 2 ], 0.0f ), { ext.width, ext.height, bvh.stats.nodeCount, bvh.stats.primCount }, { uint32_t( skirtMode ), uint32_t( renderMode ), sampleIdx, frame }, { thetaBits, spreadBits, lensSimMode ? 1u : 0u, phiBits }, c2w, packedLens };
-		if ( lensSimMode && lens && !lens->interfaces.empty() && pupilLutDirty ) {
+		view3dUbo_t data{ glm::vec4( camPos, 1.0f ), glm::vec4( cRot[ 2 ], 0.0f ), glm::vec4( -cRot[ 0 ], 0.0f ), glm::vec4( cRot[ 1 ], 0.0f ), glm::vec4( target, bright ), glm::vec4( lRot[ 0 ], 0.0f ), glm::vec4( lRot[ 1 ], 0.0f ), glm::vec4( lRot[ 2 ], 0.0f ), { ext.width, ext.height, bvh.stats.nodeCount, bvh.isTlas ? 0xFFFFFFFFu : bvh.stats.primCount }, { uint32_t( skirtMode ), uint32_t( renderMode ), sampleIdx, frame }, { thetaBits, spreadBits, lensSimMode ? 1u : 0u, phiBits }, c2w, packedLens };
+		if ( lensSimMode && lens && !lens->interfaces.empty() && pupilLutDirty && lutParamUbo.info.pMappedData && lutOutSsbo.info.pMappedData ) {
 			pupilLutDirty = false;
-			float maxH = 0.5f * glm::length( filmSz );
-			float rSA = std::max( 0.5f, packedLens.rearElementSA );
-			float rZ = packedLens.rearElementZ;
-			for ( int b = 0; b < 256; ++b ) {
-				float fh = maxH * ( float( b ) + 0.5f ) / 256.0f;
-				float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f;
-				for ( int iy = 0; iy <= 64; ++iy )
-					for ( int ix = 0; ix <= 64; ++ix ) {
-						float sx = -1.0f + 2.0f * float( ix ) / 64.0f, sy = -1.0f + 2.0f * float( iy ) / 64.0f;
-						if ( sx * sx + sy * sy > 1.05f ) continue;
-						glm::vec3 rp( 0.0f, fh, packedLens.totalSystemThickness );
-						glm::vec3 rd = glm::normalize( glm::vec3( sx * rSA, sy * rSA, rZ ) - rp );
-						bool ok = true;
-						for ( int i = int( lens->interfaces.size() ) - 1; i >= 0; --i ) {
-							const auto& itf = packedLens.interfaces[ i ];
-							float sa = itf.semiAperture * ( itf.interfaceCode == 0 ? simAp : 1.0f );
-							glm::vec3 hp = rp, nrm( 0.0f, 0.0f, 1.0f );
-							if ( std::abs( itf.radius ) < 1e-4f ) {
-								float t = ( itf.axisPos - rp.z ) / rd.z;
-								if ( t <= 0.0f ) {
-									ok = false;
-									break;
-								}
-								hp = rp + rd * t;
-							} else {
-								float R = itf.radius, aR = std::abs( R );
-								glm::vec3 ctr( 0.0f, 0.0f, itf.axisPos + R ), oc = rp - ctr;
-								float bb = glm::dot( oc, rd ), disc = bb * bb - ( glm::dot( oc, oc ) - aR * aR );
-								if ( disc < 0.0f ) {
-									ok = false;
-									break;
-								}
-								float sq = std::sqrt( disc ), t = ( R > 0.0f ) ? ( -bb + sq ) : ( -bb - sq );
-								if ( t <= 0.0f ) {
-									ok = false;
-									break;
-								}
-								hp = rp + rd * t;
-								nrm = glm::normalize( hp - ctr );
-								if ( glm::dot( nrm, rd ) > 0.0f ) nrm = -nrm;
-							}
-							if ( glm::length( glm::vec2( hp.x, hp.y ) ) > sa ) {
-								ok = false;
-								break;
-							}
-							if ( itf.interfaceCode != 0 ) {
-								float eta = ( itf.backCauchyA + itf.backCauchyB * 3.35f ) / ( itf.frontCauchyA + itf.frontCauchyB * 3.35f );
-								float cI = -glm::dot( nrm, rd ), sT2 = eta * eta * std::max( 0.0f, 1.0f - cI * cI );
-								if ( sT2 >= 1.0f ) {
-									ok = false;
-									break;
-								}
-								rd = glm::normalize( eta * rd + ( eta * cI - std::sqrt( 1.0f - sT2 ) ) * nrm );
-							}
-							rp = hp;
-						}
-						if ( ok ) {
-							minX = std::min( minX, sx );
-							maxX = std::max( maxX, sx );
-							minY = std::min( minY, sy );
-							maxY = std::max( maxY, sy );
-						}
-					}
-				if ( minX <= maxX && minY <= maxY )
-					data.pupilBounds[ b ] = { std::max( -1.0f, minX - 0.05f ), std::min( 1.0f, maxX + 0.05f ), std::max( -1.0f, minY - 0.05f ), std::min( 1.0f, maxY + 0.05f ) };
-				else
-					data.pupilBounds[ b ] = { 1.0f, -1.0f, 1.0f, -1.0f };
+			struct lutParam_t {
+				glm::vec4 meta, lensInfo;
+				gpuInterfaceDescription_t interfaces[ 32 ];
+			} lp{};
+			lp.meta = { 0.5f * glm::length( filmSz ), std::max( 0.5f, packedLens.rearElementSA ), packedLens.rearElementZ, packedLens.totalSystemThickness };
+			lp.lensInfo = { packedLens.numElements, simAp, 0.0f, 0.0f };
+			std::memcpy( lp.interfaces, packedLens.interfaces, sizeof( lp.interfaces ) );
+			std::memcpy( lutParamUbo.info.pMappedData, &lp, sizeof( lp ) );
+			if ( auto* lPipe = pipes->get( "Lens3dPupilLut" ) ) {
+				lPipe->invoke( cmd, dev, alloc, seed, frame );
+				VkBufferMemoryBarrier2 bar{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2 };
+				bar.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+				bar.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
+				bar.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+				bar.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT;
+				bar.buffer = lutOutSsbo.buffer;
+				bar.size = VK_WHOLE_SIZE;
+				VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+				dep.bufferMemoryBarrierCount = 1;
+				dep.pBufferMemoryBarriers = &bar;
+				vkCmdPipelineBarrier2( cmd, &dep );
 			}
-			for ( int pass = 0; pass < 3; ++pass ) {
-				glm::vec4 tmp[ 64 ];
-				for ( int b = 0; b < 64; ++b )
-					tmp[ b ] = data.pupilBounds[ b ];
-				for ( int b = 1; b < 63; ++b ) {
-					if ( tmp[ b - 1 ].x <= tmp[ b - 1 ].y && tmp[ b ].x <= tmp[ b ].y && tmp[ b + 1 ].x <= tmp[ b + 1 ].y ) {
-						data.pupilBounds[ b ] = 0.25f * tmp[ b - 1 ] + 0.5f * tmp[ b ] + 0.25f * tmp[ b + 1 ];
-					}
-				}
+			std::memcpy( data.pupilBounds, lutOutSsbo.info.pMappedData, sizeof( data.pupilBounds ) );
+			for ( int pass = 0; pass < 12; ++pass ) {
+				glm::vec4 tmp[ 256 ];
+				std::memcpy( tmp, data.pupilBounds, sizeof( tmp ) );
+				for ( int b = 1; b < 255; ++b )
+					if ( tmp[ b - 1 ].x <= tmp[ b - 1 ].y && tmp[ b ].x <= tmp[ b ].y && tmp[ b + 1 ].x <= tmp[ b + 1 ].y ) data.pupilBounds[ b ] = 0.25f * tmp[ b - 1 ] + 0.5f * tmp[ b ] + 0.25f * tmp[ b + 1 ];
 			}
+			float cArea = ( data.pupilBounds[ 0 ].x <= data.pupilBounds[ 0 ].y ) ? std::max( 1e-6f, ( data.pupilBounds[ 0 ].y - data.pupilBounds[ 0 ].x ) * ( data.pupilBounds[ 0 ].w - data.pupilBounds[ 0 ].z ) * 0.25f ) : 1.0f;
+			for ( int b = 0; b < 256; ++b )
+				data.pupilCorr[ b >> 2 ][ b & 3 ] = 1.0f / cArea;
 			std::memcpy( cachedPupilBounds, data.pupilBounds, sizeof( cachedPupilBounds ) );
+			std::memcpy( cachedPupilCorr, data.pupilCorr, sizeof( cachedPupilCorr ) );
 		} else if ( lensSimMode ) {
 			std::memcpy( data.pupilBounds, cachedPupilBounds, sizeof( cachedPupilBounds ) );
+			std::memcpy( data.pupilCorr, cachedPupilCorr, sizeof( cachedPupilCorr ) );
 		}
+		glm::vec3 sMin = ( lensSimMode && lastSceneMode == 1 && gltfLandscape.loaded ) ? gltfLandscape.worldMin : glm::vec3( -460.0f, -190.0f, -435.0f );
+		glm::vec3 sMax = ( lensSimMode && lastSceneMode == 1 && gltfLandscape.loaded ) ? gltfLandscape.worldMax : glm::vec3( 460.0f, 290.0f, 485.0f );
+		data.sceneMin = glm::vec4( sMin, 0.0f );
+		data.sceneMax = glm::vec4( sMax, 0.0f );
 		std::memcpy( ubo.info.pMappedData, &data, sizeof( data ) );
 		if ( tsValid && tsPool != VK_NULL_HANDLE ) {
 			uint64_t ts[ 2 ] = { 0, 0 };
