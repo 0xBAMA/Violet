@@ -55,6 +55,7 @@ struct engineBase_t {
 	bool profileFramePending = false;
 	bool profileFrameActive = false;
 	bool screenshotPending = false;
+	bool screenshotNoUi = false;
 	bool showGuiInThumb = false;
 	bool oneshotMode = false;
 	std::string autoThumbOutPath;
@@ -81,7 +82,7 @@ struct engineBase_t {
 	codeInspector_t codeInspector;
 	win98Manager_t gui;
 	VkExtent2D drawExtent = { 0, 0 };
-	float renderScale = 1.0f;
+	float renderScale = 0.5f;
 	bool running = true;
 	bool resizePending = false;
 
@@ -153,7 +154,8 @@ struct engineBase_t {
 		return ( out );
 	}
 
-	void requestScreenshot() {
+	void requestScreenshot( bool noUi = false ) {
+		screenshotNoUi = noUi;
 		uint64_t now = SDL_GetTicks();
 		if ( screenshotPending || ( now - lastScreenshotMs ) < 350 ) return;
 		screenshotPending = true;
@@ -225,7 +227,8 @@ struct engineBase_t {
 				terminal.addCvar( "r_filterLinear", cvarType_e::BOOL, "Use linear filtering when scaling output (false = nearest)" );
 				terminal.cvars[ "r_filterLinear" ].data.x = 1.0f;
 				terminal.addCvar( "r_scale", cvarType_e::FLOAT, "Framebuffer resolution scale multiplier (0.10 - 2.00)" );
-				terminal.cvars[ "r_scale" ].data.x = 1.0f;
+				terminal.cvars[ "r_scale" ].data.x = 0.5f;
+				input.coordScale = 0.5f;
 				terminal.cvarCallbacks[ "r_scale" ] = [ this ]( const var_t& v ) {
 					float s = std::clamp( v.data.x, 0.10f, 2.00f );
 					terminal.cvars[ "r_scale" ].data.x = s;
@@ -386,7 +389,8 @@ struct engineBase_t {
 		bindKey( KEY_F3, "Shift+F3", "debugPick", "Toggle Hashed Picking ID debug view (hold F3 momentary)", [ this ]() { debugViewToggleMode = ( debugViewToggleMode == 3 ) ? 0 : 3; }, true );
 		bindKey( KEY_F7, "F7", "toggleProfiler", "Toggle LegitProfiler GPU/CPU overlay", [ this ]() { profiler.visible = !profiler.visible; } );
 		bindKey( KEY_F8, "F8", "profileFrame", "Profile one full simulation + render frame", [ this ]() { profileFramePending = true; } );
-		bindKey( KEY_F9, "F9", "screenshot", "Capture swapchain display texture to captures/", [ this ]() { requestScreenshot(); } );
+		bindKey( KEY_F9, "F9", "screenshot", "Capture swapchain display texture to captures/", [ this ]() { requestScreenshot( false ); } );
+		bindKey( KEY_F9, "Shift+F9", "screenshotClean", "Capture scene without UI overlays to captures/", [ this ]() { requestScreenshot( true ); }, true );
 		bindKey( KEY_F10, "F10 / F12", "toggleConsole", "Open or close the Violet console", nullptr );
 		bindKey( KEY_F11, "F11", "toggleFullscreen", "Toggle fullscreen window mode", [ this ]() { window.toggleFullscreen(); } );
 		bindKey(
@@ -691,7 +695,18 @@ struct engineBase_t {
 			vk::transitionImage( cmd, accumImage, VK_IMAGE_LAYOUT_GENERAL );
 			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_GENERAL );
 		}
-		if ( autoThumbOutPath.empty() || showGuiInThumb ) gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
+		allocatedBuffer_t shotStage{};
+		uint32_t shotW = 0, shotH = 0;
+		auto enqueueShotCopy = [ & ]() {
+			shotW = fullExtent.width;
+			shotH = fullExtent.height;
+			shotStage = vkCtx.createBuffer( VkDeviceSize( shotW ) * shotH * 8, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU );
+			VkBufferImageCopy reg{ 0, 0, 0, { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, { 0, 0, 0 }, { shotW, shotH, 1 } };
+			vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
+			vkCmdCopyImageToBuffer( cmd, drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shotStage.buffer, 1, &reg );
+		};
+		const bool hideUiThisFrame = ( screenshotPending && screenshotNoUi );
+		if ( !hideUiThisFrame && ( autoThumbOutPath.empty() || showGuiInThumb ) ) gui.render( cmd, frame, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ), terminal.active );
 		if ( !walrus.active && !terminal.active && pickStage.buffer != VK_NULL_HANDLE && fullExtent.width > 0 && fullExtent.height > 0 ) {
 			vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 			ivec2 mp = input.getMousePos();
@@ -700,10 +715,12 @@ struct engineBase_t {
 			vk::transitionImage( cmd, pickImage, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL );
 		}
 		codeInspector.update( input, wantCaptureKeyboard() );
-		if ( autoThumbOutPath.empty() ) codeInspector.draw( text, walrus );
-		if ( profiler.visible && !terminal.active && input.getState4( KEY_P ) == KEYSTATE_RISING ) profiler.paused = !profiler.paused;
-		profiler.draw( text );
-		if ( walrus.active ) walrus.drawOverlayHUD( text );
+		if ( !hideUiThisFrame ) {
+			if ( autoThumbOutPath.empty() ) codeInspector.draw( text, walrus );
+			if ( profiler.visible && !terminal.active && input.getState4( KEY_P ) == KEYSTATE_RISING ) profiler.paused = !profiler.paused;
+			profiler.draw( text );
+			if ( walrus.active ) walrus.drawOverlayHUD( text );
+		}
 
 		int activeDebugMode = debugViewToggleMode;
 		{
@@ -754,26 +771,13 @@ struct engineBase_t {
 			for ( size_t li = 0; li < text.layers.size(); ++li ) {
 				text.layers[ li ]->visible = allVis[ li ];
 			}
-		} else {
+		} else if ( !hideUiThisFrame ) {
 			if ( autoThumbOutPath.empty() ) terminal.draw( text );
 			text.render( cmd, frame.descriptors, fullExtent, genSeed(), uint32_t( vkCtx.frameNumber ) );
 		}
-
 		vk::transitionImage( cmd, drawImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL );
-		allocatedBuffer_t shotStage{};
-		uint32_t shotW = 0, shotH = 0;
-		if ( screenshotPending && fullExtent.width > 0 && fullExtent.height > 0 ) {
-			shotW = fullExtent.width;
-			shotH = fullExtent.height;
-			VkDeviceSize bytes = VkDeviceSize( shotW ) * shotH * 8;
-			shotStage = vkCtx.createBuffer( bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU );
-			VkBufferImageCopy reg{};
-			reg.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-			reg.imageSubresource.layerCount = 1;
-			reg.imageExtent = { shotW, shotH, 1 };
-			vkCmdCopyImageToBuffer( cmd, drawImage.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shotStage.buffer, 1, &reg );
-		}
+		if ( screenshotPending && shotW == 0 && fullExtent.width > 0 && fullExtent.height > 0 ) enqueueShotCopy();
 		vk::copyImage( cmd, drawImage.image, vkCtx.swapchainImages[ imgIdx ], fullExtent, vkCtx.swapchainExtent, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, ( terminal.cvars.isValid( "r_filterLinear" ) && terminal.cvars[ "r_filterLinear" ].data.x != 0.0f ) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST );
 		vk::transitionImage( cmd, vkCtx.swapchainImages[ imgIdx ], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR );
 		VK_CHECK( vkEndCommandBuffer( cmd ) );

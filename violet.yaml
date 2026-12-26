@@ -3,6 +3,7 @@
 r:
   width: 0
   height: 0
+  scale: 0.5
 
 terminalTransparent: true
 
