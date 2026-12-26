@@ -481,10 +481,11 @@ struct lens_t {
 			return ab.x + ab.y / ( wavelengthUm * wavelengthUm );
 		};
 		const float objZ = -std::max( 1.0f, objectDistMm );
-		const float maxR = interfaces[ 0 ].semiAperture * 0.96f;
+		const float maxR = interfaces[ 0 ].semiAperture * 0.98f;
 		float sumYM = 0.0f, sumM2 = 0.0f;
-		for ( int s = 1; s <= 24; ++s ) {
-			const float y0 = maxR * std::sqrt( float( s ) / 24.5f );
+		for ( int s = 1; s <= 64; ++s ) {
+			const float t = float( s ) / 64.0f;
+			const float y0 = maxR * ( 0.015f + 0.985f * t * t );
 			glm::vec2 pos{ 0.0f, y0 };
 			glm::vec2 dir = glm::normalize( pos - glm::vec2( objZ, 0.0f ) );
 			float prevN = 1.0003f, zCur = 0.0f;
@@ -532,8 +533,11 @@ struct lens_t {
 				sumM2 += m * m;
 			}
 		}
-		if ( sumM2 <= 1e-10f ) return 0.0f;
-		return std::clamp( -sumYM / sumM2, -50.0f, 50.0f );
+		if ( sumM2 <= 1e-12f ) {
+			const auto pm = computeParaxialMetrics( wavelengthUm );
+			return pm.valid ? std::clamp( pm.bfl - interfaces.back().thickness, -120.0f, 120.0f ) : 0.0f;
+		}
+		return std::clamp( -sumYM / sumM2, -120.0f, 120.0f );
 	}
 
 	gpuLensDescription_t packGpuDescription() const {

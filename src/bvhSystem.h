@@ -21,7 +21,7 @@
 #include <tiny_bvh.h>
 #include <vector>
 
-enum class bvhPrimType_e : uint32_t { SPHERE = 0u, SPHERICAL_CAP = 1u, CAPSULE = 2u, CAPPED_CONE = 3u, TEXTURED_QUAD = 4u };
+enum class bvhPrimType_e : uint32_t { SPHERE = 0u, SPHERICAL_CAP = 1u, CAPSULE = 2u, CAPPED_CONE = 3u, TEXTURED_QUAD = 4u, DISK = 5u, POM_QUAD = 6u };
 
 // 64-byte std430 GPU primitive payload (reordered to match tinybvh::BVH::primIdx)
 struct alignas( 16 ) bvhPrimitive_t {
@@ -56,6 +56,17 @@ struct alignas( 16 ) bvhPrimitive_t {
 		return { glm::vec4( center, halfU ), glm::vec4( u, halfV ), glm::vec4( v, alphaCutoff ), glm::vec4( tint, encodeMeta( bvhPrimType_e::TEXTURED_QUAD, geomId, texId ) ) };
 	}
 
+	static bvhPrimitive_t makePomQuad( glm::vec3 center, glm::vec3 uDir, float halfU, glm::vec3 vDir, float halfV, glm::vec3 tint = glm::vec3( 1.0f ), uint32_t geomId = 0u, float pomDepth = 0.04f, uint32_t texId = 0xFFFFu ) {
+		glm::vec3 u = glm::normalize( uDir );
+		glm::vec3 v = glm::normalize( vDir - u * glm::dot( vDir, u ) );
+		return { glm::vec4( center, halfU ), glm::vec4( u, halfV ), glm::vec4( v, pomDepth ), glm::vec4( tint, encodeMeta( bvhPrimType_e::POM_QUAD, geomId, texId ) ) };
+	}
+
+	static bvhPrimitive_t makeDisk( glm::vec3 center, glm::vec3 normal, float radius, glm::vec3 rgb, uint32_t geomId ) {
+		glm::vec3 n = glm::normalize( normal );
+		return { glm::vec4( center, radius ), glm::vec4( n, 0.0f ), glm::vec4( 0.0f ), glm::vec4( rgb, encodeMeta( bvhPrimType_e::DISK, geomId ) ) };
+	}
+
 	bvhPrimType_e getType() const {
 		uint32_t m = 0u;
 		std::memcpy( &m, &color.w, sizeof( uint32_t ) );
@@ -82,6 +93,15 @@ struct alignas( 16 ) bvhPrimitive_t {
 				bmax = glm::max( a, b ) + glm::vec3( r );
 				break;
 			}
+			case bvhPrimType_e::DISK: {
+				glm::vec3 c = glm::vec3( p0 );
+				glm::vec3 n = glm::vec3( p1 );
+				glm::vec3 ext = std::abs( p0.w ) * glm::sqrt( glm::max( glm::vec3( 0.0f ), glm::vec3( 1.0f ) - n * n ) ) + glm::vec3( 2e-3f );
+				bmin = c - ext;
+				bmax = c + ext;
+				break;
+			}
+			case bvhPrimType_e::POM_QUAD:
 			case bvhPrimType_e::TEXTURED_QUAD: {
 				glm::vec3 c = glm::vec3( p0 );
 				glm::vec3 ext = glm::abs( glm::vec3( p1 ) ) * p0.w + glm::abs( glm::vec3( p2 ) ) * p1.w + glm::vec3( 2e-3f );

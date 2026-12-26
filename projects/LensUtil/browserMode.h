@@ -369,92 +369,78 @@ struct browserMode_t {
 	std::vector< glm::vec2 > traceMarginalRay() const {
 		std::vector< glm::vec2 > pts;
 		if ( lens->interfaces.empty() ) return ( pts );
-
 		const auto codes = lens->computeOccupancyCodes();
-		float targetStopY = lens->interfaces[ 0 ].semiAperture * 0.85f;
 		int stopIdx = -1;
 		for ( size_t i = 0; i < lens->interfaces.size(); ++i ) {
 			if ( codes[ i ] == LENS_CODE_APERTURE ) {
 				stopIdx = int( i );
-				targetStopY = lens->interfaces[ i ].semiAperture;
 				break;
 			}
 		}
-
-		auto traceFromY0 = [ & ]( float startY, std::vector< glm::vec2 >* outPts ) -> float {
+		auto traceFromY0 = [ & ]( float startY, std::vector< glm::vec2 >* outPts ) -> bool {
 			glm::vec2 pos{ -std::max( 4.0f, lens->interfaces[ 0 ].thickness * 0.45f ), startY };
 			glm::vec2 dir{ 1.0f, 0.0f };
-			float prevN = 1.0003f;
-			float zCursor = 0.0f;
-			float stopY = startY;
+			float prevN = 1.0003f, zCursor = 0.0f;
 			if ( outPts ) outPts->push_back( pos );
-
 			for ( size_t i = 0; i < lens->interfaces.size(); ++i ) {
 				const auto& itf = lens->interfaces[ i ];
 				const float nextN = itf.isAir ? 1.0003f : itf.index;
 				const bool isPlano = ( std::abs( itf.radius ) >= LENS_INF * 0.5f ) || ( std::abs( itf.radius ) <= 1e-5f );
-
-				glm::vec2 hitPos = pos;
-				glm::vec2 normal{ -1.0f, 0.0f };
-
+				glm::vec2 hitPos = pos, normal{ -1.0f, 0.0f };
 				if ( isPlano ) {
-					const float t = ( zCursor - pos.x ) / std::max( 1e-6f, dir.x );
-					hitPos = pos + dir * t;
+					if ( std::abs( dir.x ) <= 1e-6f ) return ( false );
+					hitPos = pos + dir * ( ( zCursor - pos.x ) / dir.x );
 				} else {
-					const float R = itf.radius;
-					const float absR = std::abs( R );
-					const glm::vec2 ctr{ zCursor + R, 0.0f };
-					const glm::vec2 oc = pos - ctr;
-					const float b = glm::dot( oc, dir );
-					const float cTerm = glm::dot( oc, oc ) - absR * absR;
-					const float disc = std::max( 0.0f, b * b - cTerm );
-					const float sq = std::sqrt( disc );
-					const float t = ( R > 0.0f ) ? ( -b - sq ) : ( -b + sq );
+					const float R = itf.radius, absR = std::abs( R );
+					const glm::vec2 ctr{ zCursor + R, 0.0f }, oc = pos - ctr;
+					const float b = glm::dot( oc, dir ), disc = b * b - ( glm::dot( oc, oc ) - absR * absR );
+					if ( disc < 0.0f ) return ( false );
+					const float sq = std::sqrt( disc ), t = ( R > 0.0f ) ? ( -b - sq ) : ( -b + sq );
+					if ( t <= 0.0f ) return ( false );
 					hitPos = pos + dir * t;
 					normal = glm::normalize( hitPos - ctr );
 					if ( glm::dot( normal, dir ) > 0.0f ) normal = -normal;
 				}
-
+				if ( std::abs( hitPos.y ) > itf.semiAperture * ( int( i ) == stopIdx ? 1.002f : 1.005f ) ) return ( false );
 				if ( outPts ) outPts->push_back( hitPos );
-				if ( int( i ) == stopIdx ) stopY = hitPos.y;
-
-				const float eta = prevN / nextN;
-				const float cosI = -glm::dot( normal, dir );
+				const float eta = prevN / nextN, cosI = -glm::dot( normal, dir );
 				const float sinT2 = eta * eta * std::max( 0.0f, 1.0f - cosI * cosI );
-				if ( sinT2 < 1.0f ) {
-					const float cosT = std::sqrt( 1.0f - sinT2 );
-					dir = glm::normalize( eta * dir + ( eta * cosI - cosT ) * normal );
-				}
-
+				if ( sinT2 >= 1.0f ) return ( false );
+				dir = glm::normalize( eta * dir + ( eta * cosI - std::sqrt( 1.0f - sinT2 ) ) * normal );
 				pos = hitPos;
 				prevN = nextN;
 				zCursor += itf.thickness;
 			}
-
+			if ( dir.x <= 1e-5f ) return ( false );
 			const float filmZ = zCursor + lens->focusAdjust;
-			const float tFilm = ( filmZ - pos.x ) / std::max( 1e-6f, dir.x );
-			if ( outPts ) outPts->push_back( pos + dir * tFilm );
-			return ( stopY );
+			if ( outPts ) outPts->push_back( pos + dir * ( ( filmZ - pos.x ) / dir.x ) );
+			return ( true );
 		};
-
-		float initY = std::min( lens->interfaces[ 0 ].semiAperture * 0.90f, targetStopY * 1.4f );
-		if ( stopIdx >= 0 ) {
-			const float maxY0 = lens->interfaces[ 0 ].semiAperture * 0.98f;
-			float yA = std::clamp( targetStopY * 0.8f, 0.5f, maxY0 );
-			float yB = std::clamp( targetStopY * 1.45f, 1.0f, maxY0 );
-			float fA = traceFromY0( yA, nullptr ) - targetStopY;
-			float fB = traceFromY0( yB, nullptr ) - targetStopY;
-			for ( int iter = 0; iter < 8; ++iter ) {
-				if ( std::abs( fB - fA ) < 1e-6f ) break;
-				const float yNext = std::clamp( yB - fB * ( yB - yA ) / ( fB - fA ), 0.25f, maxY0 );
-				yA = yB;
-				fA = fB;
-				yB = yNext;
-				fB = traceFromY0( yB, nullptr ) - targetStopY;
+		const float maxY0 = lens->interfaces[ 0 ].semiAperture * 0.995f;
+		float bestValidY = 0.0f, firstFailY = maxY0;
+		bool foundFail = false;
+		for ( int s = 1; s <= 64; ++s ) {
+			const float y = maxY0 * ( float( s ) / 64.0f );
+			if ( traceFromY0( y, nullptr ) )
+				bestValidY = y;
+			else {
+				firstFailY = y;
+				foundFail = true;
+				break;
 			}
-			initY = yB;
 		}
-		traceFromY0( initY, &pts );
+		if ( foundFail ) {
+			float lo = bestValidY, hi = firstFailY;
+			for ( int iter = 0; iter < 16; ++iter ) {
+				const float mid = 0.5f * ( lo + hi );
+				if ( traceFromY0( mid, nullptr ) )
+					lo = mid;
+				else
+					hi = mid;
+			}
+			bestValidY = lo;
+		}
+		if ( bestValidY > 1e-4f ) traceFromY0( bestValidY, &pts );
 		return ( pts );
 	}
 
