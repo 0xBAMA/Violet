@@ -33,7 +33,11 @@ set( ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE )
 fetchcontent_declare( tinyexr GIT_REPOSITORY https://github.com/syoyo/tinyexr.git GIT_TAG v1.0.12 GIT_SHALLOW TRUE )
 fetchcontent_declare( happly GIT_REPOSITORY https://github.com/nmwsharp/happly.git GIT_TAG master GIT_SHALLOW TRUE )
 fetchcontent_declare( violet_basic_materials GIT_REPOSITORY https://github.com/0xBAMA/Violet-Basic-Materials.git GIT_TAG main GIT_SHALLOW TRUE )
-fetchcontent_makeavailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb tinybvh tinyexr happly violet_basic_materials )
+fetchcontent_declare( tinygltf GIT_REPOSITORY https://github.com/syoyo/tinygltf.git GIT_TAG v2.9.5 GIT_SHALLOW TRUE )
+fetchcontent_declare( rgb2spec GIT_REPOSITORY https://github.com/mitsuba-renderer/rgb2spec.git GIT_TAG master GIT_SHALLOW TRUE )
+
+
+fetchcontent_makeavailable( SDL3 fmt glm vk-bootstrap vma volk glslang stb tinybvh tinyexr happly tinygltf rgb2spec violet_basic_materials )
 add_library( tinyexr_lib INTERFACE )
 target_include_directories( tinyexr_lib INTERFACE "${tinyexr_SOURCE_DIR}" "${tinyexr_SOURCE_DIR}/deps/miniz" )
 
@@ -52,10 +56,19 @@ else()
 endif()
 
 # Core Violet Engine Library (compiled once)
-add_library( violetEngine STATIC src/vk/vkCore.cpp src/tinyBvhImpl.cpp src/tinyExrImpl.cpp "${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c" )
+add_library( violetEngine STATIC src/vk/vkCore.cpp src/tinyBvhImpl.cpp src/tinyExrImpl.cpp src/tinyGltfImpl.cpp "${rgb2spec_SOURCE_DIR}/rgb2spec.c" "${tinyexr_SOURCE_DIR}/deps/miniz/miniz.c" )
 target_include_directories( violetEngine PUBLIC ${tinybvh_SOURCE_DIR} )
 target_include_directories( violetEngine PUBLIC src )
 target_include_directories( violetEngine PUBLIC ${happly_SOURCE_DIR} )
+target_include_directories( violetEngine BEFORE PUBLIC ${stb_SOURCE_DIR} )
+target_include_directories( violetEngine PUBLIC ${tinygltf_SOURCE_DIR} )
+
+target_include_directories( violetEngine PUBLIC ${rgb2spec_SOURCE_DIR} )
+add_custom_command( OUTPUT "${CMAKE_BINARY_DIR}/srgb.coeff" COMMAND rgb2spec_opt 64 "${CMAKE_BINARY_DIR}/srgb.coeff" DEPENDS rgb2spec_opt )
+add_custom_target( generate_rgb2spec_lut DEPENDS "${CMAKE_BINARY_DIR}/srgb.coeff" )
+add_dependencies( violetEngine generate_rgb2spec_lut )
+target_compile_definitions( violetEngine PUBLIC RGB2SPEC_LUT_PATH="${CMAKE_BINARY_DIR}/srgb.coeff" )
+
 target_compile_definitions( violetEngine PUBLIC PROJECT_ROOT_DIR="${CMAKE_SOURCE_DIR}" )
 if( MSVC )
 	target_compile_options( violetEngine PUBLIC /utf-8 /arch:AVX2 /fp:fast /MP /bigobj )
