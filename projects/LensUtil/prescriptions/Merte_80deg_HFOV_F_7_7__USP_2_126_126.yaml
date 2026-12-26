@@ -1,0 +1,60 @@
+name: "Merte 80deg HFOV F/7.7, USP 2,126,126"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: inf
+    thickness: 6.55000
+    semiAperture: 111.00000
+    isAir: false
+    ior: 1.62300
+    abbe: 56.90000
+  - index: 2
+    radius: 215.56000
+    thickness: 101.28000
+    semiAperture: 91.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: inf
+    thickness: 2.36000
+    semiAperture: 8.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 4
+    radius: -42.70000
+    thickness: 6.81000
+    semiAperture: 10.00000
+    isAir: false
+    ior: 1.51800
+    abbe: 59.00000
+  - index: 5
+    radius: -21.20000
+    thickness: 1.31000
+    semiAperture: 11.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: -16.15000
+    thickness: 2.99000
+    semiAperture: 11.00000
+    isAir: false
+    ior: 1.55100
+    abbe: 49.60000
+  - index: 7
+    radius: 100.88000
+    thickness: 6.42000
+    semiAperture: 13.00000
+    isAir: false
+    ior: 1.60300
+    abbe: 60.60000
+  - index: 8
+    radius: -23.08000
+    thickness: 158.27901
+    semiAperture: 13.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

@@ -1,0 +1,67 @@
+name: "F/4.5 25deg HFOV Dogmar, US 1,108,307"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 27.70000
+    thickness: 4.20000
+    semiAperture: 11.10000
+    isAir: false
+    ior: 1.61400
+    abbe: 56.40000
+  - index: 2
+    radius: -103.10000
+    thickness: 1.80000
+    semiAperture: 11.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: -53.90000
+    thickness: 1.60000
+    semiAperture: 10.50000
+    isAir: false
+    ior: 1.56700
+    abbe: 42.80000
+  - index: 4
+    radius: 37.70000
+    thickness: 2.70000
+    semiAperture: 9.90000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: inf
+    thickness: 2.70000
+    semiAperture: 9.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: -63.30000
+    thickness: 1.60000
+    semiAperture: 9.90000
+    isAir: false
+    ior: 1.54800
+    abbe: 45.80000
+  - index: 7
+    radius: 35.10000
+    thickness: 1.80000
+    semiAperture: 10.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: 53.20000
+    thickness: 3.60000
+    semiAperture: 10.50000
+    isAir: false
+    ior: 1.61400
+    abbe: 56.40000
+  - index: 9
+    radius: -35.70000
+    thickness: 88.55600
+    semiAperture: 10.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

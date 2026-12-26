@@ -1,0 +1,102 @@
+name: "F/1.4 23.7degHFOV D-Gauss USP 3,851,953/1974 NAKAGAWA"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 78.18600
+    thickness: 8.86200
+    semiAperture: 36.40000
+    isAir: false
+    ior: 1.83500
+    abbe: 42.70000
+  - index: 2
+    radius: 259.84601
+    thickness: 0.23200
+    semiAperture: 36.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 42.49800
+    thickness: 8.78400
+    semiAperture: 31.50000
+    isAir: false
+    ior: 1.80800
+    abbe: 40.60000
+  - index: 4
+    radius: 60.18000
+    thickness: 3.43600
+    semiAperture: 30.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 69.41600
+    thickness: 2.60600
+    semiAperture: 28.70000
+    isAir: false
+    ior: 1.78500
+    abbe: 26.10000
+  - index: 6
+    radius: 28.65400
+    thickness: 16.88800
+    semiAperture: 23.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: inf
+    thickness: 14.00000
+    semiAperture: 23.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: -31.58200
+    thickness: 2.64600
+    semiAperture: 23.50000
+    isAir: false
+    ior: 1.78500
+    abbe: 26.10000
+  - index: 9
+    radius: -99.80800
+    thickness: 9.98200
+    semiAperture: 29.70000
+    isAir: false
+    ior: 1.80800
+    abbe: 40.60000
+  - index: 10
+    radius: -52.70200
+    thickness: 0.19200
+    semiAperture: 29.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 11
+    radius: -150.99400
+    thickness: 9.69200
+    semiAperture: 31.90000
+    isAir: false
+    ior: 1.71300
+    abbe: 53.80000
+  - index: 12
+    radius: -50.29000
+    thickness: 0.23200
+    semiAperture: 31.90000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 13
+    radius: 338.22400
+    thickness: 5.17400
+    semiAperture: 30.00000
+    isAir: false
+    ior: 1.71300
+    abbe: 53.80000
+  - index: 14
+    radius: -186.40601
+    thickness: 73.79600
+    semiAperture: 30.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

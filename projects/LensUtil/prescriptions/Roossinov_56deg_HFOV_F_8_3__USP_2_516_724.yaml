@@ -1,0 +1,81 @@
+name: "Roossinov 56deg HFOV F/8.3, USP 2,516,724"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 50.61000
+    thickness: 3.08000
+    semiAperture: 43.80000
+    isAir: false
+    ior: 1.63900
+    abbe: 45.20000
+  - index: 2
+    radius: 32.47000
+    thickness: 50.92000
+    semiAperture: 32.20000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 68.06000
+    thickness: 13.16000
+    semiAperture: 18.00000
+    isAir: false
+    ior: 1.61300
+    abbe: 58.60000
+  - index: 4
+    radius: -35.12000
+    thickness: 4.39000
+    semiAperture: 18.00000
+    isAir: false
+    ior: 1.54800
+    abbe: 45.80000
+  - index: 5
+    radius: 188.78999
+    thickness: 9.35000
+    semiAperture: 9.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: inf
+    thickness: 0.35000
+    semiAperture: 7.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: -185.39000
+    thickness: 4.32000
+    semiAperture: 9.00000
+    isAir: false
+    ior: 1.54800
+    abbe: 45.80000
+  - index: 8
+    radius: 34.49000
+    thickness: 12.94000
+    semiAperture: 18.00000
+    isAir: false
+    ior: 1.61300
+    abbe: 58.60000
+  - index: 9
+    radius: -66.83000
+    thickness: 50.00000
+    semiAperture: 18.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 10
+    radius: -31.87000
+    thickness: 3.02000
+    semiAperture: 31.60000
+    isAir: false
+    ior: 1.62600
+    abbe: 35.70000
+  - index: 11
+    radius: -49.44000
+    thickness: 52.77900
+    semiAperture: 42.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

@@ -1,0 +1,123 @@
+name: "Mitsuaki Horimoto F/2.8 180deg Fish Eye Lens #7"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 417.94000
+    thickness: 13.08600
+    semiAperture: 160.00000
+    isAir: false
+    ior: 1.71300
+    abbe: 53.90000
+  - index: 2
+    radius: 68.23000
+    thickness: 57.53000
+    semiAperture: 68.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 342.79999
+    thickness: 9.81000
+    semiAperture: 75.00000
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 4
+    radius: 78.40000
+    thickness: 21.62000
+    semiAperture: 66.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 96.05000
+    thickness: 34.60000
+    semiAperture: 64.00000
+    isAir: false
+    ior: 1.66900
+    abbe: 45.00000
+  - index: 6
+    radius: -267.85999
+    thickness: 4.32000
+    semiAperture: 64.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: -158.67999
+    thickness: 6.18000
+    semiAperture: 58.00000
+    isAir: false
+    ior: 1.69400
+    abbe: 50.80000
+  - index: 8
+    radius: 78.23000
+    thickness: 24.71000
+    semiAperture: 54.00000
+    isAir: false
+    ior: 1.66800
+    abbe: 41.90000
+  - index: 9
+    radius: -346.89001
+    thickness: 3.09000
+    semiAperture: 54.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 10
+    radius: inf
+    thickness: 9.27000
+    semiAperture: 50.00000
+    isAir: false
+    ior: 1.51800
+    abbe: 60.20000
+  - index: 11
+    radius: inf
+    thickness: 8.53000
+    semiAperture: 50.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 12
+    radius: inf
+    thickness: 10.00000
+    semiAperture: 42.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 13
+    radius: -5285.70020
+    thickness: 21.01000
+    semiAperture: 44.50000
+    isAir: false
+    ior: 1.49700
+    abbe: 81.60000
+  - index: 14
+    radius: -113.80000
+    thickness: 0.62000
+    semiAperture: 50.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 15
+    radius: 661.21997
+    thickness: 30.89000
+    semiAperture: 52.00000
+    isAir: false
+    ior: 1.48700
+    abbe: 70.20000
+  - index: 16
+    radius: -63.50000
+    thickness: 6.18000
+    semiAperture: 52.00000
+    isAir: false
+    ior: 1.80500
+    abbe: 25.40000
+  - index: 17
+    radius: -127.49000
+    thickness: 224.05400
+    semiAperture: 56.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

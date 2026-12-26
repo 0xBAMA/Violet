@@ -1,0 +1,109 @@
+name: "D-Gauss F/1.1 15deg USP 2,701,982 Angenieux"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 164.12000
+    thickness: 10.99000
+    semiAperture: 54.00000
+    isAir: false
+    ior: 1.67300
+    abbe: 32.20000
+  - index: 2
+    radius: 559.28003
+    thickness: 0.23000
+    semiAperture: 54.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 100.12000
+    thickness: 11.45000
+    semiAperture: 51.00000
+    isAir: false
+    ior: 1.67000
+    abbe: 47.10000
+  - index: 4
+    radius: 213.53999
+    thickness: 0.23000
+    semiAperture: 51.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 58.04000
+    thickness: 22.95000
+    semiAperture: 41.00000
+    isAir: false
+    ior: 1.69100
+    abbe: 54.70000
+  - index: 6
+    radius: 2551.00000
+    thickness: 2.58000
+    semiAperture: 41.00000
+    isAir: false
+    ior: 1.67300
+    abbe: 32.20000
+  - index: 7
+    radius: 32.39000
+    thickness: 15.66000
+    semiAperture: 27.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: inf
+    thickness: 15.00000
+    semiAperture: 25.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 9
+    radius: -40.42000
+    thickness: 2.74000
+    semiAperture: 25.00000
+    isAir: false
+    ior: 1.69900
+    abbe: 30.10000
+  - index: 10
+    radius: 192.98000
+    thickness: 27.92000
+    semiAperture: 36.00000
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 11
+    radius: -55.53000
+    thickness: 0.23000
+    semiAperture: 36.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 12
+    radius: 192.98000
+    thickness: 7.98000
+    semiAperture: 35.00000
+    isAir: false
+    ior: 1.69100
+    abbe: 54.70000
+  - index: 13
+    radius: -225.28000
+    thickness: 0.23000
+    semiAperture: 35.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 14
+    radius: 175.10001
+    thickness: 8.48000
+    semiAperture: 35.00000
+    isAir: false
+    ior: 1.69100
+    abbe: 54.70000
+  - index: 15
+    radius: -203.53999
+    thickness: 55.74200
+    semiAperture: 35.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

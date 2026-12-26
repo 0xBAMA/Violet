@@ -1,0 +1,102 @@
+name: "Krietzer USP 4,333,714"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 608.63898
+    thickness: 9.17600
+    semiAperture: 39.30000
+    isAir: false
+    ior: 1.56400
+    abbe: 60.80000
+  - index: 2
+    radius: -903.19598
+    thickness: 0.71400
+    semiAperture: 39.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 165.54700
+    thickness: 7.14100
+    semiAperture: 36.80000
+    isAir: false
+    ior: 1.69700
+    abbe: 55.50000
+  - index: 4
+    radius: 41.80200
+    thickness: 48.09300
+    semiAperture: 30.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 96.49300
+    thickness: 14.20800
+    semiAperture: 28.60000
+    isAir: false
+    ior: 1.76200
+    abbe: 40.30000
+  - index: 6
+    radius: -447.85999
+    thickness: 12.96000
+    semiAperture: 28.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: -192.69000
+    thickness: 12.49600
+    semiAperture: 27.20000
+    isAir: false
+    ior: 1.61700
+    abbe: 53.90000
+  - index: 8
+    radius: -74.97600
+    thickness: 44.99500
+    semiAperture: 27.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 9
+    radius: -55.95300
+    thickness: 4.99800
+    semiAperture: 23.90000
+    isAir: false
+    ior: 1.78500
+    abbe: 26.10000
+  - index: 10
+    radius: 202.82700
+    thickness: 2.82100
+    semiAperture: 25.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 11
+    radius: -305.15799
+    thickness: 9.39000
+    semiAperture: 26.80000
+    isAir: false
+    ior: 1.72000
+    abbe: 50.30000
+  - index: 12
+    radius: -63.08000
+    thickness: 0.71400
+    semiAperture: 26.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 13
+    radius: -3365.07690
+    thickness: 8.60500
+    semiAperture: 28.60000
+    isAir: false
+    ior: 1.69700
+    abbe: 55.50000
+  - index: 14
+    radius: -104.48800
+    thickness: 138.64200
+    semiAperture: 28.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

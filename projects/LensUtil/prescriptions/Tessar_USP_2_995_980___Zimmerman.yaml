@@ -1,0 +1,67 @@
+name: "Tessar USP 2,995,980 / Zimmerman"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 44.65000
+    thickness: 6.70000
+    semiAperture: 19.00000
+    isAir: false
+    ior: 1.69100
+    abbe: 54.70000
+  - index: 2
+    radius: -267.95001
+    thickness: 4.00000
+    semiAperture: 19.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: inf
+    thickness: 3.00000
+    semiAperture: 16.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 4
+    radius: -49.04000
+    thickness: 5.40000
+    semiAperture: 16.80000
+    isAir: false
+    ior: 1.75500
+    abbe: 27.60000
+  - index: 5
+    radius: -26.71000
+    thickness: 3.00000
+    semiAperture: 16.80000
+    isAir: false
+    ior: 1.64000
+    abbe: 34.60000
+  - index: 6
+    radius: 34.87000
+    thickness: 4.80000
+    semiAperture: 16.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: -1326.30005
+    thickness: 3.00000
+    semiAperture: 16.50000
+    isAir: false
+    ior: 1.62600
+    abbe: 35.70000
+  - index: 8
+    radius: 29.16000
+    thickness: 9.27000
+    semiAperture: 16.50000
+    isAir: false
+    ior: 1.74400
+    abbe: 44.80000
+  - index: 9
+    radius: -49.93000
+    thickness: 84.74500
+    semiAperture: 16.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

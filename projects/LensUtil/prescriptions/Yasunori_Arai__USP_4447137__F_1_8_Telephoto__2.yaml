@@ -1,0 +1,102 @@
+name: "Yasunori Arai, USP 4447137, F/1.8 Telephoto #2"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 52.89200
+    thickness: 9.55600
+    semiAperture: 28.90000
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 2
+    radius: 2978.68188
+    thickness: 0.07400
+    semiAperture: 28.90000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 38.76600
+    thickness: 3.57100
+    semiAperture: 25.60000
+    isAir: false
+    ior: 1.72300
+    abbe: 37.90000
+  - index: 4
+    radius: 23.19400
+    thickness: 11.11200
+    semiAperture: 20.70000
+    isAir: false
+    ior: 1.69700
+    abbe: 55.50000
+  - index: 5
+    radius: 69.75500
+    thickness: 3.00000
+    semiAperture: 19.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: 341.55099
+    thickness: 6.05200
+    semiAperture: 19.60000
+    isAir: false
+    ior: 1.67300
+    abbe: 32.10000
+  - index: 7
+    radius: 22.42200
+    thickness: 18.52000
+    semiAperture: 14.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: inf
+    thickness: 6.94900
+    semiAperture: 12.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 9
+    radius: -30.64100
+    thickness: 3.23700
+    semiAperture: 12.50000
+    isAir: false
+    ior: 1.70200
+    abbe: 41.20000
+  - index: 10
+    radius: -29.65200
+    thickness: 5.08900
+    semiAperture: 13.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 11
+    radius: 53.32700
+    thickness: 3.00000
+    semiAperture: 15.40000
+    isAir: false
+    ior: 1.72000
+    abbe: 46.00000
+  - index: 12
+    radius: 106.47000
+    thickness: 2.96300
+    semiAperture: 15.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 13
+    radius: 184.19800
+    thickness: 2.96300
+    semiAperture: 15.60000
+    isAir: false
+    ior: 1.70000
+    abbe: 48.10000
+  - index: 14
+    radius: 1116.12598
+    thickness: 30.19100
+    semiAperture: 15.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

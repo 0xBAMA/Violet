@@ -1,0 +1,39 @@
+name: "67degHFOV F/20 Hypergon"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 8.57000
+    thickness: 2.20000
+    semiAperture: 8.50000
+    isAir: false
+    ior: 1.51000
+    abbe: 63.50000
+  - index: 2
+    radius: 8.63000
+    thickness: 6.90000
+    semiAperture: 8.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 8.63000
+    thickness: 6.90000
+    semiAperture: 2.20000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 4
+    radius: -8.63000
+    thickness: 2.20000
+    semiAperture: 8.50000
+    isAir: false
+    ior: 1.51000
+    abbe: 63.50000
+  - index: 5
+    radius: -8.57000
+    thickness: 92.92500
+    semiAperture: 8.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

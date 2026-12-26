@@ -1,0 +1,81 @@
+name: "Petzval W/FF F/1.25 12deg USP 2,649,021 / Angenieux"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 121.41000
+    thickness: 10.38000
+    semiAperture: 43.20000
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 2
+    radius: 1600.00000
+    thickness: 0.86000
+    semiAperture: 43.20000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 81.32000
+    thickness: 19.90000
+    semiAperture: 41.40000
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 4
+    radius: -138.42999
+    thickness: 2.08000
+    semiAperture: 41.40000
+    isAir: false
+    ior: 1.62600
+    abbe: 35.70000
+  - index: 5
+    radius: 138.42999
+    thickness: 32.15000
+    semiAperture: 41.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: inf
+    thickness: 31.00000
+    semiAperture: 26.90000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: 49.31000
+    thickness: 14.71000
+    semiAperture: 26.00000
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 8
+    radius: -60.56000
+    thickness: 5.54000
+    semiAperture: 26.00000
+    isAir: false
+    ior: 1.62600
+    abbe: 35.70000
+  - index: 9
+    radius: -332.23001
+    thickness: 28.30000
+    semiAperture: 26.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 10
+    radius: -40.66000
+    thickness: 1.73000
+    semiAperture: 26.00000
+    isAir: false
+    ior: 1.65000
+    abbe: 33.70000
+  - index: 11
+    radius: 288.10001
+    thickness: 1.66500
+    semiAperture: 26.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

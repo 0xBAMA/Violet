@@ -1,0 +1,67 @@
+name: "Robert Richter, USP 2,031,792, 66mm F/6.3 100deg"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 16.87500
+    thickness: 6.66000
+    semiAperture: 16.30000
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 2
+    radius: 24.82500
+    thickness: 0.03000
+    semiAperture: 16.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 13.64100
+    thickness: 0.75000
+    semiAperture: 12.40000
+    isAir: false
+    ior: 1.71700
+    abbe: 29.50000
+  - index: 4
+    radius: 11.02500
+    thickness: 9.73500
+    semiAperture: 10.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: inf
+    thickness: 9.73500
+    semiAperture: 5.90000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: -11.02500
+    thickness: 0.75000
+    semiAperture: 10.60000
+    isAir: false
+    ior: 1.71700
+    abbe: 29.50000
+  - index: 7
+    radius: -13.64100
+    thickness: 0.03000
+    semiAperture: 12.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: -24.82500
+    thickness: 6.66000
+    semiAperture: 16.30000
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 9
+    radius: -16.87500
+    thickness: 77.80900
+    semiAperture: 16.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

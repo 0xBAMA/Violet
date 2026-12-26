@@ -1,0 +1,172 @@
+name: "S. H. Brewer USP 3,029,699, F/1 144deg Wide Angle Lens"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 5016.06006
+    thickness: 172.75301
+    semiAperture: 1300.19995
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 2
+    radius: 735.02002
+    thickness: 691.01202
+    semiAperture: 704.29999
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: -1685.39600
+    thickness: 138.17599
+    semiAperture: 692.20001
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 4
+    radius: 1021.27002
+    thickness: 27.62200
+    semiAperture: 627.29999
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 1112.89600
+    thickness: 561.39697
+    semiAperture: 629.29999
+    isAir: false
+    ior: 1.64800
+    abbe: 33.80000
+  - index: 6
+    radius: -1070.09302
+    thickness: 138.17599
+    semiAperture: 611.29999
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 7
+    radius: 3212.28491
+    thickness: 3314.87988
+    semiAperture: 561.79999
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: 2441.14893
+    thickness: 86.34300
+    semiAperture: 428.00000
+    isAir: false
+    ior: 1.67000
+    abbe: 47.20000
+  - index: 9
+    radius: -4823.44287
+    thickness: 3.47800
+    semiAperture: 428.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 10
+    radius: 635.36798
+    thickness: 86.34300
+    semiAperture: 387.89999
+    isAir: false
+    ior: 1.67300
+    abbe: 32.20000
+  - index: 11
+    radius: 1052.70398
+    thickness: 3.47800
+    semiAperture: 381.20001
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 12
+    radius: 421.34900
+    thickness: 155.49800
+    semiAperture: 334.39999
+    isAir: false
+    ior: 1.69700
+    abbe: 56.40000
+  - index: 13
+    radius: 1739.56995
+    thickness: 34.57700
+    semiAperture: 321.00000
+    isAir: false
+    ior: 1.71700
+    abbe: 29.50000
+  - index: 14
+    radius: 273.20801
+    thickness: 131.62100
+    semiAperture: 220.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 15
+    radius: inf
+    thickness: 80.25700
+    semiAperture: 212.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 16
+    radius: -372.12500
+    thickness: 34.57700
+    semiAperture: 211.70000
+    isAir: false
+    ior: 1.71700
+    abbe: 29.50000
+  - index: 17
+    radius: 846.71100
+    thickness: 179.64200
+    semiAperture: 244.10001
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 18
+    radius: -481.54199
+    thickness: 3.47800
+    semiAperture: 262.79999
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 19
+    radius: 735.02002
+    thickness: 117.44300
+    semiAperture: 273.50000
+    isAir: false
+    ior: 1.69700
+    abbe: 56.40000
+  - index: 20
+    radius: -44343.97656
+    thickness: 3.47800
+    semiAperture: 266.20001
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 21
+    radius: 635.36798
+    thickness: 152.02000
+    semiAperture: 254.80000
+    isAir: false
+    ior: 1.70000
+    abbe: 47.80000
+  - index: 22
+    radius: -1591.76294
+    thickness: 34.57700
+    semiAperture: 234.10001
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 23
+    radius: -1591.76294
+    thickness: 53.50500
+    semiAperture: 200.60001
+    isAir: false
+    ior: 1.67000
+    abbe: 47.20000
+  - index: 24
+    radius: 5396.27686
+    thickness: 277.19000
+    semiAperture: 200.60001
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

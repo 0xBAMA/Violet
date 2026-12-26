@@ -1,0 +1,81 @@
+name: "D.P. Feder Curved Field F/1 Lens"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 163.20000
+    thickness: 16.27000
+    semiAperture: 50.00000
+    isAir: false
+    ior: 1.51300
+    abbe: 60.50000
+  - index: 2
+    radius: inf
+    thickness: 0.01000
+    semiAperture: 50.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 115.90000
+    thickness: 32.50000
+    semiAperture: 47.40000
+    isAir: false
+    ior: 1.51300
+    abbe: 60.50000
+  - index: 4
+    radius: -134.20000
+    thickness: 1.22000
+    semiAperture: 43.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: -128.70000
+    thickness: 4.00000
+    semiAperture: 42.60000
+    isAir: false
+    ior: 1.68900
+    abbe: 30.90000
+  - index: 6
+    radius: 436.00000
+    thickness: 40.70000
+    semiAperture: 40.20000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: 95.58000
+    thickness: 26.50000
+    semiAperture: 34.70000
+    isAir: false
+    ior: 1.51100
+    abbe: 63.50000
+  - index: 8
+    radius: -85.39000
+    thickness: 8.10000
+    semiAperture: 34.10000
+    isAir: false
+    ior: 1.68900
+    abbe: 30.90000
+  - index: 9
+    radius: -264.39999
+    thickness: 13.00000
+    semiAperture: 34.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 10
+    radius: 107.40000
+    thickness: 19.50000
+    semiAperture: 32.70000
+    isAir: false
+    ior: 1.51100
+    abbe: 63.50000
+  - index: 11
+    radius: inf
+    thickness: 17.04100
+    semiAperture: 30.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

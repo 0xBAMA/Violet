@@ -1,0 +1,123 @@
+name: "Miyamoto Josa F/8 Fisheye (1964)"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 599.38300
+    thickness: 35.03000
+    semiAperture: 448.39999
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 2
+    radius: 235.82500
+    thickness: 190.16100
+    semiAperture: 234.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 605.51300
+    thickness: 30.02500
+    semiAperture: 251.80000
+    isAir: false
+    ior: 1.48700
+    abbe: 70.40000
+  - index: 4
+    radius: 111.09400
+    thickness: 120.10200
+    semiAperture: 110.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: -452.38400
+    thickness: 10.00800
+    semiAperture: 93.50000
+    isAir: false
+    ior: 1.48700
+    abbe: 70.40000
+  - index: 6
+    radius: 127.73300
+    thickness: 45.03800
+    semiAperture: 93.50000
+    isAir: false
+    ior: 1.78500
+    abbe: 26.10000
+  - index: 7
+    radius: 462.89200
+    thickness: 25.02100
+    semiAperture: 93.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: inf
+    thickness: 15.01300
+    semiAperture: 65.40000
+    isAir: false
+    ior: 1.51800
+    abbe: 59.00000
+  - index: 9
+    radius: inf
+    thickness: 36.28100
+    semiAperture: 65.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 10
+    radius: inf
+    thickness: 13.76200
+    semiAperture: 15.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 11
+    radius: 38507.64844
+    thickness: 10.00800
+    semiAperture: 84.10000
+    isAir: false
+    ior: 1.78500
+    abbe: 26.10000
+  - index: 12
+    radius: 95.08100
+    thickness: 110.09300
+    semiAperture: 84.10000
+    isAir: false
+    ior: 1.74400
+    abbe: 44.70000
+  - index: 13
+    radius: -162.63800
+    thickness: 130.11000
+    semiAperture: 84.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 14
+    radius: 1376.16699
+    thickness: 20.01700
+    semiAperture: 139.00000
+    isAir: false
+    ior: 1.78500
+    abbe: 26.10000
+  - index: 15
+    radius: 177.27499
+    thickness: 150.12700
+    semiAperture: 139.00000
+    isAir: false
+    ior: 1.70200
+    abbe: 41.00000
+  - index: 16
+    radius: -400.33899
+    thickness: 18.76600
+    semiAperture: 139.00000
+    isAir: false
+    ior: 1.66800
+    abbe: 41.90000
+  - index: 17
+    radius: -337.53601
+    thickness: 150.11000
+    semiAperture: 139.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

@@ -1,0 +1,67 @@
+name: "Heliar USP 716035/1902 Harting/Voigtlander"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 41.00000
+    thickness: 1.60000
+    semiAperture: 13.00000
+    isAir: false
+    ior: 1.56400
+    abbe: 43.80000
+  - index: 2
+    radius: 25.76000
+    thickness: 3.60000
+    semiAperture: 12.00000
+    isAir: false
+    ior: 1.60900
+    abbe: 58.90000
+  - index: 3
+    radius: -583.79999
+    thickness: 8.10000
+    semiAperture: 12.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 4
+    radius: -44.76000
+    thickness: 1.60000
+    semiAperture: 9.50000
+    isAir: false
+    ior: 1.56400
+    abbe: 43.80000
+  - index: 5
+    radius: 44.76000
+    thickness: 3.00000
+    semiAperture: 9.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: inf
+    thickness: 5.10000
+    semiAperture: 9.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: 583.79999
+    thickness: 3.60000
+    semiAperture: 13.00000
+    isAir: false
+    ior: 1.60900
+    abbe: 58.90000
+  - index: 8
+    radius: -25.76000
+    thickness: 1.60000
+    semiAperture: 13.00000
+    isAir: false
+    ior: 1.56400
+    abbe: 43.80000
+  - index: 9
+    radius: -41.00000
+    thickness: 85.30600
+    semiAperture: 13.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

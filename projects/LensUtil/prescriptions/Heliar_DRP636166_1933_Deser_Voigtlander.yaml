@@ -1,0 +1,67 @@
+name: "Heliar DRP636166/1933 Deser/Voigtlander"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 43.00000
+    thickness: 9.00000
+    semiAperture: 18.30000
+    isAir: false
+    ior: 1.65800
+    abbe: 50.90000
+  - index: 2
+    radius: -85.00000
+    thickness: 3.00000
+    semiAperture: 18.30000
+    isAir: false
+    ior: 1.58100
+    abbe: 40.90000
+  - index: 3
+    radius: inf
+    thickness: 7.00000
+    semiAperture: 18.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 4
+    radius: -58.00000
+    thickness: 4.00000
+    semiAperture: 15.70000
+    isAir: false
+    ior: 1.58100
+    abbe: 40.90000
+  - index: 5
+    radius: 34.50000
+    thickness: 5.00000
+    semiAperture: 15.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: inf
+    thickness: 4.00000
+    semiAperture: 14.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: 130.00000
+    thickness: 10.00000
+    semiAperture: 15.20000
+    isAir: false
+    ior: 1.65800
+    abbe: 50.90000
+  - index: 8
+    radius: -20.50000
+    thickness: 3.00000
+    semiAperture: 15.20000
+    isAir: false
+    ior: 1.60700
+    abbe: 40.30000
+  - index: 9
+    radius: -57.50000
+    thickness: 78.63500
+    semiAperture: 15.20000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

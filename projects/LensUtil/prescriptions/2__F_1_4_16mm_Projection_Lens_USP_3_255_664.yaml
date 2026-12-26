@@ -1,0 +1,88 @@
+name: "2" F/1.4 16mm Projection Lens USP 3,255,664"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 91.50000
+    thickness: 13.00000
+    semiAperture: 36.50000
+    isAir: false
+    ior: 1.61100
+    abbe: 58.80000
+  - index: 2
+    radius: inf
+    thickness: 5.57000
+    semiAperture: 36.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: -122.78000
+    thickness: 5.00000
+    semiAperture: 36.50000
+    isAir: false
+    ior: 1.72000
+    abbe: 29.30000
+  - index: 4
+    radius: 263.20001
+    thickness: 0.60000
+    semiAperture: 36.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 108.56000
+    thickness: 13.20000
+    semiAperture: 36.50000
+    isAir: false
+    ior: 1.61100
+    abbe: 58.80000
+  - index: 6
+    radius: -340.73999
+    thickness: 56.72000
+    semiAperture: 36.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: 90.32000
+    thickness: 9.20000
+    semiAperture: 28.50000
+    isAir: false
+    ior: 1.61100
+    abbe: 58.80000
+  - index: 8
+    radius: inf
+    thickness: 0.60000
+    semiAperture: 28.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 9
+    radius: 58.11000
+    thickness: 9.60000
+    semiAperture: 28.50000
+    isAir: false
+    ior: 1.61100
+    abbe: 58.80000
+  - index: 10
+    radius: 174.02000
+    thickness: 17.28000
+    semiAperture: 28.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 11
+    radius: -73.40000
+    thickness: 2.60000
+    semiAperture: 16.50000
+    isAir: false
+    ior: 1.72000
+    abbe: 29.30000
+  - index: 12
+    radius: 81.26000
+    thickness: 17.31800
+    semiAperture: 16.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

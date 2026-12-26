@@ -1,0 +1,88 @@
+name: "Rolf Muller USP 4,647,161, 16mm F/4 155.9deg Fish Eye Lens #1"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 302.24899
+    thickness: 8.33500
+    semiAperture: 151.70000
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 2
+    radius: 113.93100
+    thickness: 74.13600
+    semiAperture: 103.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 752.01898
+    thickness: 10.65400
+    semiAperture: 89.00000
+    isAir: false
+    ior: 1.63900
+    abbe: 55.40000
+  - index: 4
+    radius: 83.34900
+    thickness: 111.54900
+    semiAperture: 67.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 95.88200
+    thickness: 20.05400
+    semiAperture: 45.10000
+    isAir: false
+    ior: 1.65400
+    abbe: 33.70000
+  - index: 6
+    radius: 438.67700
+    thickness: 53.89500
+    semiAperture: 40.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: inf
+    thickness: 14.16300
+    semiAperture: 30.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: 294.54099
+    thickness: 21.93400
+    semiAperture: 29.80000
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 9
+    radius: -52.26500
+    thickness: 9.71400
+    semiAperture: 29.20000
+    isAir: false
+    ior: 1.80500
+    abbe: 25.40000
+  - index: 10
+    radius: -142.88400
+    thickness: 0.62700
+    semiAperture: 29.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 11
+    radius: -223.72600
+    thickness: 9.40000
+    semiAperture: 29.80000
+    isAir: false
+    ior: 1.67300
+    abbe: 32.20000
+  - index: 12
+    radius: -150.40401
+    thickness: 231.68300
+    semiAperture: 32.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

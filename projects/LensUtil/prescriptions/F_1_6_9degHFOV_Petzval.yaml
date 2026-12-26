@@ -1,0 +1,60 @@
+name: "F/1.6 9degHFOV Petzval"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 53.00000
+    thickness: 19.50000
+    semiAperture: 30.00000
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 2
+    radius: -460.00000
+    thickness: 2.56500
+    semiAperture: 30.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: -139.70000
+    thickness: 5.00000
+    semiAperture: 30.00000
+    isAir: false
+    ior: 1.62000
+    abbe: 36.40000
+  - index: 4
+    radius: 240.00000
+    thickness: 37.05000
+    semiAperture: 26.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 59.50000
+    thickness: 17.00000
+    semiAperture: 21.50000
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 6
+    radius: -42.20000
+    thickness: 0.94000
+    semiAperture: 21.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: -38.00000
+    thickness: 5.00000
+    semiAperture: 21.50000
+    isAir: false
+    ior: 1.62000
+    abbe: 36.40000
+  - index: 8
+    radius: -161.00000
+    thickness: 46.64600
+    semiAperture: 21.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

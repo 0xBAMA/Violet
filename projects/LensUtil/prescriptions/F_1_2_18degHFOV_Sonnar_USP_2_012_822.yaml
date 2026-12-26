@@ -1,0 +1,74 @@
+name: "F/1.2 18degHFOV Sonnar USP 2,012,822"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 121.48000
+    thickness: 8.81000
+    semiAperture: 45.00000
+    isAir: false
+    ior: 1.61300
+    abbe: 58.60000
+  - index: 2
+    radius: 310.66000
+    thickness: 0.50000
+    semiAperture: 45.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 73.27000
+    thickness: 8.38000
+    semiAperture: 40.00000
+    isAir: false
+    ior: 1.61300
+    abbe: 58.60000
+  - index: 4
+    radius: 118.55000
+    thickness: 0.50000
+    semiAperture: 40.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 50.42000
+    thickness: 33.70000
+    semiAperture: 36.10000
+    isAir: false
+    ior: 1.60700
+    abbe: 59.50000
+  - index: 6
+    radius: -105.16000
+    thickness: 3.39000
+    semiAperture: 28.20000
+    isAir: false
+    ior: 1.68900
+    abbe: 30.60000
+  - index: 7
+    radius: 29.03000
+    thickness: 10.94000
+    semiAperture: 20.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: inf
+    thickness: 12.00000
+    semiAperture: 20.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 9
+    radius: 59.39000
+    thickness: 13.72000
+    semiAperture: 23.00000
+    isAir: false
+    ior: 1.61300
+    abbe: 58.60000
+  - index: 10
+    radius: -190.62000
+    thickness: 31.40600
+    semiAperture: 23.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

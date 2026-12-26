@@ -1,0 +1,158 @@
+name: "T. Tsunashima, USP 4163603, F/2 84deg Wide Angle"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 346.93900
+    thickness: 16.61000
+    semiAperture: 88.00000
+    isAir: false
+    ior: 1.67000
+    abbe: 57.30000
+  - index: 2
+    radius: 1632.65295
+    thickness: 0.78000
+    semiAperture: 83.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 193.87801
+    thickness: 15.84000
+    semiAperture: 69.00000
+    isAir: false
+    ior: 1.77300
+    abbe: 49.60000
+  - index: 4
+    radius: 60.94300
+    thickness: 13.27000
+    semiAperture: 48.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 120.40800
+    thickness: 5.14000
+    semiAperture: 48.00000
+    isAir: false
+    ior: 1.69700
+    abbe: 55.50000
+  - index: 6
+    radius: 60.31000
+    thickness: 14.65000
+    semiAperture: 42.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: 239.55901
+    thickness: 27.71000
+    semiAperture: 40.00000
+    isAir: false
+    ior: 1.66800
+    abbe: 41.90000
+  - index: 8
+    radius: -2487.84497
+    thickness: 0.41000
+    semiAperture: 44.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 9
+    radius: 152.95900
+    thickness: 4.37000
+    semiAperture: 44.00000
+    isAir: false
+    ior: 1.69700
+    abbe: 55.50000
+  - index: 10
+    radius: 91.07300
+    thickness: 8.49000
+    semiAperture: 44.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 11
+    radius: 121.63300
+    thickness: 29.39000
+    semiAperture: 44.20000
+    isAir: false
+    ior: 1.74900
+    abbe: 35.00000
+  - index: 12
+    radius: -906.75897
+    thickness: 5.00000
+    semiAperture: 45.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 13
+    radius: inf
+    thickness: 5.49000
+    semiAperture: 43.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 14
+    radius: -1791.46106
+    thickness: 15.84000
+    semiAperture: 48.90000
+    isAir: false
+    ior: 1.56400
+    abbe: 60.80000
+  - index: 15
+    radius: -90.80800
+    thickness: 18.61000
+    semiAperture: 47.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 16
+    radius: -112.05700
+    thickness: 9.51000
+    semiAperture: 45.70000
+    isAir: false
+    ior: 1.74300
+    abbe: 49.30000
+  - index: 17
+    radius: -91.07300
+    thickness: 3.18000
+    semiAperture: 42.50000
+    isAir: false
+    ior: 1.80500
+    abbe: 25.50000
+  - index: 18
+    radius: 220.81599
+    thickness: 5.55000
+    semiAperture: 42.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 19
+    radius: -676.04498
+    thickness: 13.47000
+    semiAperture: 46.00000
+    isAir: false
+    ior: 1.74300
+    abbe: 49.30000
+  - index: 20
+    radius: -87.34700
+    thickness: 0.41000
+    semiAperture: 46.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 21
+    radius: 808.16302
+    thickness: 14.65000
+    semiAperture: 55.00000
+    isAir: false
+    ior: 1.69700
+    abbe: 55.50000
+  - index: 22
+    radius: -190.85699
+    thickness: 157.79401
+    semiAperture: 55.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

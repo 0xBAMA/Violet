@@ -1,0 +1,95 @@
+name: "Angulon F/5.6"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: inf
+    thickness: 6.15000
+    semiAperture: 41.40000
+    isAir: false
+    ior: 1.52200
+    abbe: 59.50000
+  - index: 2
+    radius: inf
+    thickness: 2.36000
+    semiAperture: 41.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 110.52000
+    thickness: 4.14000
+    semiAperture: 34.00000
+    isAir: false
+    ior: 1.48700
+    abbe: 70.40000
+  - index: 4
+    radius: 32.04800
+    thickness: 22.30000
+    semiAperture: 26.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 39.40200
+    thickness: 16.88000
+    semiAperture: 22.30000
+    isAir: false
+    ior: 1.71700
+    abbe: 48.00000
+  - index: 6
+    radius: 19.45300
+    thickness: 13.27000
+    semiAperture: 13.80000
+    isAir: false
+    ior: 1.50100
+    abbe: 56.40000
+  - index: 7
+    radius: 157.29500
+    thickness: 6.26000
+    semiAperture: 10.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: inf
+    thickness: 1.70000
+    semiAperture: 10.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 9
+    radius: 251.61301
+    thickness: 15.61000
+    semiAperture: 10.60000
+    isAir: false
+    ior: 1.62000
+    abbe: 60.30000
+  - index: 10
+    radius: -20.71800
+    thickness: 9.56000
+    semiAperture: 13.40000
+    isAir: false
+    ior: 1.68900
+    abbe: 31.20000
+  - index: 11
+    radius: -37.76000
+    thickness: 38.12000
+    semiAperture: 17.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 12
+    radius: -37.76000
+    thickness: 3.82000
+    semiAperture: 27.60000
+    isAir: false
+    ior: 1.48700
+    abbe: 70.40000
+  - index: 13
+    radius: -369.84299
+    thickness: 53.70100
+    semiAperture: 35.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

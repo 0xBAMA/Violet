@@ -1,0 +1,60 @@
+name: "Petzval Portrait Lens F/3.3 17deg HFOV"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 55.90000
+    thickness: 4.70000
+    semiAperture: 15.10000
+    isAir: false
+    ior: 1.51800
+    abbe: 59.00000
+  - index: 2
+    radius: -43.70000
+    thickness: 0.80000
+    semiAperture: 15.10000
+    isAir: false
+    ior: 1.57500
+    abbe: 41.50000
+  - index: 3
+    radius: 460.39999
+    thickness: 16.80000
+    semiAperture: 15.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 4
+    radius: inf
+    thickness: 16.80000
+    semiAperture: 13.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 110.60000
+    thickness: 1.50000
+    semiAperture: 15.00000
+    isAir: false
+    ior: 1.57500
+    abbe: 41.50000
+  - index: 6
+    radius: 38.90000
+    thickness: 3.30000
+    semiAperture: 15.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: 48.00000
+    thickness: 3.60000
+    semiAperture: 15.00000
+    isAir: false
+    ior: 1.51700
+    abbe: 64.20000
+  - index: 8
+    radius: -157.80000
+    thickness: 70.73100
+    semiAperture: 15.00000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

@@ -1,0 +1,81 @@
+name: "F/6.3 50deg HFOV Metrogon, US 2,325,275"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 16.44000
+    thickness: 4.40000
+    semiAperture: 15.50000
+    isAir: false
+    ior: 1.61000
+    abbe: 56.70000
+  - index: 2
+    radius: 19.72000
+    thickness: 0.80000
+    semiAperture: 14.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 21.10000
+    thickness: 1.97000
+    semiAperture: 14.60000
+    isAir: false
+    ior: 1.61000
+    abbe: 56.70000
+  - index: 4
+    radius: 25.10000
+    thickness: 0.95000
+    semiAperture: 14.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 5
+    radius: 13.08000
+    thickness: 0.69000
+    semiAperture: 11.00000
+    isAir: false
+    ior: 1.71700
+    abbe: 29.50000
+  - index: 6
+    radius: 10.87000
+    thickness: 8.07000
+    semiAperture: 9.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: inf
+    thickness: 8.07000
+    semiAperture: 5.90000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 8
+    radius: -10.87000
+    thickness: 0.65000
+    semiAperture: 9.80000
+    isAir: false
+    ior: 1.71700
+    abbe: 29.50000
+  - index: 9
+    radius: -13.14000
+    thickness: 1.51000
+    semiAperture: 11.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 10
+    radius: -26.34000
+    thickness: 7.87000
+    semiAperture: 17.60000
+    isAir: false
+    ior: 1.61000
+    abbe: 56.70000
+  - index: 11
+    radius: -18.04000
+    thickness: 79.72900
+    semiAperture: 17.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

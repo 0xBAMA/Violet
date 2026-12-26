@@ -1,0 +1,81 @@
+name: "F/2.5 29.5deg Camera Lens - Macro USP 4,426,137 Ikuo Mori"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 66.18500
+    thickness: 5.53000
+    semiAperture: 29.10000
+    isAir: false
+    ior: 1.75500
+    abbe: 52.30000
+  - index: 2
+    radius: 166.92599
+    thickness: 0.12000
+    semiAperture: 28.60000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 3
+    radius: 37.47000
+    thickness: 12.53000
+    semiAperture: 25.00000
+    isAir: false
+    ior: 1.67000
+    abbe: 57.30000
+  - index: 4
+    radius: 463.85999
+    thickness: 7.25000
+    semiAperture: 22.60000
+    isAir: false
+    ior: 1.62000
+    abbe: 36.30000
+  - index: 5
+    radius: 23.59000
+    thickness: 9.00000
+    semiAperture: 14.70000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: inf
+    thickness: 11.17600
+    semiAperture: 12.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: -28.60000
+    thickness: 1.84000
+    semiAperture: 12.40000
+    isAir: false
+    ior: 1.75700
+    abbe: 31.80000
+  - index: 8
+    radius: 479.12000
+    thickness: 7.62000
+    semiAperture: 14.40000
+    isAir: false
+    ior: 1.74400
+    abbe: 44.90000
+  - index: 9
+    radius: -38.90800
+    thickness: 4.20500
+    semiAperture: 16.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 10
+    radius: 228.49200
+    thickness: 5.53000
+    semiAperture: 21.90000
+    isAir: false
+    ior: 1.79400
+    abbe: 45.40000
+  - index: 11
+    radius: -82.10400
+    thickness: 62.81900
+    semiAperture: 22.10000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000

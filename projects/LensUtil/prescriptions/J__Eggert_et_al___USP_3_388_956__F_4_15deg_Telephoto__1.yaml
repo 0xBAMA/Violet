@@ -1,0 +1,74 @@
+name: "J. Eggert et al., USP 3,388,956, F/4 15deg Telephoto #1"
+source: "Imported Preset"
+filmSize: [36.00000, 24.00000]
+interfaces:
+  - index: 1
+    radius: 42.15600
+    thickness: 6.67600
+    semiAperture: 18.40000
+    isAir: false
+    ior: 1.64200
+    abbe: 58.00000
+  - index: 2
+    radius: -88.21400
+    thickness: 1.94500
+    semiAperture: 18.20000
+    isAir: false
+    ior: 1.72800
+    abbe: 28.40000
+  - index: 3
+    radius: -1800.07300
+    thickness: 1.18300
+    semiAperture: 17.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 4
+    radius: -137.28799
+    thickness: 1.94500
+    semiAperture: 17.30000
+    isAir: false
+    ior: 1.65400
+    abbe: 33.70000
+  - index: 5
+    radius: -530.64899
+    thickness: 40.29000
+    semiAperture: 16.80000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 6
+    radius: inf
+    thickness: 11.91300
+    semiAperture: 5.40000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 7
+    radius: 34.20200
+    thickness: 2.23400
+    semiAperture: 7.30000
+    isAir: false
+    ior: 1.75700
+    abbe: 31.70000
+  - index: 8
+    radius: 417.49600
+    thickness: 3.85900
+    semiAperture: 7.30000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
+  - index: 9
+    radius: -31.06900
+    thickness: 0.52600
+    semiAperture: 7.30000
+    isAir: false
+    ior: 1.65000
+    abbe: 39.10000
+  - index: 10
+    radius: 69.78200
+    thickness: 20.32000
+    semiAperture: 7.50000
+    isAir: true
+    ior: 1.00030
+    abbe: 89.30000
