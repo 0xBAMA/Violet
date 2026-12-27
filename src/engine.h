@@ -1,4 +1,4 @@
-﻿// =============================================================================
+// =============================================================================
 // engine.h - Core Engine Base & Application Boundary
 //   - Separates low-level Vulkan/SDL plumbing from creative application code
 //   - Owns window_t, inputHandler_t, vulkanContext_t, and pipelineManager_t
@@ -518,6 +518,9 @@ struct engineBase_t {
 			}
 			if ( e.type == SDL_EVENT_QUIT ) running = false;
 			if ( e.type == SDL_EVENT_WINDOW_RESIZED ) resizePending = true;
+			if ( e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && ( e.key.scancode == SDL_SCANCODE_F10 ) ) {
+				terminal.toggle();
+			}
 			input.processEvent( e );
 		}
 		input.update();
