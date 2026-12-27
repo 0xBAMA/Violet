@@ -21,7 +21,7 @@
 #include <tiny_bvh.h>
 #include <vector>
 
-enum class bvhPrimType_e : uint32_t { SPHERE = 0u, SPHERICAL_CAP = 1u, CAPSULE = 2u, CAPPED_CONE = 3u, TEXTURED_QUAD = 4u, DISK = 5u, POM_QUAD = 6u };
+enum class bvhPrimType_e : uint32_t { SPHERE = 0u, SPHERICAL_CAP = 1u, CAPSULE = 2u, CAPPED_CONE = 3u, TEXTURED_QUAD = 4u, DISK = 5u, POM_QUAD = 6u, TRIANGLE = 7u };
 
 // 64-byte std430 GPU primitive payload (reordered to match tinybvh::BVH::primIdx)
 struct alignas( 16 ) bvhPrimitive_t {
@@ -62,6 +62,14 @@ struct alignas( 16 ) bvhPrimitive_t {
 		return { glm::vec4( center, halfU ), glm::vec4( u, halfV ), glm::vec4( v, pomDepth ), glm::vec4( tint, encodeMeta( bvhPrimType_e::POM_QUAD, geomId, texId ) ) };
 	}
 
+	static bvhPrimitive_t makeTriangle( glm::vec3 v0, glm::vec3 v1, glm::vec3 v2, glm::vec2 uv0, glm::vec2 uv1, glm::vec2 uv2, glm::vec3 tint, uint32_t geomId, uint32_t texId = 0xFFFFu ) {
+		uint32_t h0 = glm::packHalf2x16( uv0 ), h1 = glm::packHalf2x16( uv1 ), h2 = glm::packHalf2x16( uv2 );
+		float w0 = 0.0f, w1 = 0.0f, w2 = 0.0f;
+		std::memcpy( &w0, &h0, 4 );
+		std::memcpy( &w1, &h1, 4 );
+		std::memcpy( &w2, &h2, 4 );
+		return { glm::vec4( v0, w0 ), glm::vec4( v1, w1 ), glm::vec4( v2, w2 ), glm::vec4( tint, encodeMeta( bvhPrimType_e::TRIANGLE, geomId, texId ) ) };
+	}
 	static bvhPrimitive_t makeDisk( glm::vec3 center, glm::vec3 normal, float radius, glm::vec3 rgb, uint32_t geomId ) {
 		glm::vec3 n = glm::normalize( normal );
 		return { glm::vec4( center, radius ), glm::vec4( n, 0.0f ), glm::vec4( 0.0f ), glm::vec4( rgb, encodeMeta( bvhPrimType_e::DISK, geomId ) ) };
@@ -102,6 +110,12 @@ struct alignas( 16 ) bvhPrimitive_t {
 				break;
 			}
 			case bvhPrimType_e::POM_QUAD:
+			case bvhPrimType_e::TRIANGLE: {
+				glm::vec3 v0( p0 ), v1( p1 ), v2( p2 );
+				bmin = glm::min( glm::min( v0, v1 ), v2 ) - glm::vec3( 1e-3f );
+				bmax = glm::max( glm::max( v0, v1 ), v2 ) + glm::vec3( 1e-3f );
+				break;
+			}
 			case bvhPrimType_e::TEXTURED_QUAD: {
 				glm::vec3 c = glm::vec3( p0 );
 				glm::vec3 ext = glm::abs( glm::vec3( p1 ) ) * p0.w + glm::abs( glm::vec3( p2 ) ) * p1.w + glm::vec3( 2e-3f );
@@ -124,6 +138,12 @@ struct bvhStats_t {
 	float buildMs = 0.0f;
 };
 
+struct alignas( 16 ) bvhGpuInstance_t {
+	glm::mat4 invTransform{ 1.0f };
+	glm::vec4 normalMat0{ 1.0f, 0.0f, 0.0f, 0.0f }; // xyz = col0, w = uintBitsToFloat(blasNodeOffset)
+	glm::vec4 normalMat1{ 0.0f, 1.0f, 0.0f, 0.0f }; // xyz = col1, w = uintBitsToFloat(blasPrimOffset)
+	glm::vec4 normalMat2{ 0.0f, 0.0f, 1.0f, 0.0f }; // xyz = col2, w = 0
+};
 struct bvhAccel_t {
 	static constexpr uint32_t RING_SIZE = FRAME_OVERLAP;
 	vulkanContext_t* vkCtx = nullptr;
@@ -138,10 +158,13 @@ struct bvhAccel_t {
 	uint32_t nodeCapacity[ RING_SIZE ]{};
 	uint32_t primCapacity[ RING_SIZE ]{};
 	uint32_t writeSlot = 0;
+	bool isTlas = false;
+	allocatedBuffer_t tlasNodeBuf{}, tlasInstBuf{}, blasNodeBuf{}, blasPrimBuf{};
+	uint32_t tlasNodeCount = 0, tlasInstCount = 0;
 	bvhStats_t stats{};
 
-	VkBuffer activeNodeBuffer() const { return nodeBuffers[ writeSlot ].buffer; }
-	VkBuffer activePrimBuffer() const { return primBuffers[ writeSlot ].buffer; }
+	VkBuffer activeNodeBuffer() const { return isTlas ? blasNodeBuf.buffer : nodeBuffers[ writeSlot ].buffer; }
+	VkBuffer activePrimBuffer() const { return isTlas ? blasPrimBuf.buffer : primBuffers[ writeSlot ].buffer; }
 
 	void init( vulkanContext_t* ctx, uint32_t initialPrims = 256 ) {
 		PROFILE_SCOPE( "bvhAccel_t::init" );
@@ -256,9 +279,35 @@ struct bvhAccel_t {
 		auto t1 = std::chrono::high_resolution_clock::now();
 		stats.buildMs = std::chrono::duration< float, std::milli >( t1 - t0 ).count();
 	}
-	size_t nodeBytes() const { return size_t( std::max( 1u, stats.nodeCount ) ) * sizeof( tinybvh::BVH::BVHNode ); }
-	size_t primBytes() const { return size_t( std::max( 1u, stats.primCount ) ) * sizeof( bvhPrimitive_t ); }
+	size_t nodeBytes() const { return isTlas ? ( size_t( std::max( 1u, uint32_t( blasNodeBuf.info.size / 32 ) ) ) * 32 ) : ( size_t( std::max( 1u, stats.nodeCount ) ) * sizeof( tinybvh::BVH::BVHNode ) ); }
+	size_t primBytes() const { return isTlas ? ( size_t( std::max( 1u, uint32_t( blasPrimBuf.info.size / 64 ) ) ) * 64 ) : ( size_t( std::max( 1u, stats.primCount ) ) * sizeof( bvhPrimitive_t ) ); }
+	void uploadTwoLevel( std::span< const tinybvh::BVH::BVHNode > tlasNodes, std::span< const bvhGpuInstance_t > insts, std::span< const tinybvh::BVH::BVHNode > blasNodes, std::span< const bvhPrimitive_t > blasPrims ) {
+		if ( !vkCtx || tlasNodes.empty() || insts.empty() ) return;
+		for ( auto* b : { &tlasNodeBuf, &tlasInstBuf, &blasNodeBuf, &blasPrimBuf } ) {
+			if ( b->buffer != VK_NULL_HANDLE ) {
+				vkCtx->deferDestroyBuffer( *b );
+				*b = {};
+			}
+		}
+		tlasNodeBuf = vkCtx->createBuffer( tlasNodes.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "TLAS_Nodes" );
+		tlasInstBuf = vkCtx->createBuffer( insts.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "TLAS_Insts" );
+		blasNodeBuf = vkCtx->createBuffer( blasNodes.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "BLAS_Nodes" );
+		blasPrimBuf = vkCtx->createBuffer( blasPrims.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "BLAS_Prims" );
+		std::memcpy( tlasNodeBuf.info.pMappedData, tlasNodes.data(), tlasNodes.size_bytes() );
+		std::memcpy( tlasInstBuf.info.pMappedData, insts.data(), insts.size_bytes() );
+		std::memcpy( blasNodeBuf.info.pMappedData, blasNodes.data(), blasNodes.size_bytes() );
+		std::memcpy( blasPrimBuf.info.pMappedData, blasPrims.data(), blasPrims.size_bytes() );
+		tlasNodeCount = uint32_t( tlasNodes.size() );
+		tlasInstCount = uint32_t( insts.size() );
+		isTlas = true;
+	}
 	void shutdown() {
+		for ( auto* b : { &tlasNodeBuf, &tlasInstBuf, &blasNodeBuf, &blasPrimBuf } ) {
+			if ( vkCtx && b->buffer != VK_NULL_HANDLE ) {
+				vkCtx->destroyBuffer( *b );
+				*b = {};
+			}
+		}
 		for ( uint32_t s = 0; s < RING_SIZE; ++s ) {
 			if ( vkCtx && nodeBuffers[ s ].buffer != VK_NULL_HANDLE ) {
 				vkCtx->destroyBuffer( nodeBuffers[ s ] );

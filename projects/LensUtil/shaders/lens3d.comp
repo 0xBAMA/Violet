@@ -2,7 +2,9 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "XYZSpectrum.h"
 #include "bindlessTypes.h"
+#include "draine.h"
 #include "random.glsl"
+#include "rgb2spec.glsl"
 #include "wood.glsl"
 
 layout( local_size_x = 16, local_size_y = 16, local_size_z = 1 ) in;
@@ -73,6 +75,9 @@ layout( set = 1, binding = 3 ) uniform View3dParams {
 	mat4 camToWorld;
 	gpuLensDescription_t lensDesc;
 	vec4 pupilBounds[ 256 ];
+	vec4 pupilCorr[ 64 ];
+	vec4 sceneMin;
+	vec4 sceneMax;
 };
 
 bool traceSensorToWorld( vec2 filmPtMm, vec2 pupilSampleNorm, float invL2, out vec3 outRoWorld, out vec3 outRdWorld ) {
@@ -116,6 +121,18 @@ bool traceSensorToWorld( vec2 filmPtMm, vec2 pupilSampleNorm, float invL2, out v
 	return true;
 }
 layout( set = 1, binding = 4, rgba32f ) uniform image2D accumImg;
+struct bvhInst_t {
+	mat4 invXf;
+	vec4 n0;
+	vec4 n1;
+	vec4 n2;
+};
+layout( set = 1, binding = 6, std430 ) readonly buffer TlasNodes {
+	bvhNode_t tlasNodes[];
+};
+layout( set = 1, binding = 7, std430 ) readonly buffer TlasInsts {
+	bvhInst_t tlasInsts[];
+};
 layout( set = 1, binding = 5, std430 ) readonly buffer TileBatch {
 	uvec4 tiles[];
 };
@@ -179,6 +196,11 @@ void evalProceduralPomMaterial( vec3 hitPos, vec2 uv, vec3 tint, uint gId, uint 
 		float plaster = fbmDistorted( hitPos * 0.022 );
 		outAlbedo = tint * mix( 0.85, 1.15, plaster );
 	}
+}
+vec3 getSunDirection() {
+	float elevRad = radians( clamp( uintBitsToFloat( wallTexMeta.x ), 2.0, 89.0 ) );
+	float azimRad = radians( uintBitsToFloat( wallTexMeta.w ) );
+	return normalize( vec3( cos( elevRad ) * cos( azimRad ), sin( elevRad ), cos( elevRad ) * sin( azimRad ) ) );
 }
 vec3 hashSurfaceColor( uint id ) {
 	uint h = ( id + 1u ) * 747796405u + 2891336453u;
@@ -250,6 +272,56 @@ bool intersectCylinder( vec3 ro, vec3 rd, vec3 pa, vec3 pb, float rad, inout flo
 	return hit;
 }
 
+bool intersectTriangleMasked( vec3 ro, vec3 rd, vec4 p0, vec4 p1, vec4 p2, uint gId, uint tId, inout float bestT, out vec3 outNrm, out vec2 outUV ) {
+	vec3 v0 = p0.xyz, v1 = p1.xyz, v2 = p2.xyz;
+	vec3 e1 = v1 - v0, e2 = v2 - v0, h = cross( rd, e2 );
+	float a = dot( e1, h );
+	if ( abs( a ) < 1e-7 ) return false;
+	float f = 1.0 / a;
+	vec3 s = ro - v0;
+	float u = f * dot( s, h );
+	if ( u < 0.0 || u > 1.0 ) return false;
+	vec3 q = cross( s, e1 );
+	float v = f * dot( rd, q );
+	if ( v < 0.0 || u + v > 1.0 ) return false;
+	float t = f * dot( e2, q );
+	if ( t <= 1e-3 || t >= bestT ) return false;
+	vec2 uv0 = unpackHalf2x16( floatBitsToUint( p0.w ) );
+	vec2 uv1 = unpackHalf2x16( floatBitsToUint( p1.w ) );
+	vec2 uv2 = unpackHalf2x16( floatBitsToUint( p2.w ) );
+	vec2 hitUV = uv0 * ( 1.0 - u - v ) + uv1 * u + uv2 * v;
+	if ( ( gId == 3901u || gId == 3903u ) && tId != 0xFFFFu ) {
+		if ( sampleBindless( tId, SAMPLER_LINEAR_REPEAT, hitUV ).a < 0.5 ) return false;
+	}
+	bestT = t;
+	vec3 n = normalize( cross( e1, e2 ) );
+	outNrm = ( dot( n, rd ) > 0.0 ) ? -n : n;
+	outUV = hitUV;
+	return true;
+}
+bool _unusedTri( vec3 ro, vec3 rd, vec4 p0, vec4 p1, vec4 p2, inout float bestT, out vec3 outNrm, out vec2 outUV ) {
+	vec3 v0 = p0.xyz, v1 = p1.xyz, v2 = p2.xyz;
+	vec3 e1 = v1 - v0, e2 = v2 - v0, h = cross( rd, e2 );
+	float a = dot( e1, h );
+	if ( abs( a ) < 1e-7 ) return false;
+	float f = 1.0 / a;
+	vec3 s = ro - v0;
+	float u = f * dot( s, h );
+	if ( u < 0.0 || u > 1.0 ) return false;
+	vec3 q = cross( s, e1 );
+	float v = f * dot( rd, q );
+	if ( v < 0.0 || u + v > 1.0 ) return false;
+	float t = f * dot( e2, q );
+	if ( t <= 1e-3 || t >= bestT ) return false;
+	bestT = t;
+	vec3 n = normalize( cross( e1, e2 ) );
+	outNrm = ( dot( n, rd ) > 0.0 ) ? -n : n;
+	vec2 uv0 = unpackHalf2x16( floatBitsToUint( p0.w ) );
+	vec2 uv1 = unpackHalf2x16( floatBitsToUint( p1.w ) );
+	vec2 uv2 = unpackHalf2x16( floatBitsToUint( p2.w ) );
+	outUV = uv0 * ( 1.0 - u - v ) + uv1 * u + uv2 * v;
+	return true;
+}
 bool intersectQuad( vec3 ro, vec3 rd, vec3 center, float halfU, vec3 uDir, float halfV, vec3 vDir, bool frontOnly, bool isPom, uint gId, uint texId, float pomDepth, inout float bestT, out vec3 outNrm, out vec2 outUV ) {
 	vec3 n = normalize( cross( uDir, vDir ) );
 	float denom = dot( rd, n );
@@ -345,6 +417,54 @@ bool traceSceneClosest( vec3 roWorld, vec3 rdWorld, uint skirtMode, out float ou
 	outUV = vec2( 0.0 );
 	outPrimIdx = 0xFFFFFFFFu;
 	ghostShade = 0.0;
+	if ( meta.w == 0xFFFFFFFFu ) {
+		uint tStk[ 32 ];
+		int tsp = 0;
+		tStk[ tsp++ ] = 0u;
+		while ( tsp > 0 ) {
+			bvhNode_t tn = tlasNodes[ tStk[ --tsp ] ];
+			if ( !intersectAabb( roWorld, invW, tn.aabbMin.xyz, tn.aabbMax.xyz, outT ) ) continue;
+			uint tLF = floatBitsToUint( tn.aabbMin.w ), tCnt = floatBitsToUint( tn.aabbMax.w );
+			if ( tCnt > 0u ) {
+				for ( uint k = 0u; k < tCnt; ++k ) {
+					bvhInst_t inst = tlasInsts[ tLF + k ];
+					vec3 rO = ( inst.invXf * vec4( roWorld, 1.0 ) ).xyz;
+					vec3 rD = ( inst.invXf * vec4( rdWorld, 0.0 ) ).xyz;
+					vec3 invI = 1.0 / mix( rD, vec3( 1e-6 ), lessThan( abs( rD ), vec3( 1e-6 ) ) );
+					uint bNodeOff = floatBitsToUint( inst.n0.w ), bPrimOff = floatBitsToUint( inst.n1.w );
+					uint bStk[ 32 ];
+					int bsp = 0;
+					bStk[ bsp++ ] = 0u;
+					while ( bsp > 0 ) {
+						bvhNode_t bn = nodes[ bNodeOff + bStk[ --bsp ] ];
+						if ( !intersectAabb( rO, invI, bn.aabbMin.xyz, bn.aabbMax.xyz, outT ) ) continue;
+						uint bLF = floatBitsToUint( bn.aabbMin.w ), bCnt = floatBitsToUint( bn.aabbMax.w );
+						if ( bCnt > 0u ) {
+							for ( uint j = 0u; j < bCnt; ++j ) {
+								uint pIdx = bPrimOff + bLF + j;
+								bvhPrim_t pr = prims[ pIdx ];
+								uint m = floatBitsToUint( pr.color.w ), gId = ( m >> 4u ) & 0xFFFu;
+								vec3 nrm = vec3( 0.0 );
+								vec2 uv = vec2( 0.0 );
+								if ( intersectTriangleMasked( rO, rD, pr.p0, pr.p1, pr.p2, gId, ( m >> 16u ) & 0xFFFFu, outT, nrm, uv ) ) {
+									outNrm = normalize( mat3( inst.n0.xyz, inst.n1.xyz, inst.n2.xyz ) * nrm );
+									outUV = uv;
+									outPrimIdx = pIdx;
+								}
+							}
+						} else if ( bsp + 2 <= 32 ) {
+							bStk[ bsp++ ] = bLF;
+							bStk[ bsp++ ] = bLF + 1u;
+						}
+					}
+				}
+			} else if ( tsp + 2 <= 32 ) {
+				tStk[ tsp++ ] = tLF;
+				tStk[ tsp++ ] = tLF + 1u;
+			}
+		}
+		return ( outPrimIdx != 0xFFFFFFFFu );
+	}
 	if ( meta.z == 0u ) return false;
 	uint stack[ 32 ];
 	int sp = 0;
@@ -365,7 +485,7 @@ bool traceSceneClosest( vec3 roWorld, vec3 rdWorld, uint skirtMode, out float ou
 				float candT = ( isSkirt && skirtMode == 1u ) ? 1e20 : outT;
 				vec3 nrm = vec3( 0.0 );
 				vec2 uv = vec2( 0.0 );
-				bool ok = ( pType == 0u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, vec3( 0.0, 1.0, 0.0 ), -2.0, candT, nrm ) : ( pType == 1u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, candT, nrm ) : ( pType == 3u ) ? intersectCylinder( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, candT, nrm ) : ( pType == 4u || pType == 6u ) ? intersectQuad( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, pr.p2.xyz, isRoom, pType == 6u, gId, ( m >> 16u ) & 0xFFFFu, pr.p2.w, candT, nrm, uv ) : intersectDisk( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, pr.p1.w, isRoom, candT, nrm );
+				bool ok = ( pType == 0u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, vec3( 0.0, 1.0, 0.0 ), -2.0, candT, nrm ) : ( pType == 1u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, candT, nrm ) : ( pType == 7u ) ? intersectTriangleMasked( ro, rd, pr.p0, pr.p1, pr.p2, gId, ( m >> 16u ) & 0xFFFFu, candT, nrm, uv ) : ( pType == 3u ) ? intersectCylinder( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, candT, nrm ) : ( pType == 4u || pType == 6u ) ? intersectQuad( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, pr.p2.xyz, isRoom, pType == 6u, gId, ( m >> 16u ) & 0xFFFFu, pr.p2.w, candT, nrm, uv ) : intersectDisk( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, pr.p1.w, isRoom, candT, nrm );
 				if ( ok ) {
 					vec3 wNrm = isRoom ? nrm : ( lRot * nrm );
 					if ( isSkirt && skirtMode == 1u ) {
@@ -391,6 +511,50 @@ bool traceShadow( vec3 roWorld, vec3 rdWorld, float maxDist, uint skirtMode, uin
 	vec3 roLens = lInv * ( roWorld - lensPivot.xyz ) + lensPivot.xyz, rdLens = lInv * rdWorld;
 	vec3 invW = 1.0 / mix( rdWorld, vec3( 1e-6 ), lessThan( abs( rdWorld ), vec3( 1e-6 ) ) );
 	vec3 invL = 1.0 / mix( rdLens, vec3( 1e-6 ), lessThan( abs( rdLens ), vec3( 1e-6 ) ) );
+	if ( meta.w == 0xFFFFFFFFu ) {
+		uint tStk[ 32 ];
+		int tsp = 0;
+		tStk[ tsp++ ] = 0u;
+		while ( tsp > 0 ) {
+			bvhNode_t tn = tlasNodes[ tStk[ --tsp ] ];
+			if ( !intersectAabb( roWorld, invW, tn.aabbMin.xyz, tn.aabbMax.xyz, maxDist ) ) continue;
+			uint tLF = floatBitsToUint( tn.aabbMin.w ), tCnt = floatBitsToUint( tn.aabbMax.w );
+			if ( tCnt > 0u ) {
+				for ( uint k = 0u; k < tCnt; ++k ) {
+					bvhInst_t inst = tlasInsts[ tLF + k ];
+					vec3 rO = ( inst.invXf * vec4( roWorld, 1.0 ) ).xyz;
+					vec3 rD = ( inst.invXf * vec4( rdWorld, 0.0 ) ).xyz;
+					vec3 invI = 1.0 / mix( rD, vec3( 1e-6 ), lessThan( abs( rD ), vec3( 1e-6 ) ) );
+					uint bNodeOff = floatBitsToUint( inst.n0.w ), bPrimOff = floatBitsToUint( inst.n1.w );
+					uint bStk[ 32 ];
+					int bsp = 0;
+					bStk[ bsp++ ] = 0u;
+					while ( bsp > 0 ) {
+						bvhNode_t bn = nodes[ bNodeOff + bStk[ --bsp ] ];
+						if ( !intersectAabb( rO, invI, bn.aabbMin.xyz, bn.aabbMax.xyz, maxDist ) ) continue;
+						uint bLF = floatBitsToUint( bn.aabbMin.w ), bCnt = floatBitsToUint( bn.aabbMax.w );
+						if ( bCnt > 0u ) {
+							for ( uint j = 0u; j < bCnt; ++j ) {
+								bvhPrim_t pr = prims[ bPrimOff + bLF + j ];
+								uint m = floatBitsToUint( pr.color.w ), gId = ( m >> 4u ) & 0xFFFu;
+								float candT = maxDist;
+								vec3 nrm;
+								vec2 uv;
+								if ( intersectTriangleMasked( rO, rD, pr.p0, pr.p1, pr.p2, gId, ( m >> 16u ) & 0xFFFFu, candT, nrm, uv ) ) return true;
+							}
+						} else if ( bsp + 2 <= 32 ) {
+							bStk[ bsp++ ] = bLF;
+							bStk[ bsp++ ] = bLF + 1u;
+						}
+					}
+				}
+			} else if ( tsp + 2 <= 32 ) {
+				tStk[ tsp++ ] = tLF;
+				tStk[ tsp++ ] = tLF + 1u;
+			}
+		}
+		return false;
+	}
 	if ( meta.z == 0u ) return false;
 	uint stack[ 32 ];
 	int sp = 0;
@@ -411,7 +575,7 @@ bool traceShadow( vec3 roWorld, vec3 rdWorld, float maxDist, uint skirtMode, uin
 				float candT = maxDist;
 				vec3 nrm;
 				vec2 uv;
-				bool ok = ( pType == 0u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, vec3( 0.0, 1.0, 0.0 ), -2.0, candT, nrm ) : ( pType == 1u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, candT, nrm ) : ( pType == 3u ) ? intersectCylinder( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, candT, nrm ) : ( pType == 4u || pType == 6u ) ? intersectQuad( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, pr.p2.xyz, isRoom, false, gId, 0xFFFFu, 0.0, candT, nrm, uv ) : intersectDisk( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, pr.p1.w, isRoom, candT, nrm );
+				bool ok = ( pType == 0u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, vec3( 0.0, 1.0, 0.0 ), -2.0, candT, nrm ) : ( pType == 1u ) ? intersectSphericalCap( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, candT, nrm ) : ( pType == 7u ) ? intersectTriangleMasked( ro, rd, pr.p0, pr.p1, pr.p2, gId, ( m >> 16u ) & 0xFFFFu, candT, nrm, uv ) : ( pType == 3u ) ? intersectCylinder( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, candT, nrm ) : ( pType == 4u || pType == 6u ) ? intersectQuad( ro, rd, pr.p0.xyz, pr.p0.w, pr.p1.xyz, pr.p1.w, pr.p2.xyz, isRoom, false, gId, 0xFFFFu, 0.0, candT, nrm, uv ) : intersectDisk( ro, rd, pr.p0.xyz, pr.p1.xyz, pr.p0.w, pr.p1.w, isRoom, candT, nrm );
 				if ( ok ) return true;
 			}
 		} else if ( sp + 2 <= 32 ) {
@@ -450,8 +614,8 @@ void main() {
 			bvhPrim_t pr = prims[ pIdx ];
 			uint m = floatBitsToUint( pr.color.w ), pType = m & 0xFu, gId = ( m >> 4u ) & 0xFFFu, tId = ( m >> 16u ) & 0xFFFFu;
 			vec3 hitPos = ro + rd * hitT;
-			float sTh0 = radians( clamp( uintBitsToFloat( wallTexMeta.x ), 1.0, 89.0 ) ), sPh0 = radians( uintBitsToFloat( wallTexMeta.w ) );
-			vec3 skyDir = normalize( vec3( sin( sTh0 ) * cos( sPh0 ), cos( sTh0 ), sin( sTh0 ) * sin( sPh0 ) ) );
+			// sun0
+			vec3 skyDir = getSunDirection();
 			float ndlSky = max( 0.0, dot( nrm, skyDir ) );
 			float shSky = traceShadow( hitPos + nrm * 0.4, skyDir, 900.0, modeMeta.x, 3300u ) ? 0.25 : 1.0;
 			vec3 hVec = normalize( skyDir - rd );
@@ -459,7 +623,10 @@ void main() {
 				col = vec3( 1.25, 1.32, 1.45 );
 			else if ( gId >= 3720u && gId < 3730u )
 				col = vec3( 2.2, 1.1, 0.35 );
-			else if ( gId >= 3800u ) {
+			else if ( gId >= 3900u && gId <= 3904u ) {
+				vec3 alb = ( tId != 0xFFFFu ) ? sampleBindless( tId, SAMPLER_LINEAR_REPEAT, uv ).rgb * pr.color.rgb : pr.color.rgb;
+				col = alb * ( vec3( 0.14, 0.16, 0.22 ) + vec3( 0.72, 0.82, 1.05 ) * ndlSky * shSky );
+			} else if ( gId >= 3800u ) {
 				vec3 wAlb = matWood( hitPos * 0.024 ) * 0.68;
 				col = wAlb * ( vec3( 0.14, 0.16, 0.22 ) + vec3( 0.72, 0.82, 1.05 ) * ndlSky * shSky );
 			} else if ( gId >= 3000u ) {
@@ -478,7 +645,8 @@ void main() {
 		if ( ghost > 0.0 ) col = mix( col, vec3( 0.45, 0.52, 0.65 ) * ghost, 0.28 );
 	} else {
 		float lambdaNm = mix( 400.0, 740.0, rFloat() ), invL2 = 1.0 / ( ( lambdaNm * 0.001 ) * ( lambdaNm * 0.001 ) );
-		vec3 thru = wl_rgb( lambdaNm ) * 3.25;
+		vec3 specRgbWeight = wl_rgb( lambdaNm ) * 3.25;
+		float thru = 1.0;
 		bool validLensRay = true;
 		if ( wallTexMeta.z == 1u ) {
 			vec2 filmUV = ( vec2( px ) + 0.5 + jit ) / res - 0.5;
@@ -514,21 +682,50 @@ void main() {
 					vec3 sensorPt = vec3( filmPt.x, filmPt.y, lensDesc.totalSystemThickness );
 					float cosTheta = normalize( rearPt - sensorPt ).z;
 					float cos4 = cosTheta * cosTheta * cosTheta * cosTheta;
-					float boxArea = max( 0.0, pb.y - pb.x ) * max( 0.0, pb.w - pb.z ) * 0.25;
-					thru *= boxArea * cos4 * 2.2;
+					float corr0 = pupilCorr[ b0 >> 2 ][ b0 & 3 ];
+					float corr1 = pupilCorr[ b1 >> 2 ][ b1 & 3 ];
+					float corr = mix( corr0, corr1, fb );
+					float boxArea = max( 0.0, pb.y - pb.x ) * max( 0.0, pb.w - pb.z ) * 0.25 * corr;
+					specRgbWeight *= boxArea * cos4;
+
 					validLensRay = traceSensorToWorld( filmPt, pupilNorm, invL2, ro, rd );
 				}
 			}
 		}
 		if ( validLensRay ) {
 			int diffuseBounces = 0;
+			const float fogSigmaT = 0.00055;
+			const float fogAlbedo = 0.88;
+			const float fogDiameterUm = 12.0;
 			for ( int step = 0; step < 64; ++step ) {
-				if ( !traceSceneClosest( ro, rd, modeMeta.x, hitT, nrm, uv, pIdx, ghost ) ) {
+				bool hitGeo = traceSceneClosest( ro, rd, modeMeta.x, hitT, nrm, uv, pIdx, ghost );
+				float maxSeg = hitGeo ? hitT : 950.0;
+				float tScatter = -log( max( 1e-6, 1.0 - rFloat() ) ) / fogSigmaT;
+				if ( modeMeta.x == 0u && tScatter < maxSeg && ( step > 0 || wallTexMeta.z == 1u ) ) {
+					vec3 sPos = ro + rd * tScatter;
+					vec3 sCtr = 0.5 * ( sceneMin.xyz + sceneMax.xyz );
+					vec3 sHalf = max( vec3( 50.0 ), 0.5 * ( sceneMax.xyz - sceneMin.xyz ) ) * vec3( 2.0, 4.0, 2.0 );
+					if ( all( lessThanEqual( abs( sPos - sCtr ), sHalf ) ) ) {
+						thru *= fogAlbedo;
+						float spreadRad = radians( clamp( uintBitsToFloat( wallTexMeta.y ), 0.05, 25.0 ) );
+						vec3 sunDir = normalize( getSunDirection() + randomUnitVector() * sin( spreadRad ) );
+						if ( !traceShadow( sPos, sunDir, 1200.0, modeMeta.x, 0xFFFFu ) ) {
+							float phSun = evalApproxMie( dot( rd, sunDir ), fogDiameterUm );
+							col += specRgbWeight * ( thru * phSun * evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 8.5 * max( 0.0, lensPivot.w ) * 2.2 );
+						}
+						rd = sampleApproxMieDirection( rd, fogDiameterUm, rFloat(), rFloat(), rFloat() );
+						ro = sPos;
+						if ( ++diffuseBounces >= 4 ) break;
+						continue;
+					}
+				}
+				if ( !hitGeo ) {
 					if ( step > 0 ) {
-						float eR = radians( clamp( uintBitsToFloat( wallTexMeta.x ), 5.0, 89.0 ) );
-						vec3 bSun = normalize( vec3( cos( eR ) * 0.61, sin( eR ), -cos( eR ) * 0.79 ) );
+						// sun1
+						vec3 bSun = getSunDirection();
 						float sunAmt = pow( max( 0.0, dot( rd, bSun ) ), 64.0 );
-						col += thru * ( vec3( 0.52, 0.58, 0.96 ) + vec3( 14.0, 12.5, 10.5 ) * sunAmt );
+						float skySpec = evalRgb2Spec( vec3( 0.52, 0.58, 0.96 ), lambdaNm ) + evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 7.5 * max( 0.0, lensPivot.w ) * sunAmt;
+						col += specRgbWeight * ( thru * skySpec );
 					}
 					break;
 				}
@@ -537,7 +734,7 @@ void main() {
 				uint m = floatBitsToUint( pr.color.w ), pType = m & 0xFu, gId = ( m >> 4u ) & 0xFFFu, tId = ( m >> 16u ) & 0xFFFFu;
 				vec3 hitPos = ro + rd * hitT;
 				if ( gId == 3300u ) {
-					col += thru * vec3( 2.8, 3.4, 4.6 );
+					col += specRgbWeight * ( thru * evalRgb2Spec( vec3( 0.60, 0.74, 0.98 ), lambdaNm ) * 4.6 );
 					break;
 				}
 				if ( gId >= 3000u ) {
@@ -546,8 +743,35 @@ void main() {
 					if ( pType == 6u )
 						evalProceduralPomMaterial( hitPos, uv, pr.color.rgb, gId, tId, alb, emi, rough, spec );
 					else if ( gId >= 3720u && gId < 3730u ) {
-						col += thru * vec3( 18.0, 7.5, 1.6 );
+						col += specRgbWeight * ( thru * evalRgb2Spec( vec3( 1.0, 0.42, 0.09 ), lambdaNm ) * 18.0 );
 						break;
+					} else if ( gId == 3904u && modeMeta.x == 0u ) {
+						vec3 ffW = ( dot( rd, nrm ) < 0.0 ) ? nrm : -nrm;
+						float n1 = ( dot( rd, nrm ) < 0.0 ) ? 1.0 : 1.333, n2 = ( dot( rd, nrm ) < 0.0 ) ? 1.333 : 1.0;
+						float eta = n1 / n2, cI = clamp( -dot( rd, ffW ), 0.0, 1.0 ), sT2 = eta * eta * max( 0.0, 1.0 - cI * cI );
+						float fr = 0.02 + 0.98 * pow( 1.0 - cI, 5.0 );
+						thru *= evalRgb2Spec( vec3( 0.86, 0.95, 0.93 ), lambdaNm );
+						rd = ( sT2 >= 1.0 || rFloat() < fr ) ? reflect( rd, ffW ) : normalize( eta * rd + ( eta * cI - sqrt( 1.0 - sT2 ) ) * ffW );
+						ro = hitPos + rd * 0.05;
+						continue;
+					} else if ( gId >= 3900u && gId <= 3903u ) {
+						alb = ( tId != 0xFFFFu ) ? sampleBindless( tId, SAMPLER_LINEAR_REPEAT, uv ).rgb * pr.color.rgb : pr.color.rgb;
+						rough = 0.72;
+						spec = 0.05;
+						if ( gId == 3903u ) {
+							vec3 sunD = getSunDirection();
+							float backSun = max( 0.0, dot( -nrm, sunD ) );
+							if ( backSun > 0.0 && !traceShadow( hitPos - nrm * 0.35, sunD, 1200.0, modeMeta.x, 0xFFFFu ) ) {
+								float albSpecLeaf = evalRgb2Spec( alb, lambdaNm );
+								col += specRgbWeight * ( thru * albSpecLeaf * backSun * 0.45 * evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 8.5 * max( 0.0, lensPivot.w ) );
+							}
+							if ( modeMeta.x == 0u && rFloat() < 0.45 ) {
+								thru *= evalRgb2Spec( alb, lambdaNm ) * 0.65;
+								rd = cosWeightedRandomHemisphereDirection( -nrm );
+								ro = hitPos - nrm * 0.25;
+								continue;
+							}
+						}
 					} else if ( gId >= 3800u ) {
 						alb = matWood( hitPos * 0.024 ) * 0.68;
 						rough = 0.52;
@@ -557,7 +781,7 @@ void main() {
 						rough = 0.28;
 						spec = 0.42;
 					}
-					col += thru * emi;
+					col += specRgbWeight * ( thru * evalRgb2Spec( clamp( emi / 16.0, 0.0, 1.0 ), lambdaNm ) * 16.0 );
 					if ( gId != 3100u ) {
 						vec2 stgUV = vec2( rFloat(), rFloat() ) - 0.5;
 						float stgLum = ( n31( vec3( ( stgUV + 0.5 ) * vec2( 10.0, 7.2 ), 4.2 ) ) >= 0.50 ) ? 1.0 : 0.0;
@@ -569,18 +793,26 @@ void main() {
 						float stgFacing = max( 0.0, -toStg.z );
 						if ( stgLum > 0.5 && ndlStg > 0.0 && stgFacing > 0.0 && !traceShadow( hitPos + nrm * 0.35, toStg, distStg - 1.5, modeMeta.x, 3100u ) ) {
 							float attStg = ( 335.0 * 240.0 * stgFacing ) / max( 400.0, distStg * distStg );
-							col += thru * alb * ( ndlStg * 0.3183 ) * vec3( 16.0 ) * attStg;
+							float albSpec = evalRgb2Spec( alb, lambdaNm );
+							col += specRgbWeight * ( thru * albSpec * ( ndlStg * 0.3183 ) * 16.0 * attStg );
 						}
 					}
-					float elevRad = radians( clamp( uintBitsToFloat( wallTexMeta.x ), 5.0, 89.0 ) );
+					// sun2
 					float spreadRad = radians( clamp( uintBitsToFloat( wallTexMeta.y ), 0.05, 25.0 ) );
-					vec3 baseSun = normalize( vec3( cos( elevRad ) * 0.61, sin( elevRad ), -cos( elevRad ) * 0.79 ) );
+					vec3 baseSun = getSunDirection();
 					vec3 sunDir = normalize( baseSun + randomUnitVector() * sin( spreadRad ) );
 					float ndlS = max( 0.0, dot( nrm, sunDir ) );
 					if ( ndlS > 0.0 && !traceShadow( hitPos + nrm * 0.65, sunDir, 1200.0, modeMeta.x, 0xFFFFu ) ) {
 						vec3 hVecS = normalize( sunDir - rd );
 						float specS = pow( max( 0.0, dot( nrm, hVecS ) ), mix( 140.0, 8.0, rough * rough ) ) * spec * mix( 4.0, 0.3, rough );
-						col += thru * ( alb * ndlS * 0.3183 + vec3( specS ) ) * vec3( 17.5, 15.5, 12.2 );
+						float albSpecS = evalRgb2Spec( alb, lambdaNm );
+						col += specRgbWeight * ( thru * ( albSpecS * ndlS * 0.3183 + specS ) * evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 8.5 * max( 0.0, lensPivot.w ) );
+					}
+					if ( modeMeta.x == 1u ) {
+						float albSpecAmb = evalRgb2Spec( alb, lambdaNm );
+						float skyVis = 0.25 + 0.75 * max( 0.0, nrm.y );
+						col += specRgbWeight * ( thru * albSpecAmb * skyVis * evalRgb2Spec( vec3( 0.52, 0.58, 0.96 ), lambdaNm ) * 0.55 );
+						break;
 					}
 					if ( ++diffuseBounces >= 3 ) break;
 					float fres = spec + ( 1.0 - spec ) * pow( 1.0 - clamp( -dot( rd, nrm ), 0.0, 1.0 ), 5.0 ) * ( 1.0 - rough );
@@ -588,14 +820,14 @@ void main() {
 						thru *= mix( 0.90, 0.35, rough );
 						rd = normalize( reflect( rd, nrm ) + cosWeightedRandomHemisphereDirection( nrm ) * ( rough * rough ) );
 					} else {
-						thru *= alb * 0.46;
+						thru *= evalRgb2Spec( alb, lambdaNm ) * 0.46;
 						rd = cosWeightedRandomHemisphereDirection( nrm );
 					}
 					ro = hitPos + nrm * 0.25;
 					continue;
 				}
 				if ( gId >= 2000u ) {
-					col += thru * vec3( 0.42, 0.44, 0.48 ) * ( 0.45 + 0.55 * abs( dot( nrm, rd ) ) );
+					col += specRgbWeight * ( thru * evalRgb2Spec( vec3( 0.42, 0.44, 0.48 ), lambdaNm ) * ( 0.45 + 0.55 * abs( dot( nrm, rd ) ) ) );
 					break;
 				}
 				float nFront = pr.p2.x + pr.p2.y * invL2, nBack = pr.p2.z + pr.p2.w * invL2;
@@ -620,14 +852,15 @@ void main() {
 			}
 		}
 	}
-	vec3 x = col * max( 0.05, lensPivot.w );
-	vec3 resolved = clamp( ( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 ), 0.0, 1.0 );
+	vec3 linAccum = col;
 	if ( modeMeta.y == 1u ) {
 		vec4 prev = ( tileSample == 0u ) ? vec4( 0.0 ) : imageLoad( accumImg, px );
 		float wAvg = 1.0 / float( tileSample + 1u );
-		resolved = mix( prev.rgb, resolved, wAvg );
+		linAccum = mix( prev.rgb, col, wAvg );
 		float avgDepth = ( primaryDepth >= 0.0 ) ? ( ( prev.a > 0.0 && tileSample > 0u ) ? mix( prev.a, primaryDepth, wAvg ) : primaryDepth ) : ( ( tileSample == 0u ) ? 0.0 : prev.a );
-		imageStore( accumImg, px, vec4( resolved, avgDepth ) );
+		imageStore( accumImg, px, vec4( linAccum, avgDepth ) );
 	}
+	vec3 x = max( vec3( 0.0 ), linAccum );
+	vec3 resolved = clamp( ( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 ), 0.0, 1.0 );
 	imageStore( outImg, px, vec4( resolved, 1.0 ) );
 }
