@@ -96,9 +96,10 @@ struct viewer3dMode_t {
 	float tileBudgetMs = 8.0f;
 	VkQueryPool tsPool = VK_NULL_HANDLE;
 	bool tsValid = false;
-	allocatedBuffer_t tileBuf{};
+	allocatedBuffer_t tileBuf[ FRAME_OVERLAP ]{};
+	uint32_t ringSlot = 0u;
 	uint32_t tileCap = 0u;
-	allocatedBuffer_t ubo{};
+	allocatedBuffer_t ubo[ FRAME_OVERLAP ]{};
 	allocatedBuffer_t lutParamUbo{};
 	allocatedBuffer_t lutOutSsbo{};
 	allocatedBuffer_t depthPickStage{};
@@ -161,7 +162,8 @@ struct viewer3dMode_t {
 		drawImg = targetImg;
 		lens = &sharedLens;
 		bvh.init( &ctx, 64 );
-		ubo = vkCtx->createBuffer( sizeof( view3dUbo_t ), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Lens3dViewUBO" );
+		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s )
+			ubo[ s ] = vkCtx->createBuffer( sizeof( view3dUbo_t ), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Lens3dViewUBO" );
 		lutParamUbo = vkCtx->createBuffer( sizeof( glm::vec4 ) * 2 + sizeof( gpuInterfaceDescription_t ) * 32, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Lens3dLutParam" );
 		lutOutSsbo = vkCtx->createBuffer( sizeof( glm::vec4 ) * 320, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Lens3dLutOut" );
 		depthPickStage = vkCtx->createBuffer( 32, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "Lens3dDepthPick" );
@@ -181,7 +183,8 @@ struct viewer3dMode_t {
 				std::memset( rgb2SpecBuf.info.pMappedData, 0, 32 );
 			}
 		}
-		tileBuf = vkCtx->createBuffer( 65536 * sizeof( glm::uvec4 ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Lens3dTiles" );
+		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s )
+			tileBuf[ s ] = vkCtx->createBuffer( 65536 * sizeof( glm::uvec4 ), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VMA_MEMORY_USAGE_CPU_TO_GPU, "Lens3dTiles" );
 		VkQueryPoolCreateInfo qpi{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO };
 		qpi.queryType = VK_QUERY_TYPE_TIMESTAMP;
 		qpi.queryCount = 2;
@@ -290,7 +293,7 @@ struct viewer3dMode_t {
 		const int rx = lx + lw + 18, ry = ly, rw = 220, rh = 220;
 		mgr.pushQuad( float( lx ), float( ly ), float( lw ), float( lh ), { 0.04f, 0.05f, 0.08f, 1.0f }, 2u, w->basePickId + 1u );
 		mgr.pushQuad( float( rx ), float( ry ), float( rw ), float( rh ), { 0.04f, 0.05f, 0.08f, 1.0f }, 2u, w->basePickId + 2u );
-		const auto* uboPtr = reinterpret_cast< const view3dUbo_t* >( ubo.info.pMappedData );
+		const auto* uboPtr = reinterpret_cast< const view3dUbo_t* >( ubo[ ringSlot ].info.pMappedData );
 		if ( uboPtr ) {
 			for ( int b = 0; b < 256; b += 2 ) {
 				const glm::vec4 pb = uboPtr->pupilBounds[ b ];
@@ -526,7 +529,7 @@ struct viewer3dMode_t {
 		lCfg.dispatch = []( VkCommandBuffer c ) { vkCmdDispatch( c, 256u, 1u, 1u ); };
 		pipes->add( lCfg );
 		computeConfig_t cfg{ "Lens3dBvhView", PROJECT_ROOT_DIR "/projects/LensUtil/shaders/lens3d.comp" };
-		cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( drawImg ); } }, { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( bvh.activeNodeBuffer() ); } }, { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( bvh.activePrimBuffer() ); } }, { 3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sizeof( view3dUbo_t ), 0, [ this ]() { return resource_t( ubo.buffer ); } }, { 4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &accumImg ); } }, { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16384 * sizeof( glm::uvec4 ), 0, [ this ]() { return resource_t( tileBuf.buffer ); } }, { 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( bvh.isTlas ? bvh.tlasNodeBuf.buffer : bvh.activeNodeBuffer() ); } }, { 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( bvh.isTlas ? bvh.tlasInstBuf.buffer : bvh.activePrimBuffer() ); } }, { 8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( rgb2SpecBuf.buffer ); } } };
+		cfg.descriptors = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( drawImg ); } }, { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( bvh.activeNodeBuffer() ); } }, { 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( bvh.activePrimBuffer() ); } }, { 3, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sizeof( view3dUbo_t ), 0, [ this ]() { return resource_t( ubo[ ringSlot ].buffer ); } }, { 4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, VK_NULL_HANDLE, [ this ]() { return resource_t( &accumImg ); } }, { 5, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( tileBuf[ ringSlot ].buffer ); } }, { 6, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( bvh.isTlas ? bvh.tlasNodeBuf.buffer : bvh.activeNodeBuffer() ); } }, { 7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, 0, [ this ]() { return resource_t( bvh.isTlas ? bvh.tlasInstBuf.buffer : bvh.activePrimBuffer() ); } }, { 8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_WHOLE_SIZE, 0, [ this ]() { return resource_t( rgb2SpecBuf.buffer ); } } };
 		pipes->add( cfg );
 		if ( depthImg ) {
 			rasterConfig_t dCfg{};
@@ -624,7 +627,8 @@ struct viewer3dMode_t {
 
 	void render( VkCommandBuffer cmd, VkDevice dev, descriptorAllocator_t& alloc, VkExtent2D ext, uint32_t seed, uint32_t frame ) {
 		PROFILE_SCOPE( "viewer3d::render" );
-		if ( !ubo.info.pMappedData ) return;
+		ringSlot = uint32_t( vkCtx ? ( vkCtx->frameNumber % FRAME_OVERLAP ) : 0u );
+		if ( !ubo[ ringSlot ].info.pMappedData ) return;
 		VkExtent2D targetAccumExt = ( animRendering && lensSimMode ) ? VkExtent2D{ uint32_t( animOutW ), uint32_t( animOutH ) } : ext;
 		ensureAccumImage( targetAccumExt );
 		VkExtent2D accumExt{ accumImg.extent.width, accumImg.extent.height };
@@ -786,7 +790,7 @@ struct viewer3dMode_t {
 		glm::vec3 sMax = ( lensSimMode && lastSceneMode == 1 && gltfLandscape.loaded ) ? gltfLandscape.worldMax : glm::vec3( 460.0f, 290.0f, 485.0f );
 		data.sceneMin = glm::vec4( sMin, 0.0f );
 		data.sceneMax = glm::vec4( sMax, 0.0f );
-		std::memcpy( ubo.info.pMappedData, &data, sizeof( data ) );
+		std::memcpy( ubo[ ringSlot ].info.pMappedData, &data, sizeof( data ) );
 		if ( tsValid && tsPool != VK_NULL_HANDLE ) {
 			uint64_t ts[ 2 ] = { 0, 0 };
 			if ( vkGetQueryPoolResults( dev, tsPool, 0, 2, sizeof( ts ), ts, sizeof( uint64_t ), VK_QUERY_RESULT_64_BIT ) == VK_SUCCESS && ts[ 1 ] > ts[ 0 ] ) {
@@ -799,8 +803,8 @@ struct viewer3dMode_t {
 			}
 		}
 		uint32_t batchCount = ( renderMode == 1 && !tileList.empty() ) ? std::min< uint32_t >( tilesPerBatch, uint32_t( tileList.size() ) ) : 0u;
-		if ( batchCount > 0u && tileBuf.info.pMappedData ) {
-			auto* dst = reinterpret_cast< glm::uvec4* >( tileBuf.info.pMappedData );
+		if ( batchCount > 0u && tileBuf[ ringSlot ].info.pMappedData ) {
+			auto* dst = reinterpret_cast< glm::uvec4* >( tileBuf[ ringSlot ].info.pMappedData );
 			for ( uint32_t b = 0; b < batchCount; ++b ) {
 				uint32_t idx = ( tileOffset + b ) % uint32_t( tileList.size() );
 				uint32_t tFlat = ( tileList[ idx ].y / tileSize ) * tilesW + ( tileList[ idx ].x / tileSize );
@@ -897,10 +901,11 @@ struct viewer3dMode_t {
 			vkDestroyQueryPool( vkCtx->device, tsPool, nullptr );
 			tsPool = VK_NULL_HANDLE;
 		}
-		if ( vkCtx && tileBuf.buffer != VK_NULL_HANDLE ) {
-			vkCtx->destroyBuffer( tileBuf );
-			tileBuf = {};
-		}
+		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s )
+			if ( vkCtx && tileBuf[ s ].buffer != VK_NULL_HANDLE ) {
+				vkCtx->destroyBuffer( tileBuf[ s ] );
+				tileBuf[ s ] = {};
+			}
 		if ( vkCtx && lutParamUbo.buffer != VK_NULL_HANDLE ) {
 			vkCtx->destroyBuffer( lutParamUbo );
 			lutParamUbo = {};
@@ -922,10 +927,11 @@ struct viewer3dMode_t {
 			vkCtx->destroyBuffer( lutOutSsbo );
 			lutOutSsbo = {};
 		}
-		if ( vkCtx && ubo.buffer != VK_NULL_HANDLE ) {
-			vkCtx->destroyBuffer( ubo );
-			ubo = {};
-		}
+		for ( uint32_t s = 0; s < FRAME_OVERLAP; ++s )
+			if ( vkCtx && ubo[ s ].buffer != VK_NULL_HANDLE ) {
+				vkCtx->destroyBuffer( ubo[ s ] );
+				ubo[ s ] = {};
+			}
 	}
 };
 
