@@ -867,6 +867,7 @@ struct engineBase_t {
 			if ( profileFramePending || oneshotMode ) {
 				profileFramePending = false;
 				profileFrameActive = true;
+				profiler.captureOnce = true;
 				cui::profiler_t::instance().reset();
 			}
 			int frameProfId = profileFrameActive ? cui::profiler_t::instance().begin( "Frame Total" ) : -1;
@@ -904,6 +905,12 @@ struct engineBase_t {
 			onUpdate( dt );
 			if ( !resizePending && !window.isMinimized() && window.getSize().x > 0 && window.getSize().y > 0 ) drawFrame();
 			if ( frameProfId >= 0 ) {
+				vkQueueWaitIdle( vkCtx.graphicsQueue );
+				profiler.gatherSlot( profiler.activeSlot );
+				profiler.captureOnce = false;
+				size_t lastFi = ( profiler.writeIdx + gpuProfiler_t::HISTORY_LEN - 1 ) % gpuProfiler_t::HISTORY_LEN;
+				for ( const auto& t : profiler.gpuFrames[ lastFi ].tasks )
+					VIOLET_LOG( "  [GPU] {:<24} : {:6.2f} ms", t.name, ( t.endTime - t.startTime ) * 1000.0 );
 				double ms = std::chrono::duration< double, std::milli >( cui::profiler_t::clock_t::now() - frameT0 ).count();
 				cui::profiler_t::instance().end( frameProfId, ms );
 				cui::profiler_t::instance().dumpTree( oneshotMode ? "Oneshot Frame Call Hierarchy" : "Frame Call Hierarchy" );

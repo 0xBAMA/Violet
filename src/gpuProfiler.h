@@ -39,6 +39,7 @@ struct gpuProfiler_t {
 	clock_t::time_point frameCpuT0{};
 	uint32_t activeSlot = 0;
 	bool visible = false;
+	bool captureOnce = false;
 	bool paused = false;
 
 	struct frameRecord_t {
@@ -94,7 +95,7 @@ struct gpuProfiler_t {
 		if ( pools[ activeSlot ] != VK_NULL_HANDLE ) vkCmdResetQueryPool( cmd, pools[ activeSlot ], 0, MAX_QUERIES );
 	}
 	int beginPass( VkCommandBuffer cmd, const std::string& label ) {
-		if ( !visible || paused || pools[ activeSlot ] == VK_NULL_HANDLE || queryCount[ activeSlot ] + 2 > MAX_QUERIES ) return -1;
+		if ( ( !visible && !captureOnce ) || paused || pools[ activeSlot ] == VK_NULL_HANDLE || queryCount[ activeSlot ] + 2 > MAX_QUERIES ) return -1;
 		uint32_t q = queryCount[ activeSlot ];
 		queryCount[ activeSlot ] += 2;
 		vkCmdWriteTimestamp2( cmd, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, pools[ activeSlot ], q );
