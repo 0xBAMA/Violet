@@ -697,26 +697,35 @@ void main() {
 			const float fogSigmaT = 0.00055;
 			const float fogAlbedo = 0.88;
 			const float fogDiameterUm = 12.0;
-			for ( int step = 0; step < 64; ++step ) {
+			vec3 sCtr = 0.5 * ( sceneMin.xyz + sceneMax.xyz );
+			vec3 sHalf = max( vec3( 50.0 ), 0.5 * ( sceneMax.xyz - sceneMin.xyz ) ) * vec3( 2.0, 4.0, 2.0 );
+			vec3 fMin = sCtr - sHalf, fMax = sCtr + sHalf;
+			for ( int step = 0; step < 32; ++step ) {
 				bool hitGeo = traceSceneClosest( ro, rd, modeMeta.x, hitT, nrm, uv, pIdx, ghost );
-				float maxSeg = hitGeo ? hitT : 950.0;
-				float tScatter = -log( max( 1e-6, 1.0 - rFloat() ) ) / fogSigmaT;
-				if ( modeMeta.x == 0u && tScatter < maxSeg && ( step > 0 || wallTexMeta.z == 1u ) ) {
-					vec3 sPos = ro + rd * tScatter;
-					vec3 sCtr = 0.5 * ( sceneMin.xyz + sceneMax.xyz );
-					vec3 sHalf = max( vec3( 50.0 ), 0.5 * ( sceneMax.xyz - sceneMin.xyz ) ) * vec3( 2.0, 4.0, 2.0 );
-					if ( all( lessThanEqual( abs( sPos - sCtr ), sHalf ) ) ) {
-						thru *= fogAlbedo;
-						float spreadRad = radians( clamp( uintBitsToFloat( wallTexMeta.y ), 0.05, 25.0 ) );
-						vec3 sunDir = normalize( getSunDirection() + randomUnitVector() * sin( spreadRad ) );
-						if ( !traceShadow( sPos, sunDir, 1200.0, modeMeta.x, 0xFFFFu ) ) {
+				float maxSeg = hitGeo ? hitT : 1600.0;
+				if ( modeMeta.x == 0u && ( step > 0 || wallTexMeta.z == 1u ) ) {
+					vec3 invD = 1.0 / mix( rd, vec3( 1e-6 ), lessThan( abs( rd ), vec3( 1e-6 ) ) );
+					vec3 t0 = ( fMin - ro ) * invD, t1 = ( fMax - ro ) * invD;
+					float tFog0 = max( 0.0, max( max( min( t0.x, t1.x ), min( t0.y, t1.y ) ), min( t0.z, t1.z ) ) );
+					float tFog1 = min( maxSeg, min( min( max( t0.x, t1.x ), max( t0.y, t1.y ) ), max( t0.z, t1.z ) ) );
+					if ( tFog1 > tFog0 ) {
+						float tScatter = tFog0 - log( max( 1e-6, 1.0 - rFloat() ) ) / fogSigmaT;
+						if ( tScatter < tFog1 ) {
+							vec3 sPos = ro + rd * tScatter;
+							thru *= fogAlbedo;
+							float spreadRad = radians( clamp( uintBitsToFloat( wallTexMeta.y ), 0.05, 25.0 ) );
+							vec3 sunDir = normalize( getSunDirection() + randomUnitVector() * sin( spreadRad ) );
 							float phSun = evalApproxMie( dot( rd, sunDir ), fogDiameterUm );
-							col += specRgbWeight * ( thru * phSun * evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 8.5 * max( 0.0, lensPivot.w ) * 2.2 );
+							bool inShadow = ( diffuseBounces == 0 ) ? traceShadow( sPos, sunDir, 1200.0, modeMeta.x, 0xFFFFu ) : false;
+							if ( !inShadow ) {
+								float multiAtten = ( diffuseBounces == 0 ) ? 1.0 : 0.45;
+								col += specRgbWeight * ( thru * phSun * multiAtten * evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 8.5 * max( 0.0, lensPivot.w ) * 2.2 );
+							}
+							rd = sampleApproxMieDirection( rd, fogDiameterUm, rFloat(), rFloat(), rFloat() );
+							ro = sPos;
+							if ( ++diffuseBounces >= 3 ) break;
+							continue;
 						}
-						rd = sampleApproxMieDirection( rd, fogDiameterUm, rFloat(), rFloat(), rFloat() );
-						ro = sPos;
-						if ( ++diffuseBounces >= 4 ) break;
-						continue;
 					}
 				}
 				if ( !hitGeo ) {
