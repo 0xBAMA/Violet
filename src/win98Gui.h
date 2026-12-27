@@ -389,7 +389,7 @@ struct win98Manager_t {
 		}
 		if ( dragWin >= 0 && lmb == KEYSTATE_ON ) {
 			windows[ dragWin ].x = std::clamp( mp.x - dragOff.x, 0, std::max( 0, int( ext.width ) - 80 ) );
-			windows[ dragWin ].y = std::clamp( mp.y - dragOff.y, 0, std::max( 0, int( ext.height ) - 30 ) );
+			windows[ dragWin ].y = std::clamp( mp.y - dragOff.y, -windows[ dragWin ].h + 24, std::max( 0, int( ext.height ) - 30 ) );
 			return;
 		}
 		if ( lmb == KEYSTATE_RISING ) {
