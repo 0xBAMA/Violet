@@ -54,6 +54,8 @@ struct viewer3dMode_t {
 	int lastLutAnimFrame = -1;
 	int animSampleIdx = 0;
 	int animTotalFrames = 60;
+	int animOutW = 1280;
+	int animOutH = 720;
 	int animSamplesPerFrame = 16;
 	float animShutter = 0.5f;
 	std::filesystem::path animOutDir;
@@ -236,21 +238,24 @@ struct viewer3dMode_t {
 		sw.elements.push_back( { "chkPupilViz", "Show Exit-Pupil LUT Visualizer", "", win98ElemType_e::CHECKBOX } );
 		sw.elements.push_back( { "sldPupilVizH", "Pupil Inspect Radius (% Diag)", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 50.0f, 0.0f, 100.0f } );
 		sw.elements.push_back( { "btnSim3dHome", "Reset Camera Home", "", win98ElemType_e::BUTTON } );
-		sw.elements.push_back( { "sepAnim", "", "", win98ElemType_e::SEPARATOR } );
-		sw.elements.push_back( { "lblAnimStatus", "Animation Keys: 0", "", win98ElemType_e::LABEL } );
-		sw.elements.push_back( { "btnAnimAddKey", "Add Keyframe", "", win98ElemType_e::BUTTON } );
-		sw.elements.push_back( { "btnAnimClear", "Clear Keyframes", "", win98ElemType_e::BUTTON } );
-		sw.elements.push_back( { "sldAnimFrames", "Anim Total Frames", "", win98ElemType_e::SLIDER_INT, 0, 0, 60.0f, 2.0f, 600.0f, 60 } );
-		sw.elements.push_back( { "sldAnimSpp", "Anim Samples / Frame", "", win98ElemType_e::SLIDER_INT, 0, 0, 16.0f, 1.0f, 256.0f, 16 } );
-		sw.elements.push_back( { "sldAnimShutter", "Shutter Fraction (Motion Blur)", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.5f, 0.0f, 1.0f } );
+		gui->addWindow( std::move( sw ) );
+		win98Window_t aw{ "lensAnim3dWin", "Animation Recorder", 400, 36, 330, 340, false, false, false, false };
+		aw.elements.push_back( { "lblAnimStatus", "Animation Keys: 0", "", win98ElemType_e::LABEL } );
+		aw.elements.push_back( { "btnAnimAddKey", "Add Keyframe", "", win98ElemType_e::BUTTON } );
+		aw.elements.push_back( { "btnAnimClear", "Clear Keyframes", "", win98ElemType_e::BUTTON } );
+		aw.elements.push_back( { "sldAnimWidth", "Anim Output Width (px)", "", win98ElemType_e::SLIDER_INT, 0, 0, 1280.0f, 128.0f, 3840.0f, 1280 } );
+		aw.elements.push_back( { "sldAnimHeight", "Anim Output Height (px)", "", win98ElemType_e::SLIDER_INT, 0, 0, 720.0f, 128.0f, 2160.0f, 720 } );
+		aw.elements.push_back( { "sldAnimFrames", "Anim Total Frames", "", win98ElemType_e::SLIDER_INT, 0, 0, 60.0f, 2.0f, 600.0f, 60 } );
+		aw.elements.push_back( { "sldAnimSpp", "Anim Samples / Frame", "", win98ElemType_e::SLIDER_INT, 0, 0, 16.0f, 1.0f, 256.0f, 16 } );
+		aw.elements.push_back( { "sldAnimShutter", "Shutter Fraction (Motion Blur)", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.5f, 0.0f, 1.0f } );
 		win98Element_t drpTile{ "drpTileSize", "Tile Size (px)", "", win98ElemType_e::DROPDOWN };
 		drpTile.options = { "32 x 32", "64 x 64", "128 x 128", "256 x 256" };
 		drpTile.iVal = 1;
-		sw.elements.push_back( drpTile );
-		sw.elements.push_back( { "sldAnimBudgetMs", "Anim GPU Budget / Frame (ms)", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 28.0f, 8.0f, 80.0f } );
-		sw.elements.push_back( { "btnAnimRender", "Render Animation (PNGs)", "", win98ElemType_e::BUTTON } );
-		gui->addWindow( std::move( sw ) );
-		win98Window_t pw{ "pupilVizWin", "Exit-Pupil LUT Visualizer", 400, 36, 540, 320, false, true, false, true };
+		aw.elements.push_back( drpTile );
+		aw.elements.push_back( { "sldAnimBudgetMs", "Anim GPU Budget / Frame (ms)", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 28.0f, 8.0f, 80.0f } );
+		aw.elements.push_back( { "btnAnimRender", "Render Animation (PNGs)", "", win98ElemType_e::BUTTON } );
+		gui->addWindow( std::move( aw ) );
+		win98Window_t pw{ "pupilVizWin", "Exit-Pupil LUT Visualizer", 745, 36, 540, 320, false, true, false, true };
 		pw.customDraw = [ this ]( win98Manager_t& mgr, textLayer_t* lyr ) { drawPupilViz( mgr, lyr ); };
 		gui->addWindow( std::move( pw ) );
 		gui->bindButton( "lensSim3dWin", "btnSim3dHome", [ this ]() {
@@ -259,18 +264,18 @@ struct viewer3dMode_t {
 			pupilLutDirty = true;
 			resetTiles( drawImg ? drawImg->extent.width : 1280u, drawImg ? drawImg->extent.height : 720u );
 		} );
-		gui->bindButton( "lensSim3dWin", "btnAnimAddKey", [ this ]() {
+		gui->bindButton( "lensAnim3dWin", "btnAnimAddKey", [ this ]() {
 			if ( !gui ) return;
 			keyframes.push_back( { camPos, camOrientation, gui->getFloat( "lensSim3dWin", "sldSim3dSunTheta" ), gui->getFloat( "lensSim3dWin", "sldSim3dSunPhi" ), gui->getFloat( "lensSim3dWin", "sldSim3dFocus" ), gui->getFloat( "lensSim3dWin", "sldMacroScale" ) } );
-			if ( auto* lbl = gui->findElem( "lensSim3dWin", "lblAnimStatus" ) ) lbl->label = fmt::format( "Animation Keys: {}", keyframes.size() );
+			if ( auto* lbl = gui->findElem( "lensAnim3dWin", "lblAnimStatus" ) ) lbl->label = fmt::format( "Animation Keys: {}", keyframes.size() );
 			VIOLET_LOG( "Added keyframe #{} (sun={:.1f}/{:.1f}, focus={:.2f}mm)", keyframes.size(), keyframes.back().sunTheta, keyframes.back().sunPhi, keyframes.back().focusAdjust );
 		} );
-		gui->bindButton( "lensSim3dWin", "btnAnimClear", [ this ]() {
+		gui->bindButton( "lensAnim3dWin", "btnAnimClear", [ this ]() {
 			keyframes.clear();
 			animRendering = false;
-			if ( auto* lbl = gui->findElem( "lensSim3dWin", "lblAnimStatus" ) ) lbl->label = "Animation Keys: 0";
+			if ( auto* lbl = gui->findElem( "lensAnim3dWin", "lblAnimStatus" ) ) lbl->label = "Animation Keys: 0";
 		} );
-		gui->bindButton( "lensSim3dWin", "btnAnimRender", [ this ]() { startAnimationRender(); } );
+		gui->bindButton( "lensAnim3dWin", "btnAnimRender", [ this ]() { startAnimationRender(); } );
 	}
 
 	void drawPupilViz( win98Manager_t& mgr, textLayer_t* lyr ) {
@@ -383,9 +388,11 @@ struct viewer3dMode_t {
 			VIOLET_WARN( "Add at least 2 keyframes before rendering animation" );
 			return;
 		}
-		animTotalFrames = std::max( 2, gui->getInt( "lensSim3dWin", "sldAnimFrames" ) );
-		animSamplesPerFrame = std::max( 1, gui->getInt( "lensSim3dWin", "sldAnimSpp" ) );
-		animShutter = std::clamp( gui->getFloat( "lensSim3dWin", "sldAnimShutter" ), 0.0f, 1.0f );
+		animOutW = std::clamp( gui->getInt( "lensAnim3dWin", "sldAnimWidth" ), 64, 7680 );
+		animOutH = std::clamp( gui->getInt( "lensAnim3dWin", "sldAnimHeight" ), 64, 4320 );
+		animTotalFrames = std::max( 2, gui->getInt( "lensAnim3dWin", "sldAnimFrames" ) );
+		animSamplesPerFrame = std::max( 1, gui->getInt( "lensAnim3dWin", "sldAnimSpp" ) );
+		animShutter = std::clamp( gui->getFloat( "lensAnim3dWin", "sldAnimShutter" ), 0.0f, 1.0f );
 		const std::tm ltm = agnosticLocaltime( std::time( nullptr ) );
 		animOutDir = std::filesystem::path( PROJECT_ROOT_DIR ) / "captures" / fmt::format( "anim_{:04d}{:02d}{:02d}_{:02d}{:02d}{:02d}", ltm.tm_year + 1900, ltm.tm_mon + 1, ltm.tm_mday, ltm.tm_hour, ltm.tm_min, ltm.tm_sec );
 		std::error_code ec;
@@ -394,7 +401,8 @@ struct viewer3dMode_t {
 		lastLutAnimFrame = -1;
 		animSampleIdx = 0;
 		animRendering = true;
-		resetTiles( drawImg->extent.width, drawImg->extent.height );
+		ensureAccumImage( { uint32_t( animOutW ), uint32_t( animOutH ) } );
+		resetTiles( uint32_t( animOutW ), uint32_t( animOutH ) );
 		VIOLET_LOG( "Rendering {} frames ({} spp, shutter={:.2f}) -> {}", animTotalFrames, animSamplesPerFrame, animShutter, animOutDir.generic_string() );
 	}
 	void saveCurrentFramePng( VkExtent2D ext, int frameNum ) {
@@ -541,6 +549,7 @@ struct viewer3dMode_t {
 		if ( gui ) {
 			if ( auto* w1 = gui->getWindow( "lens3dWin" ) ) w1->visible = en && !sim3d;
 			if ( auto* w2 = gui->getWindow( "lensSim3dWin" ) ) w2->visible = en && sim3d;
+			if ( auto* wa = gui->getWindow( "lensAnim3dWin" ) ) wa->visible = en && sim3d;
 			if ( auto* w3 = gui->getWindow( "pupilVizWin" ) ) w3->visible = en && sim3d && ( gui->getInt( "lensSim3dWin", "chkPupilViz" ) != 0 );
 		}
 		if ( en ) {
@@ -616,7 +625,9 @@ struct viewer3dMode_t {
 	void render( VkCommandBuffer cmd, VkDevice dev, descriptorAllocator_t& alloc, VkExtent2D ext, uint32_t seed, uint32_t frame ) {
 		PROFILE_SCOPE( "viewer3d::render" );
 		if ( !ubo.info.pMappedData ) return;
-		ensureAccumImage( ext );
+		VkExtent2D targetAccumExt = ( animRendering && lensSimMode ) ? VkExtent2D{ uint32_t( animOutW ), uint32_t( animOutH ) } : ext;
+		ensureAccumImage( targetAccumExt );
+		VkExtent2D accumExt{ accumImg.extent.width, accumImg.extent.height };
 		const char* winId = lensSimMode ? "lensSim3dWin" : "lens3dWin";
 		const int preview3d = ( lensSimMode && gui ) ? gui->getInt( "lensSim3dWin", "chkPreview3d" ) : 0;
 		const int skirtMode = ( !lensSimMode && gui ) ? gui->getInt( "lens3dWin", "drpSkirts" ) : preview3d;
@@ -637,13 +648,13 @@ struct viewer3dMode_t {
 		const float simAp = ( lensSimMode && gui ) ? gui->getFloat( "lensSim3dWin", "sldSim3dAp" ) : 1.0f;
 		const int filmPreset = ( lensSimMode && gui ) ? gui->getInt( "lensSim3dWin", "drpFilm3d" ) : 0;
 		const int scnMode = ( lensSimMode && gui ) ? gui->getInt( "lensSim3dWin", "drpScene3d" ) : 0;
-		const int tileOpt = ( lensSimMode && gui ) ? gui->getInt( "lensSim3dWin", "drpTileSize" ) : 0;
+		const int tileOpt = ( lensSimMode && gui ) ? gui->getInt( "lensAnim3dWin", "drpTileSize" ) : 0;
 		const uint32_t reqTileSize = 32u << std::clamp( tileOpt, 0, 3 );
 		if ( reqTileSize != tileSize ) {
 			tileSize = reqTileSize;
-			resetTiles( ext.width, ext.height );
+			resetTiles( accumExt.width, accumExt.height );
 		}
-		tileBudgetMs = ( animRendering && lensSimMode && gui ) ? gui->getFloat( "lensSim3dWin", "sldAnimBudgetMs" ) : 8.0f;
+		tileBudgetMs = ( animRendering && lensSimMode && gui ) ? gui->getFloat( "lensAnim3dWin", "sldAnimBudgetMs" ) : 8.0f;
 		if ( scnMode != lastSceneMode ) {
 			lastSceneMode = scnMode;
 			rebuildLensBvh( false );
@@ -692,7 +703,7 @@ struct viewer3dMode_t {
 			effSunPhi = kf.sunPhi;
 			effFocus = kf.focusAdjust;
 			effMacro = kf.macroScale;
-			if ( auto* lbl = gui->findElem( "lensSim3dWin", "lblAnimStatus" ) ) lbl->label = fmt::format( "Rendering {}/{} (spp {}/{})", animFrameIdx + 1, animTotalFrames, animSampleIdx + 1, animSamplesPerFrame );
+			if ( auto* lbl = gui->findElem( "lensAnim3dWin", "lblAnimStatus" ) ) lbl->label = fmt::format( "Rendering {}/{} (spp {}/{})", animFrameIdx + 1, animTotalFrames, animSampleIdx + 1, animSamplesPerFrame );
 		}
 		const glm::mat3 cRot = glm::mat3_cast( effCamOri );
 		const glm::mat3 lRot = glm::mat3_cast( lensOrientation );
@@ -717,7 +728,7 @@ struct viewer3dMode_t {
 			lens->apertureAdjust = simAp;
 			packedLens = lens->packGpuDescription();
 		}
-		view3dUbo_t data{ glm::vec4( effCamPos, 1.0f ), glm::vec4( cRot[ 2 ], 0.0f ), glm::vec4( -cRot[ 0 ], 0.0f ), glm::vec4( cRot[ 1 ], 0.0f ), glm::vec4( target, bright ), glm::vec4( lRot[ 0 ], 0.0f ), glm::vec4( lRot[ 1 ], 0.0f ), glm::vec4( lRot[ 2 ], 0.0f ), { ext.width, ext.height, bvh.stats.nodeCount, bvh.isTlas ? 0xFFFFFFFFu : bvh.stats.primCount }, { uint32_t( skirtMode ), uint32_t( renderMode ), sampleIdx, frame }, { thetaBits, spreadBits, lensSimMode ? 1u : 0u, phiBits }, c2w, packedLens };
+		view3dUbo_t data{ glm::vec4( effCamPos, 1.0f ), glm::vec4( cRot[ 2 ], 0.0f ), glm::vec4( -cRot[ 0 ], 0.0f ), glm::vec4( cRot[ 1 ], 0.0f ), glm::vec4( target, bright ), glm::vec4( lRot[ 0 ], 0.0f ), glm::vec4( lRot[ 1 ], 0.0f ), glm::vec4( lRot[ 2 ], 0.0f ), { accumExt.width, accumExt.height, bvh.stats.nodeCount, bvh.isTlas ? 0xFFFFFFFFu : bvh.stats.primCount }, { uint32_t( skirtMode ), uint32_t( renderMode ), sampleIdx, frame }, { thetaBits, spreadBits, lensSimMode ? 1u : 0u, phiBits }, c2w, packedLens };
 		bool lensParamsChanged = ( std::abs( effFocus - lastLutFocus ) > 1e-4f || std::abs( simAp - lastLutAp ) > 1e-4f || std::abs( filmSz.x - lastLutFilmW ) > 1e-4f || std::abs( filmSz.y - lastLutFilmH ) > 1e-4f || lens->interfaces.size() != lastLutIfaceCount );
 		if ( lensParamsChanged && ( !animRendering || animFrameIdx != lastLutAnimFrame ) ) pupilLutDirty = true;
 		bool allowLutNow = !animRendering || ( animFrameIdx != lastLutAnimFrame );
@@ -825,6 +836,7 @@ struct viewer3dMode_t {
 				dp->rasterCfg.drawImage = drawImg;
 				dp->rasterCfg.depthImage = depthImg;
 				dp->pushConstants.param0 = accumBindlessId;
+				dp->pushConstants.param1 = ( ext.width & 0xFFFFu ) | ( ( ext.height & 0xFFFFu ) << 16u );
 				dp->invoke( cmd, dev, alloc, seed, frame );
 				vk::transitionImage( cmd, *drawImg, VK_IMAGE_LAYOUT_GENERAL );
 				vk::transitionImage( cmd, *depthImg, VK_IMAGE_LAYOUT_GENERAL, true );
@@ -853,21 +865,22 @@ struct viewer3dMode_t {
 		if ( renderMode == 1 ) ++sampleIdx;
 		if ( animRendering && lensSimMode && !tileSamples.empty() ) {
 			uint32_t minSpp = *std::min_element( tileSamples.begin(), tileSamples.end() );
-			if ( auto* lbl = gui->findElem( "lensSim3dWin", "lblAnimStatus" ) ) lbl->label = fmt::format( "Rendering {}/{} (spp {}/{})", animFrameIdx + 1, animTotalFrames, minSpp, animSamplesPerFrame );
+			if ( auto* lbl = gui->findElem( "lensAnim3dWin", "lblAnimStatus" ) ) lbl->label = fmt::format( "Rendering {}/{} (spp {}/{})", animFrameIdx + 1, animTotalFrames, minSpp, animSamplesPerFrame );
 			if ( int( minSpp ) >= animSamplesPerFrame ) {
 				vkQueueWaitIdle( vkCtx->graphicsQueue );
 				{
 					PROFILE_SCOPE( "viewer3d::saveAnimPng" );
-					saveCurrentFramePng( ext, animFrameIdx );
+					saveCurrentFramePng( accumExt, animFrameIdx );
 				}
 				if ( ++animFrameIdx >= animTotalFrames ) {
 					animRendering = false;
-					if ( auto* lbl = gui->findElem( "lensSim3dWin", "lblAnimStatus" ) ) lbl->label = fmt::format( "Animation Keys: {} (Done!)", keyframes.size() );
+					ensureAccumImage( ext );
+					if ( auto* lbl = gui->findElem( "lensAnim3dWin", "lblAnimStatus" ) ) lbl->label = fmt::format( "Animation Keys: {} (Done!)", keyframes.size() );
 					VIOLET_LOG( "Animation complete -> {}", animOutDir.generic_string() );
 				} else {
 					{
 						PROFILE_SCOPE( "viewer3d::resetTiles" );
-						resetTiles( ext.width, ext.height );
+						resetTiles( accumExt.width, accumExt.height );
 					}
 				}
 			}
