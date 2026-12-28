@@ -157,7 +157,7 @@ struct glassLegend_t {
 		pickImg = vkCtx->createImage( { MAP_W, MAP_H, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "GlassLegendPick" );
 		pickStage = vkCtx->createBuffer( 32, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, "GlassLegendPickStage" );
 		mapTexId = bindless->registerSampledImage( mapImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
-		pickTexId = bindless->registerSampledImage( pickImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
+		pickTexId = bindless->registerSampledUintImage( pickImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
 
 		rasterConfig_t cfg{};
 		cfg.name = "LensGlassLegend";
@@ -368,7 +368,7 @@ struct glassLegend_t {
 	}
 	void shutdown() {
 		if ( pickTexId != bindless::INVALID_HANDLE && bindless ) {
-			bindless->unregisterSampledImage( pickTexId );
+			bindless->unregisterSampledUintImage( pickTexId );
 			pickTexId = bindless::INVALID_HANDLE;
 		}
 		if ( mapTexId != bindless::INVALID_HANDLE && bindless ) {

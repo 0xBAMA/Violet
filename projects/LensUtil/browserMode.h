@@ -105,7 +105,7 @@ struct browserMode_t {
 			previewTexId = bindless::INVALID_HANDLE;
 		}
 		if ( previewPickTexId != bindless::INVALID_HANDLE ) {
-			bindless->unregisterSampledImage( previewPickTexId );
+			bindless->unregisterSampledUintImage( previewPickTexId );
 			previewPickTexId = bindless::INVALID_HANDLE;
 		}
 		if ( previewImg.image != VK_NULL_HANDLE ) {
@@ -122,7 +122,7 @@ struct browserMode_t {
 		previewImg = vkCtx->createImage( { previewW, previewH, 1 }, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "LensCrossSectionImg" );
 		previewPickImg = vkCtx->createImage( { previewW, previewH, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "LensCrossSectionPick" );
 		previewTexId = bindless->registerSampledImage( previewImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
-		previewPickTexId = bindless->registerSampledImage( previewPickImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
+		previewPickTexId = bindless->registerSampledUintImage( previewPickImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
 		if ( pipes ) {
 			if ( auto* p = pipes->get( "LensCrossSection" ) ) {
 				p->rasterCfg.drawImage = &previewImg;
@@ -185,7 +185,7 @@ struct browserMode_t {
 		previewImg = vkCtx->createImage( { previewW, previewH, 1 }, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "LensCrossSectionImg" );
 		previewPickImg = vkCtx->createImage( { previewW, previewH, 1 }, VK_FORMAT_R32_UINT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, "LensCrossSectionPick" );
 		previewTexId = bindless->registerSampledImage( previewImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
-		previewPickTexId = bindless->registerSampledImage( previewPickImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
+		previewPickTexId = bindless->registerSampledUintImage( previewPickImg.imageView[ 0 ], VK_IMAGE_LAYOUT_GENERAL );
 
 		rasterConfig_t cfg{};
 		cfg.name = "LensCrossSection";
@@ -541,7 +541,7 @@ struct browserMode_t {
 
 	void shutdown() {
 		if ( previewTexId != bindless::INVALID_HANDLE && bindless ) bindless->unregisterSampledImage( previewTexId );
-		if ( previewPickTexId != bindless::INVALID_HANDLE && bindless ) bindless->unregisterSampledImage( previewPickTexId );
+		if ( previewPickTexId != bindless::INVALID_HANDLE && bindless ) bindless->unregisterSampledUintImage( previewPickTexId );
 		if ( vkCtx && previewImg.image != VK_NULL_HANDLE ) vkCtx->destroyImage( previewImg );
 		if ( vkCtx && previewPickImg.image != VK_NULL_HANDLE ) vkCtx->destroyImage( previewPickImg );
 		if ( vkCtx && previewPickStage.buffer != VK_NULL_HANDLE ) vkCtx->destroyBuffer( previewPickStage );

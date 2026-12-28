@@ -23,14 +23,16 @@ struct bindlessRegistry_t {
 	std::array< VkSampler, bindless::DEFAULT_SAMPLER_COUNT > samplers{};
 	uint32_t nextTextureSlot = 0;
 	uint32_t nextStorageSlot = 0;
+	uint32_t nextUTextureSlot = 0;
 	std::vector< uint32_t > freeTextureSlots;
 	std::vector< uint32_t > freeStorageSlots;
+	std::vector< uint32_t > freeUTextureSlots;
 
 	void init( VkDevice dev ) {
 		device = dev;
 
 		// 1. Descriptor pool with UPDATE_AFTER_BIND
-		const std::array< VkDescriptorPoolSize, 3 > poolSizes = { { { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES }, { VK_DESCRIPTOR_TYPE_SAMPLER, bindless::MAX_BINDLESS_SAMPLERS }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, bindless::MAX_BINDLESS_STORAGE } } };
+		const std::array< VkDescriptorPoolSize, 4 > poolSizes = { { { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES }, { VK_DESCRIPTOR_TYPE_SAMPLER, bindless::MAX_BINDLESS_SAMPLERS }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, bindless::MAX_BINDLESS_STORAGE }, { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES } } };
 
 		VkDescriptorPoolCreateInfo poolInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO };
 		poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
@@ -40,9 +42,9 @@ struct bindlessRegistry_t {
 		vkCreateDescriptorPool( device, &poolInfo, nullptr, &pool );
 
 		// 2. Descriptor set layout with PARTIALLY_BOUND + UPDATE_AFTER_BIND
-		const std::array< VkDescriptorSetLayoutBinding, 3 > bindings = { { { bindless::BINDING_SAMPLED_IMAGES, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES, VK_SHADER_STAGE_ALL, nullptr }, { bindless::BINDING_SAMPLERS, VK_DESCRIPTOR_TYPE_SAMPLER, bindless::MAX_BINDLESS_SAMPLERS, VK_SHADER_STAGE_ALL, nullptr }, { bindless::BINDING_STORAGE_IMAGES, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, bindless::MAX_BINDLESS_STORAGE, VK_SHADER_STAGE_ALL, nullptr } } };
+		const std::array< VkDescriptorSetLayoutBinding, 4 > bindings = { { { bindless::BINDING_SAMPLED_IMAGES, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES, VK_SHADER_STAGE_ALL, nullptr }, { bindless::BINDING_SAMPLERS, VK_DESCRIPTOR_TYPE_SAMPLER, bindless::MAX_BINDLESS_SAMPLERS, VK_SHADER_STAGE_ALL, nullptr }, { bindless::BINDING_STORAGE_IMAGES, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, bindless::MAX_BINDLESS_STORAGE, VK_SHADER_STAGE_ALL, nullptr }, { bindless::BINDING_SAMPLED_UIMAGES, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, bindless::MAX_BINDLESS_TEXTURES, VK_SHADER_STAGE_ALL, nullptr } } };
 
-		const std::array< VkDescriptorBindingFlags, 3 > bindingFlags = { { VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT } };
+		const std::array< VkDescriptorBindingFlags, 4 > bindingFlags = { { VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT } };
 
 		VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO };
 		flagsInfo.bindingCount = uint32_t( bindingFlags.size() );
@@ -161,6 +163,37 @@ struct bindlessRegistry_t {
 
 	void unregisterStorageImage( uint32_t slot ) {
 		if ( slot != bindless::INVALID_HANDLE ) freeStorageSlots.push_back( slot );
+	}
+
+	uint32_t registerSampledUintImage( VkImageView view, VkImageLayout imgLayout = VK_IMAGE_LAYOUT_GENERAL ) {
+		uint32_t slot = bindless::INVALID_HANDLE;
+		if ( !freeUTextureSlots.empty() ) {
+			slot = freeUTextureSlots.back();
+			freeUTextureSlots.pop_back();
+		} else if ( nextUTextureSlot < bindless::MAX_BINDLESS_TEXTURES ) {
+			slot = nextUTextureSlot++;
+		} else {
+			fmt::print( stderr, "bindlessRegistry: exceeded MAX_BINDLESS_TEXTURES (uint)!\n" );
+			return ( bindless::INVALID_HANDLE );
+		}
+
+		VkDescriptorImageInfo imgInfo{};
+		imgInfo.imageView = view;
+		imgInfo.imageLayout = imgLayout;
+
+		VkWriteDescriptorSet write{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET };
+		write.dstSet = descriptorSet;
+		write.dstBinding = bindless::BINDING_SAMPLED_UIMAGES;
+		write.dstArrayElement = slot;
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+		write.pImageInfo = &imgInfo;
+		vkUpdateDescriptorSets( device, 1, &write, 0, nullptr );
+		return ( slot );
+	}
+
+	void unregisterSampledUintImage( uint32_t slot ) {
+		if ( slot != bindless::INVALID_HANDLE ) freeUTextureSlots.push_back( slot );
 	}
 
 	void shutdown( VkDevice dev ) {

@@ -1,7 +1,6 @@
 #version 460
 #extension GL_EXT_samplerless_texture_functions : require
 #include "bindlessTypes.h"
-layout( set = 0, binding = 0 ) uniform utexture2D globalUTextures[];
 const uint WIN98_STYLE_SUBPICK_TEX = 0xFEu;
 const uint WIN98_GRAD_TEXTURED = 3u;
 
@@ -58,7 +57,7 @@ void main() {
 			uint subTexId = ( inMeta.x >> 8u ) & 0xFFFFu;
 			ivec2 sz = textureSize( globalUTextures[ nonuniformEXT( subTexId ) ], 0 );
 			ivec2 tc = clamp( ivec2( uv * vec2( sz ) ), ivec2( 0 ), max( ivec2( 0 ), sz - ivec2( 1 ) ) );
-			uint subId = texelFetch( globalUTextures[ nonuniformEXT( subTexId ) ], tc, 0 ).r;
+			uint subId = fetchBindlessUint( subTexId, tc, 0 ).r;
 			if ( subId != 0u ) outPickId = inMeta.y + subId;
 		}
 		return;
