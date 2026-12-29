@@ -734,7 +734,9 @@ void main() {
 						vec3 bSun = getSunDirection();
 						float sunAmt = pow( max( 0.0, dot( rd, bSun ) ), 64.0 );
 						float skySpec = evalRgb2Spec( vec3( 0.52, 0.58, 0.96 ), lambdaNm ) + evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 7.5 * max( 0.0, lensPivot.w ) * sunAmt;
-						col += specRgbWeight * ( thru * skySpec );
+						float skyRad = thru * skySpec;
+						if ( diffuseBounces > 0 ) skyRad = min( skyRad, 3.5 );
+						col += specRgbWeight * skyRad;
 					}
 					break;
 				}
@@ -815,7 +817,9 @@ void main() {
 						vec3 hVecS = normalize( sunDir - rd );
 						float specS = pow( max( 0.0, dot( nrm, hVecS ) ), mix( 140.0, 8.0, rough * rough ) ) * spec * mix( 4.0, 0.3, rough );
 						float albSpecS = evalRgb2Spec( alb, lambdaNm );
-						col += specRgbWeight * ( thru * ( albSpecS * ndlS * 0.3183 + specS ) * evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 8.5 * max( 0.0, lensPivot.w ) );
+						float sunRad = thru * ( albSpecS * ndlS * 0.3183 + specS ) * evalRgb2Spec( vec3( 0.98, 0.88, 0.72 ), lambdaNm ) * 8.5 * max( 0.0, lensPivot.w );
+						if ( diffuseBounces > 0 ) sunRad = min( sunRad, 3.5 );
+						col += specRgbWeight * sunRad;
 					}
 					if ( modeMeta.x == 1u ) {
 						float albSpecAmb = evalRgb2Spec( alb, lambdaNm );
