@@ -488,7 +488,66 @@ vec3 evalWindmill( vec2 uv ) {
 	}
 	return mix( col, vec3( 0.03 ), tInk );
 }
+float drawKoanaLabelRot( vec2 uv, vec2 pos, vec2 cs, float ang, uint[ 4 ] ch, int len ) {
+	float csA = cos( ang ), snA = sin( ang );
+	vec2 d = uv - pos;
+	vec2 loc = vec2( csA * d.x + snA * d.y, -snA * d.x + csA * d.y );
+	float m = 0.0, xCur = 0.0;
+	for ( int i = 0; i < len; ++i ) {
+		if ( ch[ i ] == 46u ) {
+			m = max( m, inkFill( length( loc - vec2( xCur + cs.x * 0.22, cs.y * 0.84 ) ) - cs.x * 0.14 ) );
+			xCur += cs.x * 0.48;
+		} else {
+			m = max( m, sampleCp437( ch[ i ], ( loc - vec2( xCur, 0.0 ) ) / cs ) );
+			xCur += cs.x * 0.86;
+		}
+	}
+	return m;
+}
+float koanaTriplet( float coord, float rMid, float pitch, bool insideWedge ) {
+	if ( !insideWedge ) return 0.0;
+	float d = coord - rMid;
+	if ( abs( d ) > pitch * 1.25 ) return 0.0;
+	float barDist = min( abs( d ), abs( abs( d ) - pitch ) );
+	return smoothstep( pitch * 0.27, pitch * 0.21, barDist );
+}
+float evalKoanaJis( vec2 uv ) {
+	vec2 apex = vec2( 0.0, -0.22 );
+	vec2 d = uv - apex;
+	float wht = max( inkFill( length( d - vec2( 0.0, 0.002 ) ) - 0.013 ), inkFill( length( d - vec2( 0.0, -0.042 ) ) - 0.007 ) );
+	const uint s32[ 36 ] = uint[ 36 ]( 51u, 46u, 50u, 0u, 50u, 46u, 53u, 0u, 50u, 46u, 48u, 0u, 49u, 46u, 54u, 0u, 49u, 46u, 50u, 53u, 49u, 46u, 48u, 0u, 48u, 46u, 56u, 0u, 48u, 46u, 54u, 51u, 48u, 46u, 53u, 0u );
+	const int l32[ 9 ] = int[ 9 ]( 3, 3, 3, 3, 4, 3, 3, 4, 3 );
+	const uint s35[ 36 ] = uint[ 36 ]( 51u, 46u, 53u, 0u, 50u, 46u, 56u, 0u, 50u, 46u, 50u, 0u, 49u, 46u, 56u, 0u, 49u, 46u, 52u, 0u, 49u, 46u, 49u, 0u, 48u, 46u, 57u, 0u, 48u, 46u, 55u, 51u, 48u, 46u, 53u, 54u );
+	const int l35[ 9 ] = int[ 9 ]( 3, 3, 3, 3, 3, 3, 3, 4, 4 );
+	float uL = 0.70710678 * ( d.y - d.x ), uR = 0.70710678 * ( d.y + d.x );
+	float rCur = 0.34;
+	for ( int k = 0; k < 9; ++k ) {
+		float sc = pow( 0.794328, float( k ) ), pairW = 0.070 * sc, rMid = rCur - pairW * 0.5, sep = pairW * 0.17, hw = pairW * 0.082;
+		if ( d.y >= 0.003 && d.x < 0.0 && d.y <= -d.x && abs( uL - rMid ) <= pairW * 0.36 ) wht = max( wht, smoothstep( hw * 1.15, hw * 0.85, abs( abs( uL - rMid ) - sep ) ) );
+		if ( d.y >= 0.003 && d.x > 0.0 && d.y <= d.x && abs( uR - rMid ) <= pairW * 0.36 ) wht = max( wht, smoothstep( hw * 1.15, hw * 0.85, abs( abs( uR - rMid ) - sep ) ) );
+		vec2 cs = vec2( 0.036, 0.056 ) * sc;
+		uint[ 4 ] ch = uint[ 4 ]( s32[ k * 4 ], s32[ k * 4 + 1 ], s32[ k * 4 + 2 ], s32[ k * 4 + 3 ] );
+		float xTop = rMid * 1.41421356, wTxt = cs.x * ( float( l32[ k ] - 2 ) * 0.86 + 0.48 );
+		wht = max( wht, drawKoanaLabelRot( uv, apex + vec2( -xTop - cs.y * 0.5, -0.006 * sc ), cs, -1.5707963, ch, l32[ k ] ) );
+		wht = max( wht, drawKoanaLabelRot( uv, apex + vec2( xTop - cs.y * 0.5, -0.006 * sc ), cs, -1.5707963, ch, l32[ k ] ) );
+		rCur -= pairW;
+	}
+	float rCur2 = 0.34 * 0.89125;
+	for ( int k = 0; k < 9; ++k ) {
+		float sc = pow( 0.794328, float( k ) ) * 0.89125, pairW = 0.070 * sc, rMid = rCur2 - pairW * 0.5, sep = pairW * 0.17, hw = pairW * 0.082;
+		vec2 cs = vec2( 0.032, 0.054 ) * sc;
+		uint[ 4 ] ch = uint[ 4 ]( s35[ k * 4 ], s35[ k * 4 + 1 ], s35[ k * 4 + 2 ], s35[ k * 4 + 3 ] );
+		float wTxt = cs.x * ( float( l35[ k ] - 2 ) * 0.86 + 0.48 );
+		float gap = wTxt * 0.5 + 0.010 * sc;
+		if ( d.x <= -gap && d.y >= -d.x + 0.003 && abs( uL - rMid ) <= pairW * 0.36 ) wht = max( wht, smoothstep( hw * 1.15, hw * 0.85, abs( abs( uL - rMid ) - sep ) ) );
+		if ( d.x >= gap && d.y >= d.x + 0.003 && abs( uR - rMid ) <= pairW * 0.36 ) wht = max( wht, smoothstep( hw * 1.15, hw * 0.85, abs( abs( uR - rMid ) - sep ) ) );
+		wht = max( wht, drawKoanaLabelRot( uv, apex + vec2( -wTxt * 0.5, rMid * 1.41421356 - cs.y * 0.5 ), cs, 0.0, ch, l35[ k ] ) );
+		rCur2 -= pairW;
+	}
+	return mix( 0.03, 0.96, clamp( wht, 0.0, 1.0 ) );
+}
 vec3 evalChart( vec2 uv ) {
+	if ( fontMeta.y == 4u ) return vec3( evalKoanaJis( uv ) );
 	if ( fontMeta.y == 3u ) return evalWindmill( uv );
 	if ( fontMeta.y == 2u ) return evalMacbeth( uv );
 	return vec3( ( fontMeta.y == 1u ) ? evalUsaf1951( uv ) : evalIso12233( uv ) );

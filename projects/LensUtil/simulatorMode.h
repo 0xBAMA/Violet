@@ -62,6 +62,7 @@ struct simulatorMode_t {
 		w.elements.push_back( { "radPatUsaf", "Pattern: USAF 1951 Target", "pattern", win98ElemType_e::RADIO, 0, 0, 0.0f, 0.0f, 1.0f, 0 } );
 		w.elements.push_back( { "radPatMacbeth", "Pattern: Macbeth ColorChecker", "pattern", win98ElemType_e::RADIO, 0, 0, 0.0f, 0.0f, 1.0f, 0 } );
 		w.elements.push_back( { "radPatWindmill", "Pattern: Colorful Windmill", "pattern", win98ElemType_e::RADIO, 0, 0, 0.0f, 0.0f, 1.0f, 0 } );
+		w.elements.push_back( { "radPatKoana", "Pattern: Koana JIS B 7174", "pattern", win98ElemType_e::RADIO, 0, 0, 0.0f, 0.0f, 1.0f, 0 } );
 		w.elements.push_back( { "sldChartDist", "Chart Distance (mm)", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 800.0f, 120.0f, 3000.0f } );
 		w.elements.push_back( { "sldChartScale", "Chart Scale (mm)", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 140.0f, 20.0f, 800.0f } );
 		w.elements.push_back( { "sldFocusAdj", "Focus Adjust (mm)", "", win98ElemType_e::SLIDER_FLOAT, 0, 0, 0.0f, -25.0f, 25.0f } );
@@ -101,7 +102,7 @@ struct simulatorMode_t {
 		ensureSimImage( ext );
 		const glm::vec4 curP{ gui->getFloat( "lensSimWin", "sldChartDist" ), gui->getFloat( "lensSimWin", "sldChartScale" ), gui->getFloat( "lensSimWin", "sldFocusAdj" ), gui->getFloat( "lensSimWin", "sldApScale" ) };
 		const bool raw = gui->getInt( "lensSimWin", "chkRawChart" ) != 0;
-		const int pat = ( gui->getInt( "lensSimWin", "radPatWindmill" ) != 0 ) ? 3 : ( ( gui->getInt( "lensSimWin", "radPatMacbeth" ) != 0 ) ? 2 : ( ( gui->getInt( "lensSimWin", "radPatUsaf" ) != 0 ) ? 1 : 0 ) );
+		const int pat = ( gui->getInt( "lensSimWin", "radPatKoana" ) != 0 ) ? 4 : ( ( gui->getInt( "lensSimWin", "radPatWindmill" ) != 0 ) ? 3 : ( ( gui->getInt( "lensSimWin", "radPatMacbeth" ) != 0 ) ? 2 : ( ( gui->getInt( "lensSimWin", "radPatUsaf" ) != 0 ) ? 1 : 0 ) ) );
 		const float wlNm = gui->getFloat( "lensSimWin", "sldFocusWl" );
 		if ( curP != lastParams || wlNm != lastFocusWl || pat != lastPattern ) {
 			sampleIdx = 0;
