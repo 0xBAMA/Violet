@@ -50,7 +50,8 @@ struct gltfSceneCache_t {
 			    return false;
 		    },
 		    nullptr );
-		if ( !loader.LoadASCIIFromFile( &model, &err, &warn, gltfPath.string() ) ) {
+		bool ok = ( gltfPath.extension() == ".glb" || gltfPath.extension() == ".GLB" ) ? loader.LoadBinaryFromFile( &model, &err, &warn, gltfPath.string() ) : loader.LoadASCIIFromFile( &model, &err, &warn, gltfPath.string() );
+		if ( !ok ) {
 			VIOLET_ERR( "GLTF load failed: {}", err );
 			return false;
 		}
@@ -91,6 +92,17 @@ struct gltfSceneCache_t {
 					uvStride = uvAcc.ByteStride( uvView ) ? uvAcc.ByteStride( uvView ) : 8;
 					uvComp = uvAcc.componentType;
 				}
+				const uint8_t* colBase = nullptr;
+				size_t colStride = 12;
+				int colComp = TINYGLTF_COMPONENT_TYPE_FLOAT;
+				if ( auto colIt = prim.attributes.find( "COLOR_0" ); colIt != prim.attributes.end() ) {
+					const auto& colAcc = model.accessors[ colIt->second ];
+					const auto& colView = model.bufferViews[ colAcc.bufferView ];
+					colBase = model.buffers[ colView.buffer ].data.data() + colView.byteOffset + colAcc.byteOffset;
+					colComp = colAcc.componentType;
+					size_t defS = ( colComp == TINYGLTF_COMPONENT_TYPE_FLOAT ? 4 : ( colComp == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT ? 2 : 1 ) ) * ( colAcc.type == TINYGLTF_TYPE_VEC4 ? 4 : 3 );
+					colStride = colAcc.ByteStride( colView ) ? colAcc.ByteStride( colView ) : defS;
+				}
 				glm::vec3 tint( 0.85f );
 				uint32_t texId = 0xFFFFu;
 				uint32_t gTag = 3900u;
@@ -121,7 +133,18 @@ struct gltfSceneCache_t {
 					glm::vec3 v2 = *reinterpret_cast< const glm::vec3* >( posBase + i2 * posStride );
 					mMin = glm::min( mMin, glm::min( glm::min( v0, v1 ), v2 ) );
 					mMax = glm::max( mMax, glm::max( glm::max( v0, v1 ), v2 ) );
-					meshPrims.push_back( bvhPrimitive_t::makeTriangle( v0, v1, v2, readUV( i0 ), readUV( i1 ), readUV( i2 ), tint, gTag, texId ) );
+					auto readCol = [ & ]( size_t idx ) -> glm::vec3 {
+						if ( !colBase ) return glm::vec3( 1.0f );
+						const uint8_t* ptr = colBase + idx * colStride;
+						if ( colComp == TINYGLTF_COMPONENT_TYPE_FLOAT ) return *reinterpret_cast< const glm::vec3* >( ptr );
+						if ( colComp == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT ) {
+							const uint16_t* u = reinterpret_cast< const uint16_t* >( ptr );
+							return glm::vec3( u[ 0 ], u[ 1 ], u[ 2 ] ) / 65535.0f;
+						}
+						return glm::vec3( ptr[ 0 ], ptr[ 1 ], ptr[ 2 ] ) / 255.0f;
+					};
+					glm::vec3 triTint = tint * ( ( readCol( i0 ) + readCol( i1 ) + readCol( i2 ) ) / 3.0f );
+					meshPrims.push_back( bvhPrimitive_t::makeTriangle( v0, v1, v2, readUV( i0 ), readUV( i1 ), readUV( i2 ), triTint, gTag, texId ) );
 				};
 				if ( prim.indices >= 0 ) {
 					const auto& idxAcc = model.accessors[ prim.indices ];

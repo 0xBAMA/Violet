@@ -77,6 +77,9 @@ struct viewer3dMode_t {
 	uint32_t sampleIdx = 0u;
 	int lastSkirtMode = -1, lastRenderMode = -1, lastSceneMode = 0, lastPreview3d = 0;
 	gltfSceneCache_t gltfLandscape;
+	gltfSceneCache_t gltfPowerplant;
+	gltfSceneCache_t gltfSanMiguel;
+	gltfSceneCache_t gltfNenovGreeble;
 	lens_t* lens = nullptr;
 	win98Manager_t* gui = nullptr;
 	vulkanContext_t* vkCtx = nullptr;
@@ -221,7 +224,7 @@ struct viewer3dMode_t {
 		win98Window_t sw{ "lensSim3dWin", "3D Optical Simulator", 28, 36, 355, 495, false, false, false, false };
 		sw.elements.push_back( { "lblSim3dCtrl", "WASD/ZX: Move | QE: Roll | Shift+Click: AF", "", win98ElemType_e::LABEL } );
 		win98Element_t drpScn{ "drpScene3d", "3D Scene", "", win98ElemType_e::DROPDOWN };
-		drpScn.options = { "Globe Theater", "Landscape GLTF" };
+		drpScn.options = { "Globe Theater", "Landscape GLTF", "Powerplant GLB", "San Miguel GLB", "Nenov Greeble GLB" };
 		drpScn.iVal = 0;
 		sw.elements.push_back( drpScn );
 		win98Element_t drpFilm{ "drpFilm3d", "Film Format", "", win98ElemType_e::DROPDOWN };
@@ -517,6 +520,24 @@ struct viewer3dMode_t {
 			bvh.stats.primCount = uint32_t( gltfLandscape.tlasInsts.size() );
 			return;
 		}
+		if ( lensSimMode && lastSceneMode == 2 && gltfPowerplant.ensureLoaded( std::filesystem::path( PROJECT_ROOT_DIR ).parent_path() / "gltf_research_scenes_landscape/powerplant.glb", texMgr ) ) {
+			bvh.uploadTwoLevel( gltfPowerplant.tlasNodes, gltfPowerplant.tlasInsts, gltfPowerplant.blasNodes, gltfPowerplant.blasPrims );
+			bvh.stats.nodeCount = uint32_t( gltfPowerplant.tlasNodes.size() );
+			bvh.stats.primCount = uint32_t( gltfPowerplant.tlasInsts.size() );
+			return;
+		}
+		if ( lensSimMode && lastSceneMode == 3 && gltfSanMiguel.ensureLoaded( std::filesystem::path( PROJECT_ROOT_DIR ).parent_path() / "gltf_research_scenes_landscape/sanmiguel.glb", texMgr ) ) {
+			bvh.uploadTwoLevel( gltfSanMiguel.tlasNodes, gltfSanMiguel.tlasInsts, gltfSanMiguel.blasNodes, gltfSanMiguel.blasPrims );
+			bvh.stats.nodeCount = uint32_t( gltfSanMiguel.tlasNodes.size() );
+			bvh.stats.primCount = uint32_t( gltfSanMiguel.tlasInsts.size() );
+			return;
+		}
+		if ( lensSimMode && lastSceneMode == 4 && gltfNenovGreeble.ensureLoaded( std::filesystem::path( PROJECT_ROOT_DIR ).parent_path() / "gltf_research_scenes_landscape/NenovGreeble.glb", texMgr ) ) {
+			bvh.uploadTwoLevel( gltfNenovGreeble.tlasNodes, gltfNenovGreeble.tlasInsts, gltfNenovGreeble.blasNodes, gltfNenovGreeble.blasPrims );
+			bvh.stats.nodeCount = uint32_t( gltfNenovGreeble.tlasNodes.size() );
+			bvh.stats.primCount = uint32_t( gltfNenovGreeble.tlasInsts.size() );
+			return;
+		}
 		bvh.isTlas = false;
 		appendGlobeTheaterScene( bvh, target, 100.0f );
 		uint32_t sampleIdx = 0u;
@@ -558,7 +579,7 @@ struct viewer3dMode_t {
 		if ( en ) {
 			active = true;
 			ensurePipeline();
-			bool wantTlas = ( sim3d && lastSceneMode == 1 );
+			bool wantTlas = ( sim3d && lastSceneMode >= 1 );
 			if ( bvh.stats.primCount == 0 || bvh.isTlas != wantTlas ) rebuildLensBvh();
 			pupilLutDirty = true;
 			resetTiles( drawImg ? drawImg->extent.width : 1280u, drawImg ? drawImg->extent.height : 720u );
@@ -719,7 +740,7 @@ struct viewer3dMode_t {
 		c2w[ 3 ] = glm::vec4( effCamPos, 1.0f );
 		uint32_t thetaBits = 0u, phiBits = 0u, spreadBits = 0u;
 		if ( lensSimMode ) {
-			bool wantTlas = ( lastSceneMode == 1 );
+			bool wantTlas = ( lastSceneMode >= 1 );
 			if ( bvh.isTlas != wantTlas ) rebuildLensBvh( false );
 		}
 		std::memcpy( &thetaBits, &effSunTheta, sizeof( uint32_t ) );
@@ -786,8 +807,8 @@ struct viewer3dMode_t {
 			std::memcpy( data.pupilBounds, cachedPupilBounds, sizeof( cachedPupilBounds ) );
 			std::memcpy( data.pupilCorr, cachedPupilCorr, sizeof( cachedPupilCorr ) );
 		}
-		glm::vec3 sMin = ( lensSimMode && lastSceneMode == 1 && gltfLandscape.loaded ) ? gltfLandscape.worldMin : glm::vec3( -460.0f, -190.0f, -435.0f );
-		glm::vec3 sMax = ( lensSimMode && lastSceneMode == 1 && gltfLandscape.loaded ) ? gltfLandscape.worldMax : glm::vec3( 460.0f, 290.0f, 485.0f );
+		glm::vec3 sMin = ( lensSimMode && lastSceneMode == 1 && gltfLandscape.loaded ) ? gltfLandscape.worldMin : ( ( lensSimMode && lastSceneMode == 2 && gltfPowerplant.loaded ) ? gltfPowerplant.worldMin : ( ( lensSimMode && lastSceneMode == 3 && gltfSanMiguel.loaded ) ? gltfSanMiguel.worldMin : ( ( lensSimMode && lastSceneMode == 4 && gltfNenovGreeble.loaded ) ? gltfNenovGreeble.worldMin : glm::vec3( -460.0f, -190.0f, -435.0f ) ) ) );
+		glm::vec3 sMax = ( lensSimMode && lastSceneMode == 1 && gltfLandscape.loaded ) ? gltfLandscape.worldMax : ( ( lensSimMode && lastSceneMode == 2 && gltfPowerplant.loaded ) ? gltfPowerplant.worldMax : ( ( lensSimMode && lastSceneMode == 3 && gltfSanMiguel.loaded ) ? gltfSanMiguel.worldMax : ( ( lensSimMode && lastSceneMode == 4 && gltfNenovGreeble.loaded ) ? gltfNenovGreeble.worldMax : glm::vec3( 460.0f, 290.0f, 485.0f ) ) ) );
 		data.sceneMin = glm::vec4( sMin, 0.0f );
 		data.sceneMax = glm::vec4( sMax, 0.0f );
 		std::memcpy( ubo[ ringSlot ].info.pMappedData, &data, sizeof( data ) );
